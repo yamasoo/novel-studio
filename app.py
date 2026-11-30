@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(HERE, "vendor", "fekit", "py"))
 from fekit import install as fekit_install  # noqa: E402
 import ns_jobs  # noqa: E402  舊任務事件 → fekit 任務增量的轉接層（repo 根）
 
-VERSION = "3.1.0"
+VERSION = "3.3.0"
 PLUGIN_DIR = os.path.join(HERE, "plugin")
 CONFIG_PATH = os.path.join(HERE, "config.json")
 DEFAULT_CONFIG = {
@@ -2742,6 +2742,10 @@ def fe_launch_reply(book_id, job, text):
 
 
 ns_jobs.install(app, RUNNER, book_dir, runner_mod.load_history, runner_mod.load_job_file, fe_launch_reply)
+
+# 內建小說翻譯模組（獨立 APIRouter，不混入寫作書架與 manuscript/）
+from ntrans.router import build_router as build_ntrans_router  # noqa: E402
+app.include_router(build_ntrans_router(HERE, lambda: CONFIG.get("library") or "", book_dir))
 
 # fekit 的本機保護與頁面權杖（取代原本 app.py 自製的守門中介層）。
 # fs=False：/api/fs/list 這支工作台已經有自己的實作，再讓 fekit 掛一次會撞路由。

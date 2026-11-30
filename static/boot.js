@@ -72,6 +72,7 @@ function navItems() {
       { label: "伏筆與時間線", icon: "⟲", href: base + "/tracking", page: "b/:book/tracking" },
       { group: "產出與工具" },
       { label: "插圖", icon: "✎", href: base + "/illust", page: "b/:book/illust" },
+      { label: "翻譯本書", icon: "文", href: base + "/translate", page: "b/:book/translate" },
       { label: "匯出", icon: "⇩", href: base + "/export", page: "b/:book/export" },
       { label: "卷末體檢", icon: "△", href: base + "/drift", page: "b/:book/drift" },
       { label: "從正文建立設定", icon: "⇄", href: base + "/reverse", page: "b/:book/reverse" },
@@ -80,6 +81,7 @@ function navItems() {
   }
   items.push(
     { label: "書架", icon: "▤", href: "#/", page: "home" },
+    { label: "翻譯書架", icon: "譯", href: "#/translate", page: ["translate", "translate/read/:id", "translate/terms/:id"] },
     { label: "共用庫", icon: "❖", href: "#/shared", page: "shared" },
     { label: "匯入舊稿", icon: "⇪", href: "#/import", page: "import" },
     { label: "設定", icon: "⚙", href: "#/settings", page: "settings" });

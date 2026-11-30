@@ -112,6 +112,7 @@ AI 可以換：用 Claude Code（用你的 Claude 訂閱），或 Google Gemini 
 ## 其他常用功能
 
 - **匯出**：EPUB 3 或純文字，可選章節範圍，可帶大綱、章綱、設定集、追蹤資料。
+- **小說翻譯與雙語閱讀（整合 `novel-studio-transfer`）**：左側「工作台 → **翻譯書架**」可匯入本地 TXT／EPUB 進行中↔日、中↔英雙向翻譯並享受四模式雙語閱讀與匯出 EPUB 3／TXT；寫作中的書可由「產出與工具 → **翻譯本書**」一鍵唯讀增量同步 `manuscript/` 與名詞表至獨立翻譯書庫（不動原稿），支援本機 `llama.cpp`（Hy-MT3 / SakuraLLM 多模型自動切換）、DeepSeek 與 Google Gemini 原生 API、高頻專有名詞統計與 Novelia JSON 術語表互轉。
 - **插圖與視覺卡**：接 Stable Diffusion WebUI Forge Neo 或 ComfyUI，封面／章節圖／設定圖，含畫風與提示詞管理；角色支援**結構化視覺卡**（`bible/visual-cards/`，相容漫畫分區與視覺小說頭像／立繪／7 種表情），設定集支援單筆與**勾選批次逐次生成視覺卡 Prompt**。
 - **匯入舊稿**：TXT、Markdown、Word 自動判斷編碼並拆章，可順便簡轉繁。
 - **從正文建立設定**：已經寫完的書，讓 AI 反推角色、勢力、世界觀、大綱與追蹤資料。草稿先落地、分組核對再採用；章綱一律另存 `outline/chapters/_reverse/`，其他組逐檔選「保留現有／用反推版／併入缺的段落」，覆蓋前先備份；採用後的章綱可在「大綱」頁的「反推章綱」卡唯讀對照。

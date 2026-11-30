@@ -88,6 +88,7 @@
       ["ai", "AI 執行者"],
       ["writing", "寫稿與自動流程"],
       ["illust", "插圖後端"],
+      ["translate", "翻譯與本機模型"],
     ];
     let curTab = FE.store.get("settings.tab", "general");
     if (!TABS.some(([id]) => id === curTab)) curTab = "general";
@@ -168,7 +169,9 @@
         h("div", { class: "muted small" }, "建議：寫章節、去 AI 味、修訂用寫作品質最好的模型；審查可以換另一個模型交叉檢查；定稿回寫追蹤會改寫時間線與伏筆，不建議交給小型本機模型。指定的執行者連不上時，流程會停在那一步。")));
 
     const tabIllust = h("div", { class: "tab-pane" + (curTab === "illust" ? "" : " hidden"), "data-tp": "illust" }, illCard);
-    const panes = [tabGeneral, tabAi, tabWriting, tabIllust];
+    const transCard = h("div", { class: "card", id: "ntrans-settings" });
+    const tabTranslate = h("div", { class: "tab-pane" + (curTab === "translate" ? "" : " hidden"), "data-tp": "translate" }, transCard);
+    const panes = [tabGeneral, tabAi, tabWriting, tabIllust, tabTranslate];
     const tabBtns = TABS.map(([id, label]) => {
       const btn = h("button", { class: "tab" + (curTab === id ? " active" : ""), "data-tid": id }, label);
       btn.onclick = () => {
@@ -185,9 +188,10 @@
         h("div", {}, h("h1", {}, "設定"), h("div", { class: "sub" }, `小說工作台 v${r.version || ""}`)),
         h("div", { class: "row" }, saveBtn)),
       h("div", { class: "tabs" }, tabBtns),
-      tabGeneral, tabAi, tabWriting, tabIllust);
+      tabGeneral, tabAi, tabWriting, tabIllust, tabTranslate);
 
     renderIllSettings(illCard).catch(FE.fail);
+    if (window.renderNtransSettings) window.renderNtransSettings(transCard).catch(FE.fail);
     attachPicker(libInput, { mode: "dir", title: "選擇書庫資料夾" });
     attachPicker(cmdInput, { mode: "file", title: "選擇 claude 執行檔" });
     attachPicker(dirsArea, { mode: "dir", title: "加入允許讀取的資料夾" }, true);

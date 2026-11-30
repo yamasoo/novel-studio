@@ -1,8 +1,12 @@
 # 本機設定與金鑰（含個人路徑、API 金鑰，不要提交）
 config.json
+ntrans.config.json
+ntrans.config.json.bak
 secrets.json
 .env
 .env.*
+models/
+translations/
 
 # Python
 .venv/

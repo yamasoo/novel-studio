@@ -1,0 +1,80 @@
+{
+  "default_provider": "local-llama",
+  "default_targets": {
+    "ja": "zh-TW",
+    "en": "zh-TW",
+    "zh": "en"
+  },
+  "direction_providers": {
+    "ja->zh-TW": "local-llama",
+    "zh->ja": "",
+    "en->zh-TW": "",
+    "zh->en": ""
+  },
+  "direction_models": {
+    "ja->zh-TW": { "provider_id": "local-llama", "model": "", "model_path": "" },
+    "ja->zh-CN": { "provider_id": "", "model": "", "model_path": "" },
+    "zh->ja": { "provider_id": "", "model": "", "model_path": "" },
+    "en->zh-TW": { "provider_id": "", "model": "", "model_path": "" },
+    "en->zh-CN": { "provider_id": "", "model": "", "model_path": "" },
+    "zh->en": { "provider_id": "", "model": "", "model_path": "" }
+  },
+  "providers": [
+    {
+      "id": "local-llama",
+      "name": "本機 llama.cpp（Hy-MT3 / SakuraLLM）",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "model": "local-model",
+      "prompt_style": "auto",
+      "temperature": 0.2,
+      "max_output": 4096,
+      "key_env": ""
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek API（deepseek-chat，官方翻譯建議溫度 1.3）",
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-chat",
+      "prompt_style": "deepseek",
+      "temperature": 1.3,
+      "max_output": 4096,
+      "key_env": "DEEPSEEK_API_KEY"
+    },
+    {
+      "id": "gemini",
+      "type": "gemini",
+      "name": "Google Gemini API（gemini-3.8-flash）",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-3.8-flash",
+      "prompt_style": "gemini",
+      "temperature": 0.3,
+      "max_output": 8192,
+      "key_env": "GEMINI_API_KEY"
+    },
+    {
+      "id": "openai-compat",
+      "name": "其他 OpenAI 相容 API（OpenRouter / OpenAI）",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "openai/gpt-4o-mini",
+      "prompt_style": "standard",
+      "temperature": 0.3,
+      "max_output": 4096,
+      "key_env": "NTRANS_API_KEY"
+    }
+  ],
+  "llama": {
+    "server_bin": "",
+    "model_path": "",
+    "host": "127.0.0.1",
+    "port": 8080,
+    "args": "-ngl 99 -c 8192 -fa on -np 1",
+    "auto_start": true
+  },
+  "translation": {
+    "chunk_chars": 1400,
+    "context_paras": 3,
+    "max_retries": 2,
+    "opencc_tw": true,
+    "custom_instruction": ""
+  }
+}

@@ -85,10 +85,11 @@
 
     const TABS = [
       ["general", "一般與書庫"],
-      ["ai", "AI 執行者"],
+      ["ai", "雲端與 AI 連線"],
+      ["runtime", "本機引擎與模型庫"],
       ["writing", "寫稿與自動流程"],
       ["illust", "插圖後端"],
-      ["translate", "翻譯與本機模型"],
+      ["translate", "翻譯設定"],
     ];
     let curTab = FE.store.get("settings.tab", "general");
     if (!TABS.some(([id]) => id === curTab)) curTab = "general";
@@ -168,10 +169,12 @@
         pprovGrid,
         h("div", { class: "muted small" }, "建議：寫章節、去 AI 味、修訂用寫作品質最好的模型；審查可以換另一個模型交叉檢查；定稿回寫追蹤會改寫時間線與伏筆，不建議交給小型本機模型。指定的執行者連不上時，流程會停在那一步。")));
 
+    const runtimeHost = h("div", { id: "runtime-settings", style: "display:flex;flex-direction:column;gap:14px" });
+    const tabRuntime = h("div", { class: "tab-pane" + (curTab === "runtime" ? "" : " hidden"), "data-tp": "runtime" }, runtimeHost);
     const tabIllust = h("div", { class: "tab-pane" + (curTab === "illust" ? "" : " hidden"), "data-tp": "illust" }, illCard);
     const transCard = h("div", { class: "card", id: "ntrans-settings" });
     const tabTranslate = h("div", { class: "tab-pane" + (curTab === "translate" ? "" : " hidden"), "data-tp": "translate" }, transCard);
-    const panes = [tabGeneral, tabAi, tabWriting, tabIllust, tabTranslate];
+    const panes = [tabGeneral, tabAi, tabRuntime, tabWriting, tabIllust, tabTranslate];
     const tabBtns = TABS.map(([id, label]) => {
       const btn = h("button", { class: "tab" + (curTab === id ? " active" : ""), "data-tid": id }, label);
       btn.onclick = () => {
@@ -188,9 +191,10 @@
         h("div", {}, h("h1", {}, "設定"), h("div", { class: "sub" }, `小說工作台 v${r.version || ""}`)),
         h("div", { class: "row" }, saveBtn)),
       h("div", { class: "tabs" }, tabBtns),
-      tabGeneral, tabAi, tabWriting, tabIllust, tabTranslate);
+      tabGeneral, tabAi, tabRuntime, tabWriting, tabIllust, tabTranslate);
 
     renderIllSettings(illCard).catch(FE.fail);
+    if (window.renderRuntimeSettings) window.renderRuntimeSettings(runtimeHost).catch(FE.fail);
     if (window.renderNtransSettings) window.renderNtransSettings(transCard).catch(FE.fail);
     attachPicker(libInput, { mode: "dir", title: "選擇書庫資料夾" });
     attachPicker(cmdInput, { mode: "file", title: "選擇 claude 執行檔" });
@@ -212,11 +216,29 @@
       const cjkInput = h("input", { type: "number", step: "0.05", min: "0.2", max: "3", "data-k": "cjk_token_ratio", value: p.cjk_token_ratio || "", placeholder: "自動", style: "flex:1" });
       const calibBtn = h("button", { class: "sm", "data-a": "calib", title: "llama.cpp 用 /tokenize 實際算" }, "校正");
 
+      const isLocalLlama = p.id === "llamacpp";
+      const localBanner = isLocalLlama
+        ? h("div", { class: "row", style: "margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--accent-soft, rgba(108,140,255,0.08));justify-content:space-between;flex-wrap:wrap;gap:8px" },
+            h("span", { class: "small" }, "此卡片僅供「長篇小說寫作」設定本機連線網址與上下文／輸出預算；實際載入哪顆 .gguf 模型請統一在「本機引擎與模型庫」選擇，寫稿時會自動啟動／熱切換。"),
+            h("button", {
+              class: "btn sm",
+              type: "button",
+              onclick: () => {
+                curTab = "runtime";
+                FE.store.set("settings.tab", "runtime");
+                tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tid === "runtime"));
+                panes.forEach((pn) => pn.classList.toggle("hidden", pn.dataset.tp !== "runtime"));
+              },
+            }, "前往本機引擎與模型庫選模型 →")
+          )
+        : null;
+
       const body = h("div", { class: "prov-body" + (open ? "" : " hidden"), style: "margin-top:10px" },
+        localBanner,
         h("div", { class: "grid g2" },
           field("顯示名稱", h("input", { type: "text", "data-k": "name", value: p.name || "" })),
           field("網址（Base URL）", h("input", { type: "text", "data-k": "base_url", value: p.base_url || "", placeholder: "https://api.deepseek.com 或 http://127.0.0.1:8080/v1" })),
-          field("模型名稱", h("div", {}, modelInput2, h("datalist", { id: "ml-" + i }))),
+          field(isLocalLlama ? "模型別名（選填；實際 .gguf 由本機模型庫決定）" : "模型名稱", h("div", {}, modelInput2, h("datalist", { id: "ml-" + i }))),
           h("label", { class: "f" }, h("span", {}, "API 金鑰 ", keyHint), keyInput),
           field("或用環境變數名稱", h("input", { type: "text", "data-k": "key_env", value: p.key_env || "", placeholder: "例如 DEEPSEEK_API_KEY" })),
           field("上下文長度（tokens）", h("input", { type: "number", "data-k": "context_tokens", value: p.context_tokens == null ? "" : String(p.context_tokens) })),

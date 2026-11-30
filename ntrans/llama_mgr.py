@@ -17,6 +17,21 @@ _PROC = None
 _META = {}
 
 
+def _get_hub():
+    """若執行於 novel-studio 內，優先委派給全站唯一的 studio.llama_hub，避免多模組搶 8080 埠。"""
+    try:
+        from studio import llama_hub
+        return llama_hub
+    except Exception:
+        return None
+
+
+def _hub_root(models_dir):
+    if models_dir:
+        return Path(models_dir).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
 class LlamaError(Exception):
     pass
 
@@ -106,6 +121,20 @@ def _same_model_name(a, b):
 
 def status(cfg, models_dir=None):
     info = resolve_config(cfg, models_dir)
+    hub = _get_hub()
+    if hub is not None:
+        st = hub.status(_hub_root(models_dir), models_dir)
+        return {
+            **info,
+            "bin_exists": bool(info["server_bin"] and Path(info["server_bin"]).is_file()) or st["bin_exists"],
+            "model_exists": bool(info["model_path"] and Path(info["model_path"]).is_file()),
+            "running": st["running"],
+            "ready": st["ready"],
+            "managed": st["managed"],
+            "pid": st["pid"],
+            "active_model": st["active_model"],
+            "loaded_model": st["loaded_model"],
+        }
     managed = _proc_running()
     alive = probe_alive(info["host"], info["port"], timeout=0.8)
     loaded_raw = probe_loaded_model(info["host"], info["port"], timeout=0.8) if alive else ""
@@ -130,6 +159,24 @@ def start(cfg, models_dir=None, *, model_path_override=None, wait_seconds=45):
     global _PROC, _META
     info = resolve_config(cfg, models_dir)
     target_model = str(model_path_override or "").strip() or info["model_path"]
+    hub = _get_hub()
+    if hub is not None:
+        try:
+            hub.start(
+                _hub_root(models_dir),
+                role="translation",
+                model_path_override=target_model or None,
+                mmproj_path_override="",
+                args_override=info["args"],
+                server_bin_override=info["server_bin"] or None,
+                host_override=info["host"],
+                port_override=info["port"],
+                models_dir=models_dir,
+                wait_seconds=wait_seconds,
+            )
+            return status(cfg, models_dir)
+        except hub.LlamaHubError as err:
+            raise LlamaError(str(err))
     with _LOCK:
         alive = probe_alive(info["host"], info["port"], timeout=1.0)
         if alive:
@@ -205,6 +252,9 @@ def _stop_locked():
 
 
 def stop():
+    hub = _get_hub()
+    if hub is not None:
+        hub.stop(force_port=True)
     with _LOCK:
         _stop_locked()
 

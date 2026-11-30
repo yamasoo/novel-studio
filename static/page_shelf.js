@@ -311,13 +311,12 @@
     const books = data.books.filter((b) => b.is_book && !b.needs_migration);
     const others = data.books.filter((b) => !b.is_book);
     const oldBooks = data.books.filter((b) => b.needs_migration);
-    const newCard = h("div", { class: "card book new", id: "new-book" },
+    const newCard = h("div", { class: "card book new", id: "new-book", onclick: newBookDialog },
       h("div", { class: "plus" }, "＋"), h("div", {}, "開新書"), h("div", { class: "muted small" }, "可參考另一本書"));
-    const importCard = h("div", { class: "card book new", onclick: () => FE.go("#/import") },
-      h("div", { class: "plus" }, "⇪"), h("div", {}, "匯入舊稿"));
     const demoCard = books.length ? null : h("div", { class: "card", style: "margin-top:16px", id: "demo-card" });
 
-    const shelves = h("div", { class: "shelf" },
+    let viewMode = FE.store.get("shelf.view", "grid") === "list" ? "list" : "grid";
+    const renderGrid = () => h("div", { class: "shelf" },
       books.map((b) => h("div", { class: "card book", onclick: () => FE.go("#/b/" + enc(b.id)) },
         h("div", { class: "title" }, b.name),
         h("div", { class: "hook" }, b.hook || "（還沒有一句話鉤子）"),
@@ -326,8 +325,35 @@
           h("span", {}, `${fmtNum(b.chars)} ${unitCh(b.unit)}`),
           b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null),
         h("div", { class: "meta" }, `更新於 ${fmtTime(b.updated) || "—"}`))),
-      newCard,
-      importCard);
+      newCard);
+
+    const renderList = () => h("div", { class: "nt-list" },
+      books.map((b) => h("div", { class: "nt-list-row", style: "cursor:pointer", onclick: () => FE.go("#/b/" + enc(b.id)) },
+        h("div", { class: "nt-list-thumb" }, "書"),
+        h("div", { class: "nt-list-main" },
+          h("div", { class: "nt-card-title", style: "-webkit-line-clamp:1" }, b.name),
+          h("div", { class: "nt-card-sub" }, b.hook || "（還沒有一句話鉤子）")
+        ),
+        h("div", { class: "muted small", style: "white-space:nowrap" }, `已寫 ${b.chapters_written} 章 · ${fmtNum(b.chars)} ${unitCh(b.unit)}`),
+        b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null,
+        h("span", { class: "muted small", style: "white-space:nowrap" }, fmtTime(b.updated) || "—"),
+        h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: (e) => { e.stopPropagation(); FE.go("#/b/" + enc(b.id)); } }, "進入")
+      ))
+    );
+
+    const shelvesHost = h("div", {}, viewMode === "list" ? renderList() : renderGrid());
+    const segGridBtn = h("button", { type: "button", class: viewMode === "grid" ? "active" : "" }, "網格（卡片）");
+    const segListBtn = h("button", { type: "button", class: viewMode === "list" ? "active" : "" }, "列表（清單）");
+    const setViewMode = (m) => {
+      viewMode = m;
+      FE.store.set("shelf.view", m);
+      segGridBtn.classList.toggle("active", m === "grid");
+      segListBtn.classList.toggle("active", m === "list");
+      shelvesHost.replaceChildren(m === "list" ? renderList() : renderGrid());
+    };
+    segGridBtn.onclick = () => setViewMode("grid");
+    segListBtn.onclick = () => setViewMode("list");
+    const shelves = shelvesHost;
 
     // 舊格式（v2：中文資料夾名稱）的書：要先轉換才能開
     const oldNode = oldBooks.length
@@ -360,9 +386,14 @@
     ctx.view(
       h("div", { class: "page-head" },
         h("div", {},
-          h("h1", {}, "書架"),
+          h("h1", {}, `創作書架（${books.length}）`),
           h("div", { class: "sub" }, `${books.length} 本書　·　書庫：`, h("code", {}, data.library))),
-        h("div", { class: "row" }, h("button", { onclick: () => FE.go("#/guide") }, "使用說明"))),
+        h("div", { class: "row nt-tight" },
+          h("div", { class: "nt-seg" }, segGridBtn, segListBtn),
+          h("button", { class: "btn btn-primary", type: "button", onclick: newBookDialog }, "＋ 開新書"),
+          h("button", { class: "btn", type: "button", onclick: () => FE.go("#/import") }, "＋ 匯入舊稿"),
+          h("button", { class: "btn", type: "button", onclick: () => FE.go("#/shared") }, "❖ 共用庫"),
+          h("button", { class: "btn", type: "button", onclick: () => FE.go("#/guide") }, "使用說明"))),
       S.claudeFound
         ? null
         : h("div", { class: "alert warn", style: "margin-bottom:14px" },

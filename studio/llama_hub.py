@@ -1,0 +1,1011 @@
+# -*- coding: utf-8 -*-
+"""novel-studio 全站統一本機推論底座與資源監控中心（純標準函式庫）。
+
+職責：
+  1. 唯一管理本機 llama-server 子行程，供長篇寫作（writing）、翻譯（translation）、
+     看圖寫作（picwrite_llm）與看圖 VLM（vision_vlm，含 --mmproj）四個槽位互斥熱切換。
+  2. 提供閒置自動釋放 VRAM（預設 10 分鐘）、Ctrl+C／程式結束確實回收、
+     以及 Windows 孤兒 llama-server 行程安全回收（核對映像名稱，絕不誤殺其他程式）。
+  3. 透過 nvidia-smi 提供即時 GPU VRAM／負載／溫度遙測（無 NVIDIA 顯卡時優雅降級）。
+  4. 提供全站統一的模型庫清單（寫作／翻譯／VLM／WD14＋自訂掃描）與斷點續傳下載。
+"""
+import atexit
+import json
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from fastapi import APIRouter, Body, Query
+
+_FEKIT_PY = str(Path(__file__).resolve().parent.parent / "vendor" / "fekit" / "py")
+if _FEKIT_PY not in sys.path and Path(_FEKIT_PY).is_dir():
+    sys.path.insert(0, _FEKIT_PY)
+
+from fekit import ApiError, JobError, JobRunner, JobStopped  # noqa: E402
+
+ROLE_LABELS = {
+    "writing": "長篇寫作 LLM",
+    "translation": "小說翻譯 LLM",
+    "picwrite_llm": "看圖寫作 LLM",
+    "vision_vlm": "看圖反推 VLM（--mmproj）",
+}
+
+DEFAULT_CONFIG = {
+    "server_bin": "",
+    "host": "127.0.0.1",
+    "port": 8080,
+    "auto_start": True,
+    "idle_unload_minutes": 10,
+    "roles": {
+        "writing": {
+            "model_path": "",
+            "mmproj_path": "",
+            "args": "-ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -np 1",
+        },
+        "translation": {
+            "model_path": "",
+            "mmproj_path": "",
+            "args": "-ngl 99 -c 8192 -fa on -np 1",
+        },
+        "picwrite_llm": {
+            "model_path": "",
+            "mmproj_path": "",
+            "args": "-ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -np 1",
+        },
+        "vision_vlm": {
+            "model_path": "",
+            "mmproj_path": "",
+            "args": "-ngl 99 -c 8192 -fa on -ctk q8_0 -ctv q8_0 -np 1",
+        },
+    },
+}
+
+UNIFIED_MODELS = [
+    # ── 小說寫作 / 看圖創作（依顯卡分級標示） ──
+    {
+        "id": "qwen3_14b_abl_q5km",
+        "kind": "writing",
+        "name": "Qwen3-14B-abliterated（Q5_K_M，16GB 主力）",
+        "tag": "繁中長文・無審查",
+        "gpu_tier": "推薦顯卡：16GB VRAM（RTX 4060 Ti 16G / 5070 Ti / 4080+）",
+        "vram": "約 11–13 GB",
+        "size_mb": 10500,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "Huihui-Qwen3-14B-abliterated.Q5_K_M.gguf",
+                "url": "https://huggingface.co/mradermacher/Qwen3-14B-abliterated-GGUF/resolve/main/Qwen3-14B-abliterated.Q5_K_M.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "qwen3_14b_abl_q4km",
+        "kind": "writing",
+        "name": "Qwen3-14B-abliterated（Q4_K_M，省顯存／大上下文）",
+        "tag": "繁中長文・可開 32K",
+        "gpu_tier": "推薦顯卡：12–16GB VRAM（RTX 3060 12G / 4070 / 5070 Ti）",
+        "vram": "約 9–11 GB",
+        "size_mb": 9000,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "Huihui-Qwen3-14B-abliterated.Q4_K_M.gguf",
+                "url": "https://huggingface.co/mradermacher/Qwen3-14B-abliterated-GGUF/resolve/main/Qwen3-14B-abliterated.Q4_K_M.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "gemma3_12b_abl_q6k",
+        "kind": "writing",
+        "name": "Gemma-3-12B-it-abliterated（Q6_K，畫面與文采）",
+        "tag": "感官描寫強・無審查",
+        "gpu_tier": "推薦顯卡：12–16GB VRAM（RTX 4070 / 5070 Ti+）",
+        "vram": "約 10–12 GB",
+        "size_mb": 10000,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "gemma-3-12b-it-abliterated-Q6_K.gguf",
+                "url": "https://huggingface.co/bartowski/mlabonne_gemma-3-12b-it-abliterated-GGUF/resolve/main/mlabonne_gemma-3-12b-it-abliterated-Q6_K.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    # ── 小說翻譯（與 ntrans 共用） ──
+    {
+        "id": "hy_mt3_7b_q4km",
+        "kind": "translation",
+        "name": "Tencent Hy-MT3-7B（Q4_K_M，多語翻譯首選）",
+        "tag": "中↔日 / 中↔英 102 語",
+        "gpu_tier": "推薦顯卡：8GB+ VRAM（RTX 3060 / 4060 8G 起）",
+        "vram": "約 6–8 GB",
+        "size_mb": 4700,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "Hy-MT3-7B-Q4_K_M.gguf",
+                "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf",
+                "min_bytes": 500 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "hy_mt3_30b_a3b_q4km",
+        "kind": "translation",
+        "name": "Tencent Hy-MT3-30B-A3B（Q4_K_M，MoE 旗艦）",
+        "tag": "中↔日 / 中↔英 旗艦（3B 激活）",
+        "gpu_tier": "推薦顯卡：24GB VRAM（RTX 3090 / 4090）或 16GB+32GB RAM 混合",
+        "vram": "約 20–24 GB VRAM/RAM",
+        "size_mb": 19000,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "Hy-MT3-30B-A3B-Q4_K_M.gguf",
+                "url": "https://huggingface.co/tencent/Hy-MT3-30B-A3B-GGUF/resolve/main/Hy-MT3-30B-A3B-Q4_K_M.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "sakura_14b_iq4xs",
+        "kind": "translation",
+        "name": "SakuraLLM-14B v1.0（IQ4_XS，日→中輕小說省顯存）",
+        "tag": "日→中 輕小說旗艦",
+        "gpu_tier": "推薦顯卡：12GB+ VRAM（RTX 3060 12G / 4070 / 5070 Ti）",
+        "vram": "約 10–12 GB",
+        "size_mb": 8400,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "sakura-14b-qwen2.5-v1.0-iq4xs.gguf",
+                "url": "https://huggingface.co/SakuraLLM/Sakura-14B-Qwen2.5-v1.0-GGUF/resolve/main/sakura-14b-qwen2.5-v1.0-iq4xs.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "sakura_14b_q6k",
+        "kind": "translation",
+        "name": "SakuraLLM-14B v1.0（Q6_K，日→中輕小說高畫質）",
+        "tag": "日→中 輕小說旗艦",
+        "gpu_tier": "推薦顯卡：16GB VRAM（RTX 4060 Ti 16G / 5070 Ti / 4080+）",
+        "vram": "約 14–16 GB",
+        "size_mb": 12400,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "sakura-14b-qwen2.5-v1.0-q6k.gguf",
+                "url": "https://huggingface.co/SakuraLLM/Sakura-14B-Qwen2.5-v1.0-GGUF/resolve/main/sakura-14b-qwen2.5-v1.0-q6k.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "sakura_1_5b_q5ks",
+        "kind": "translation",
+        "name": "SakuraLLM-1.5B v1.0（Q5_K_S，極速輕量）",
+        "tag": "日→中 輕量備選",
+        "gpu_tier": "推薦顯卡：4GB VRAM 入門卡或純 CPU 皆可",
+        "vram": "約 2–4 GB",
+        "size_mb": 1100,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf",
+                "url": "https://huggingface.co/shing3232/Sakura-1.5B-Qwen2.5-v1.0-GGUF-IMX/resolve/main/sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf",
+                "min_bytes": 100 * 1024 * 1024,
+            }
+        ],
+    },
+    # ── 看圖反推 VLM（--mmproj） ──
+    {
+        "id": "joycaption_beta1_q4km",
+        "kind": "vlm",
+        "name": "JoyCaption Beta One（Q4_K_M + mmproj，NSFW 反推首選）",
+        "tag": "看圖反推・SFW/NSFW 零拒答",
+        "gpu_tier": "推薦顯卡：8GB+ VRAM（RTX 4060 8G / 5070 Ti 皆順跑）",
+        "vram": "約 6–7 GB",
+        "size_mb": 5900,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "llama-joycaption-beta-one-hf-llava.Q4_K_M.gguf",
+                "url": "https://huggingface.co/mradermacher/llama-joycaption-beta-one-hf-llava-GGUF/resolve/main/llama-joycaption-beta-one-hf-llava.Q4_K_M.gguf",
+                "min_bytes": 500 * 1024 * 1024,
+            },
+            {
+                "role": "mmproj",
+                "relpath": "llama-joycaption-beta-one-llava-mmproj-model-f16.gguf",
+                "url": "https://huggingface.co/concedo/llama-joycaption-beta-one-hf-llava-mmproj-gguf/resolve/main/llama-joycaption-beta-one-llava-mmproj-model-f16.gguf",
+                "min_bytes": 100 * 1024 * 1024,
+            },
+        ],
+    },
+    {
+        "id": "qwen25_vl_7b_abl_q4km",
+        "kind": "vlm",
+        "name": "Qwen2.5-VL-7B-abliterated（Q4_K_M + mmproj，中文看圖）",
+        "tag": "直出繁中描述・無審查",
+        "gpu_tier": "推薦顯卡：8GB+ VRAM（RTX 4060 8G / 5070 Ti 皆順跑）",
+        "vram": "約 6–7 GB",
+        "size_mb": 6100,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf",
+                "url": "https://huggingface.co/mradermacher/Qwen2.5-VL-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-abliterated.Q4_K_M.gguf",
+                "min_bytes": 500 * 1024 * 1024,
+            },
+            {
+                "role": "mmproj",
+                "relpath": "Qwen2.5-VL-7B-Instruct-abliterated.mmproj-f16.gguf",
+                "url": "https://huggingface.co/mradermacher/Qwen2.5-VL-7B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-abliterated.mmproj-f16.gguf",
+                "min_bytes": 100 * 1024 * 1024,
+            },
+        ],
+    },
+    # ── WD14 ONNX（0 VRAM） ──
+    {
+        "id": "wd_eva02_large_v3",
+        "kind": "wd14",
+        "name": "WD14 EVA02-Large v3（ONNX，最高精度標籤反推）",
+        "tag": "二次元/插畫首選・0 VRAM",
+        "gpu_tier": "純 CPU 執行（免獨顯、不佔 VRAM）",
+        "vram": "CPU 執行（約 1.2 GB）",
+        "size_mb": 1220,
+        "files": [
+            {
+                "role": "onnx",
+                "relpath": "wd14/wd-eva02-large-tagger-v3/model.onnx",
+                "url": "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/main/model.onnx",
+                "min_bytes": 100 * 1024 * 1024,
+            },
+            {
+                "role": "tags",
+                "relpath": "wd14/wd-eva02-large-tagger-v3/selected_tags.csv",
+                "url": "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/main/selected_tags.csv",
+                "min_bytes": 50 * 1024,
+            },
+        ],
+    },
+]
+
+_MODEL_MAP = {m["id"]: m for m in UNIFIED_MODELS}
+
+_LOCK = threading.Lock()
+_PROC = None
+_META = {}
+_LAST_USED = 0.0
+_IDLE_MINUTES = 10
+_WATCHDOG_STARTED = False
+_LAST_HOST = "127.0.0.1"
+_LAST_PORT = 8080
+
+
+class LlamaHubError(Exception):
+    pass
+
+
+def _no_proxy_opener():
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _cfg_path(root):
+    return Path(root).resolve() / "llama_hub.json"
+
+
+def _deep_merge_cfg(raw):
+    out = {
+        "server_bin": str((raw or {}).get("server_bin") or "").strip(),
+        "host": str((raw or {}).get("host") or "127.0.0.1").strip() or "127.0.0.1",
+        "port": int((raw or {}).get("port") or 8080),
+        "auto_start": (raw or {}).get("auto_start", True) is not False,
+        "idle_unload_minutes": max(0, int((raw or {}).get("idle_unload_minutes", 10))),
+        "roles": {},
+    }
+    raw_roles = (raw or {}).get("roles") if isinstance((raw or {}).get("roles"), dict) else {}
+    for rkey, rdef in DEFAULT_CONFIG["roles"].items():
+        rr = raw_roles.get(rkey) if isinstance(raw_roles.get(rkey), dict) else {}
+        out["roles"][rkey] = {
+            "model_path": str(rr.get("model_path") or "").strip(),
+            "mmproj_path": str(rr.get("mmproj_path") or "").strip(),
+            "args": str(rr.get("args") if rr.get("args") is not None else rdef["args"]).strip(),
+        }
+    return out
+
+
+def load_config(root):
+    p = _cfg_path(root)
+    if p.is_file():
+        try:
+            return _deep_merge_cfg(json.loads(p.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    # 首次載入時若存在 ntrans.config.json，自動繼承 server_bin 與翻譯模型路徑
+    seed = json.loads(json.dumps(DEFAULT_CONFIG))
+    nt_cfg = Path(root).resolve() / "ntrans.config.json"
+    if nt_cfg.is_file():
+        try:
+            nt = json.loads(nt_cfg.read_text(encoding="utf-8"))
+            ll = nt.get("llama") or {}
+            if ll.get("server_bin"):
+                seed["server_bin"] = str(ll["server_bin"]).strip()
+            if ll.get("host"):
+                seed["host"] = str(ll["host"]).strip()
+            if ll.get("port"):
+                seed["port"] = int(ll["port"])
+            if ll.get("model_path"):
+                seed["roles"]["translation"]["model_path"] = str(ll["model_path"]).strip()
+        except Exception:
+            pass
+    return _deep_merge_cfg(seed)
+
+
+def save_config(root, patch):
+    cur = load_config(root)
+    if isinstance(patch, dict):
+        for k in ("server_bin", "host", "port", "auto_start", "idle_unload_minutes"):
+            if k in patch:
+                cur[k] = patch[k]
+        if isinstance(patch.get("roles"), dict):
+            for rk, rv in patch["roles"].items():
+                if rk in cur["roles"] and isinstance(rv, dict):
+                    cur["roles"][rk].update(rv)
+    merged = _deep_merge_cfg(cur)
+    p = _cfg_path(root)
+    if p.is_file():
+        p.with_name(p.name + ".bak").write_bytes(p.read_bytes())
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+    touch(merged["idle_unload_minutes"])
+    return merged
+
+
+def touch(idle_minutes=None):
+    global _LAST_USED, _IDLE_MINUTES
+    _LAST_USED = time.time()
+    if idle_minutes is not None:
+        try:
+            _IDLE_MINUTES = max(0, int(idle_minutes))
+        except (TypeError, ValueError):
+            pass
+
+
+def _start_watchdog_once():
+    global _WATCHDOG_STARTED
+    if _WATCHDOG_STARTED:
+        return
+    _WATCHDOG_STARTED = True
+
+    def _loop():
+        while True:
+            time.sleep(30)
+            try:
+                idle_min = int(_IDLE_MINUTES or 0)
+                if idle_min <= 0:
+                    continue
+                with _LOCK:
+                    if _proc_running() and _LAST_USED > 0 and (time.time() - _LAST_USED) >= idle_min * 60:
+                        _stop_locked()
+            except Exception:
+                continue
+
+    threading.Thread(target=_loop, name="ns-llama-hub-idle", daemon=True).start()
+
+
+def probe_alive(host, port, timeout=1.2):
+    opener = _no_proxy_opener()
+    for path in ("/health", "/v1/models"):
+        url = "http://%s:%d%s" % (host, int(port), path)
+        try:
+            with opener.open(url, timeout=timeout) as resp:
+                if 200 <= resp.status < 300:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def probe_loaded_model(host, port, timeout=1.0):
+    opener = _no_proxy_opener()
+    url = "http://%s:%d/v1/models" % (host, int(port))
+    try:
+        with opener.open(url, timeout=timeout) as resp:
+            if not (200 <= resp.status < 300):
+                return ""
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+            items = data.get("data") or []
+            if items and isinstance(items[0], dict):
+                return str(items[0].get("id") or "").strip()
+    except Exception:
+        return ""
+    return ""
+
+
+def _proc_running():
+    return _PROC is not None and _PROC.poll() is None
+
+
+def _same_name(a, b):
+    a_s, b_s = str(a or "").strip(), str(b or "").strip()
+    if not a_s and not b_s:
+        return True
+    if not a_s or not b_s:
+        return False
+    return Path(a_s).name.lower() == Path(b_s).name.lower() or a_s.lower() == b_s.lower()
+
+
+def _find_llama_pids_on_port(port):
+    pids = set()
+    if os.name != "nt":
+        return []
+    try:
+        out = subprocess.check_output(
+            ["netstat", "-ano", "-p", "TCP"],
+            text=True,
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+        needle = ":%d" % int(port)
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[0].upper() == "TCP" and parts[3].upper() == "LISTENING":
+                if parts[1].endswith(needle):
+                    try:
+                        pids.add(int(parts[4]))
+                    except ValueError:
+                        pass
+    except Exception:
+        return []
+    verified = []
+    for pid in pids:
+        try:
+            info = subprocess.check_output(
+                ["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"],
+                text=True,
+                errors="replace",
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=5,
+            )
+            first_col = info.strip().split(",")[0].strip('"').lower()
+            if "llama-server" in first_col or first_col.startswith("llama"):
+                verified.append(pid)
+        except Exception:
+            continue
+    return verified
+
+
+def _kill_orphan_llama_on_port(host, port):
+    pids = _find_llama_pids_on_port(port)
+    if not pids:
+        return False
+    for pid in pids:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/F", "/T"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    timeout=8,
+                )
+            else:
+                os.kill(pid, 15)
+        except Exception:
+            continue
+    deadline = time.time() + 6.0
+    while time.time() < deadline:
+        if not probe_alive(host, port, timeout=0.6):
+            return True
+        time.sleep(0.3)
+    return not probe_alive(host, port, timeout=0.6)
+
+
+def _stop_locked():
+    global _PROC, _META
+    if _PROC is not None:
+        try:
+            if _PROC.poll() is None:
+                _PROC.terminate()
+                try:
+                    _PROC.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    _PROC.kill()
+        except Exception:
+            pass
+    _PROC = None
+    _META = {}
+
+
+def stop(*, host=None, port=None, force_port=True):
+    h = host or _LAST_HOST
+    p = port or _LAST_PORT
+    with _LOCK:
+        _stop_locked()
+        if force_port and p and probe_alive(h, p, timeout=0.6):
+            _kill_orphan_llama_on_port(h, p)
+
+
+_TRANSLATION_ONLY_HINTS = ("hy-mt", "hunyuan-mt", "sakura-")
+_VLM_ONLY_HINTS = ("joycaption", "mmproj")
+
+
+def _find_default_gguf(models_dir, role="writing"):
+    if not models_dir:
+        return ""
+    p = Path(models_dir)
+    if not p.is_dir():
+        return ""
+    ggufs = sorted(f for f in p.glob("*.gguf") if "mmproj" not in f.name.lower())
+    if not ggufs:
+        return ""
+    if role in ("writing", "picwrite_llm"):
+        # 寫作槽位絕不誤抓翻譯專用模型（Hy-MT / Sakura）或純 Caption VLM（JoyCaption）
+        writing_cands = [
+            f for f in ggufs
+            if not any(h in f.name.lower() for h in _TRANSLATION_ONLY_HINTS + _VLM_ONLY_HINTS)
+        ]
+        return str(writing_cands[0]) if writing_cands else ""
+    if role == "translation":
+        trans_cands = [f for f in ggufs if any(h in f.name.lower() for h in _TRANSLATION_ONLY_HINTS)]
+        return str(trans_cands[0]) if trans_cands else str(ggufs[0])
+    return str(ggufs[0])
+
+
+def status(root=None, models_dir=None):
+    cfg = load_config(root) if root else _deep_merge_cfg({})
+    host, port = cfg["host"], cfg["port"]
+    managed = _proc_running()
+    alive = probe_alive(host, port, timeout=0.7)
+    loaded_raw = probe_loaded_model(host, port, timeout=0.7) if alive else ""
+    active_path = _META.get("model_path") if managed else ""
+    active_mmproj = _META.get("mmproj_path") if managed else ""
+    active_role = _META.get("role") if managed else ""
+    loaded_name = Path(active_path).name if active_path else (Path(loaded_raw).name if loaded_raw else "")
+    idle_sec = int(max(0, time.time() - _LAST_USED)) if (managed and _LAST_USED > 0) else 0
+    idle_limit = int(cfg["idle_unload_minutes"]) * 60
+    rem = max(0, idle_limit - idle_sec) if (managed and idle_limit > 0) else None
+    return {
+        "host": host,
+        "port": port,
+        "base_url": "http://%s:%d/v1" % (host, port),
+        "server_bin": cfg["server_bin"],
+        "bin_exists": bool(cfg["server_bin"] and Path(cfg["server_bin"]).is_file()),
+        "running": alive or managed,
+        "ready": alive,
+        "managed": managed,
+        "pid": _PROC.pid if managed else None,
+        "active_role": active_role,
+        "active_role_label": ROLE_LABELS.get(active_role, ""),
+        "active_model": active_path,
+        "active_mmproj": active_mmproj,
+        "vision_active": bool(active_mmproj),
+        "loaded_model": loaded_name,
+        "idle_unload_minutes": cfg["idle_unload_minutes"],
+        "idle_seconds": idle_sec,
+        "idle_remaining_seconds": rem,
+    }
+
+
+def start(
+    root,
+    *,
+    role="writing",
+    model_path_override=None,
+    mmproj_path_override=None,
+    args_override=None,
+    server_bin_override=None,
+    host_override=None,
+    port_override=None,
+    models_dir=None,
+    wait_seconds=60,
+):
+    global _PROC, _META, _LAST_HOST, _LAST_PORT
+    cfg = load_config(root)
+    host = str(host_override or cfg["host"]).strip() or "127.0.0.1"
+    port = int(port_override or cfg["port"] or 8080)
+    _LAST_HOST, _LAST_PORT = host, port
+    server_bin = str(server_bin_override or cfg["server_bin"]).strip()
+    role_key = role if role in cfg["roles"] else "writing"
+    rcfg = cfg["roles"][role_key]
+
+    target_model = str(model_path_override or "").strip() or rcfg["model_path"]
+    if not target_model and role_key == "picwrite_llm":
+        target_model = cfg["roles"]["writing"]["model_path"]
+    if not target_model and models_dir:
+        target_model = _find_default_gguf(models_dir, role=role_key)
+
+    target_mmproj = (
+        str(mmproj_path_override).strip()
+        if mmproj_path_override is not None
+        else rcfg["mmproj_path"]
+    )
+    use_args = rcfg["args"] if args_override is None else str(args_override).strip()
+
+    with _LOCK:
+        alive = probe_alive(host, port, timeout=1.0)
+        if alive:
+            loaded_raw = probe_loaded_model(host, port, timeout=1.0)
+            active_model = _META.get("model_path") if _proc_running() else loaded_raw
+            active_mmproj = _META.get("mmproj_path") if _proc_running() else ""
+            same_model = _same_name(active_model, target_model)
+            mmproj_ok = (not target_mmproj) or _same_name(active_mmproj, target_mmproj)
+            if (not target_model) or (same_model and mmproj_ok):
+                touch(cfg["idle_unload_minutes"])
+                return status(root, models_dir)
+            if _proc_running():
+                _stop_locked()
+            elif _kill_orphan_llama_on_port(host, port):
+                pass
+            else:
+                raise LlamaHubError(
+                    "埠 %d 已被外部非 llama-server 程序佔用，無法自動切換為 %s"
+                    % (port, Path(target_model).name)
+                )
+
+        if not server_bin or not Path(server_bin).is_file():
+            raise LlamaHubError("找不到 llama-server 執行檔：請至設定頁「本機引擎與模型中心」填入路徑")
+        if not target_model or not Path(target_model).is_file():
+            if role_key in ("writing", "picwrite_llm"):
+                raise LlamaHubError(
+                    "尚未指定「%s」的 .gguf 模型（系統已自動避開翻譯專用模型）。請至「設定 → 本機引擎與模型庫 → 小說寫作 LLM」下載或套用寫作模型！"
+                    % ROLE_LABELS.get(role_key, role_key)
+                )
+            raise LlamaHubError("找不到 .gguf 模型檔：%s" % (target_model or "（尚未指定）"))
+        if target_mmproj and not Path(target_mmproj).is_file():
+            raise LlamaHubError("找不到視覺投影檔（mmproj）：%s" % target_mmproj)
+
+        if _proc_running():
+            _stop_locked()
+
+        cmd = [server_bin, "-m", target_model, "--host", host, "--port", str(port)]
+        if target_mmproj:
+            cmd.extend(["--mmproj", target_mmproj])
+        if use_args:
+            cmd.extend(shlex.split(use_args, posix=(os.name != "nt")))
+
+        kwargs = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "cwd": str(Path(server_bin).resolve().parent),
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        try:
+            _PROC = subprocess.Popen(cmd, **kwargs)
+        except OSError as err:
+            _PROC = None
+            raise LlamaHubError("啟動 llama-server 失敗：%s" % err)
+        _META = {"role": role_key, "model_path": target_model, "mmproj_path": target_mmproj, "port": port}
+        touch(cfg["idle_unload_minutes"])
+        _start_watchdog_once()
+
+    deadline = time.time() + float(wait_seconds)
+    while time.time() < deadline:
+        if not _proc_running():
+            code = _PROC.returncode if _PROC else -1
+            raise LlamaHubError("llama-server 啟動後異常結束（退出碼 %s），請檢查啟動參數與顯存" % code)
+        if probe_alive(host, port, timeout=1.0):
+            return status(root, models_dir)
+        time.sleep(0.5)
+    raise LlamaHubError("等待 llama-server 就緒逾時（%d 秒）" % int(wait_seconds))
+
+
+def gpu_status():
+    """透過 nvidia-smi 讀取即時 GPU VRAM、負載與溫度（純標準庫，無 NVIDIA 顯卡時安全退回）。"""
+    try:
+        kwargs = {"text": True, "errors": "replace", "timeout": 3}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            **kwargs,
+        )
+    except Exception:
+        return {"available": False, "gpus": []}
+
+    gpus = []
+    for line in out.splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        if len(parts) < 5:
+            continue
+        try:
+            used = float(parts[1])
+            total = float(parts[2])
+            util = float(parts[3])
+            temp = float(parts[4])
+        except ValueError:
+            continue
+        gpus.append({
+            "name": parts[0],
+            "vram_used_mb": round(used),
+            "vram_total_mb": round(total),
+            "vram_used_gb": round(used / 1024.0, 2),
+            "vram_total_gb": round(total / 1024.0, 2),
+            "vram_pct": round((used / total * 100.0) if total else 0.0, 1),
+            "util_pct": round(util),
+            "temp_c": round(temp),
+        })
+    return {"available": bool(gpus), "gpus": gpus}
+
+
+def models_status(models_dir):
+    mdir = Path(models_dir)
+    items = []
+    known_ggufs = set()
+    for info in UNIFIED_MODELS:
+        all_exist = True
+        total_size = 0
+        part_size = 0
+        role_paths = {}
+        for f in info["files"]:
+            p = mdir / f["relpath"]
+            role_paths[f["role"]] = str(p)
+            if p.suffix.lower() == ".gguf":
+                known_ggufs.add(p.name)
+            part = p.with_name(p.name + ".part")
+            sz = p.stat().st_size if p.is_file() else 0
+            psz = part.stat().st_size if part.is_file() else 0
+            total_size += sz
+            part_size += psz
+            if sz < f.get("min_bytes", 1):
+                all_exist = False
+        items.append({
+            "id": info["id"],
+            "kind": info["kind"],
+            "name": info["name"],
+            "tag": info["tag"],
+            "gpu_tier": info.get("gpu_tier") or "",
+            "vram": info["vram"],
+            "exists": all_exist,
+            "size_mb": round(total_size / 1048576.0, 1) if total_size else 0,
+            "part_mb": round(part_size / 1048576.0, 1) if part_size else 0,
+            "expected_mb": info["size_mb"],
+            "paths": role_paths,
+        })
+
+    custom_ggufs = []
+    custom_mmprojs = []
+    if mdir.is_dir():
+        for f in sorted(mdir.glob("*.gguf")):
+            if f.name in known_ggufs:
+                continue
+            entry = {"filename": f.name, "path": str(f), "size_mb": round(f.stat().st_size / 1048576.0, 1)}
+            if "mmproj" in f.name.lower():
+                custom_mmprojs.append(entry)
+            else:
+                custom_ggufs.append(entry)
+
+    return {
+        "models_dir": str(mdir),
+        "recommended": items,
+        "custom_ggufs": custom_ggufs,
+        "custom_mmprojs": custom_mmprojs,
+    }
+
+
+def _download_url(url, dst, *, on_progress=None, should_stop=None, min_bytes=0):
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".part")
+    existing = tmp.stat().st_size if tmp.is_file() else 0
+    headers = {"User-Agent": "novel-studio-llama-hub/0.1"}
+    if existing > 0:
+        headers["Range"] = "bytes=%d-" % existing
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        resp = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as err:
+        if err.code == 416 and existing > 0:
+            tmp.unlink(missing_ok=True)
+            existing = 0
+            resp = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "novel-studio-llama-hub/0.1"}), timeout=60)
+        else:
+            raise LlamaHubError("下載失敗（HTTP %d）：%s" % (err.code, err.reason))
+    except Exception as err:
+        raise LlamaHubError("無法連線下載來源：%s" % err)
+
+    with resp:
+        resuming = getattr(resp, "status", 200) == 206 and existing > 0
+        clen = int(resp.headers.get("Content-Length") or 0)
+        total = (existing + clen) if resuming and clen else clen
+        done = existing if resuming else 0
+        with open(tmp, "ab" if resuming else "wb") as fh:
+            while True:
+                if should_stop and should_stop():
+                    raise InterruptedError("使用者已暫停下載（保留暫存檔，下次可續傳）")
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                if on_progress:
+                    on_progress(done, total)
+    if min_bytes and done < min_bytes:
+        raise LlamaHubError("檔案大小異常（僅 %.1f MB），請重試" % (done / 1048576.0))
+    os.replace(tmp, dst)
+    return {"path": str(dst), "size_bytes": done}
+
+
+def download_model(model_id, models_dir, *, on_progress=None, should_stop=None):
+    info = _MODEL_MAP.get(str(model_id or "").strip())
+    if not info:
+        raise LlamaHubError("未知的模型 ID：%s" % model_id)
+    mdir = Path(models_dir)
+    results = {}
+    files = info["files"]
+    for idx, f in enumerate(files):
+        dst = mdir / f["relpath"]
+        if dst.is_file() and dst.stat().st_size >= f.get("min_bytes", 1):
+            results[f["role"]] = {"path": str(dst), "size_bytes": dst.stat().st_size, "skipped": True}
+            continue
+
+        def _cb(done, total, _i=idx, _n=Path(f["relpath"]).name):
+            if on_progress:
+                on_progress(_i, len(files), _n, done, total)
+
+        results[f["role"]] = _download_url(f["url"], dst, on_progress=_cb, should_stop=should_stop, min_bytes=f.get("min_bytes", 0))
+    return {"id": model_id, "kind": info["kind"], "files": results}
+
+
+def delete_model(model_id, models_dir):
+    info = _MODEL_MAP.get(str(model_id or "").strip())
+    if not info:
+        raise LlamaHubError("未知的模型 ID：%s" % model_id)
+    mdir = Path(models_dir)
+    removed = False
+    for f in info["files"]:
+        p = mdir / f["relpath"]
+        for cand in (p, p.with_name(p.name + ".part")):
+            if cand.is_file():
+                cand.unlink()
+                removed = True
+    return removed
+
+
+def _remote_providers_summary(ns_cfg, root=None):
+    from . import providers as ns_providers
+
+    home = str(root) if root else str(Path(__file__).resolve().parent.parent)
+    out = []
+    for p in (ns_cfg or {}).get("providers") or []:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or "")
+        ptype = str(p.get("type") or "")
+        is_local = (pid == "llamacpp") or ("127.0.0.1" in str(p.get("base_url") or "")) or ("localhost" in str(p.get("base_url") or ""))
+        vision = bool(p.get("vision")) or ptype == "gemini" or ("openrouter" in str(p.get("base_url") or "").lower())
+        key_ok = True if (is_local or ptype == "claude_code") else bool(ns_providers.api_key(home, p))
+        out.append({
+            "id": pid,
+            "name": p.get("name") or pid,
+            "type": ptype,
+            "model": p.get("model") or "",
+            "is_local": is_local,
+            "vision": vision,
+            "key_ok": key_ok,
+        })
+    return out
+
+
+def build_router(root, get_ns_config_fn=None):
+    root_path = Path(root).resolve()
+    models_dir = root_path / "models"
+    runner = JobRunner(queue=True)
+    router = APIRouter(prefix="/api/runtime", tags=["runtime"])
+
+    @router.get("/status")
+    def api_runtime_status():
+        ns_cfg = get_ns_config_fn() if callable(get_ns_config_fn) else {}
+        return {
+            "llama": status(root_path, models_dir),
+            "gpu": gpu_status(),
+            "roles": ROLE_LABELS,
+            "providers": _remote_providers_summary(ns_cfg, root_path),
+            "illust_backend": str((ns_cfg or {}).get("illust_backend") or ""),
+        }
+
+    @router.get("/config")
+    def api_runtime_get_config():
+        return load_config(root_path)
+
+    @router.put("/config")
+    def api_runtime_put_config(body: dict = Body(...)):
+        try:
+            return save_config(root_path, body or {})
+        except (ValueError, TypeError) as err:
+            raise ApiError(400, str(err), "validation")
+
+    @router.post("/llama/start")
+    def api_runtime_llama_start(body: dict = Body(default={})):
+        b = body or {}
+        try:
+            return start(
+                root_path,
+                role=str(b.get("role") or "writing"),
+                model_path_override=b.get("model_path"),
+                mmproj_path_override=b.get("mmproj_path"),
+                models_dir=models_dir,
+            )
+        except LlamaHubError as err:
+            raise ApiError(400, str(err), "llama_error")
+
+    @router.post("/llama/stop")
+    def api_runtime_llama_stop():
+        cfg = load_config(root_path)
+        stop(host=cfg["host"], port=cfg["port"], force_port=True)
+        return status(root_path, models_dir)
+
+    @router.get("/models")
+    def api_runtime_models():
+        return models_status(models_dir)
+
+    @router.post("/models/download")
+    def api_runtime_download(body: dict = Body(...)):
+        mid = str((body or {}).get("model_id") or "").strip()
+        info = _MODEL_MAP.get(mid)
+        if not info:
+            raise ApiError(404, "未知的模型 ID：%s" % mid, "not_found")
+
+        def _work(job):
+            job.say("開始下載：%s" % info["name"])
+
+            def _cb(idx, total_f, fname, done, total):
+                pct = (done / total * 100.0) if total else 0.0
+                job.set(
+                    note="[%d/%d] %s：%.1f / %.1f MB (%.1f%%)" % (idx + 1, total_f, fname, done / 1048576.0, total / 1048576.0, pct),
+                    progress=(done, total) if total else None,
+                )
+
+            try:
+                res = download_model(mid, models_dir, on_progress=_cb, should_stop=lambda: job.stop_requested)
+            except InterruptedError as err:
+                raise JobStopped(str(err))
+            except LlamaHubError as err:
+                raise JobError(str(err))
+            job.say("下載完成：%s" % info["name"])
+            return res
+
+        job = runner.start(_work, kind="runtime-download:" + mid, title="下載模型：" + info["name"])
+        return {"job_id": job.id, "job": job.summary()}
+
+    @router.delete("/models/{model_id}")
+    def api_runtime_delete_model(model_id: str):
+        try:
+            removed = delete_model(model_id, models_dir)
+            return {"ok": True, "removed": removed}
+        except LlamaHubError as err:
+            raise ApiError(404, str(err), "not_found")
+
+    @router.get("/jobs")
+    def api_runtime_jobs():
+        return {"jobs": [j.summary() for j in runner.jobs()]}
+
+    @router.get("/jobs/{job_id}")
+    def api_runtime_job_patch(job_id: str, since: int = Query(default=0)):
+        return runner.require(job_id).patch(since=since)
+
+    @router.post("/jobs/{job_id}/stop")
+    def api_runtime_job_stop(job_id: str):
+        runner.require(job_id).request_stop()
+        return {"ok": True}
+
+    return router
+
+
+atexit.register(lambda: stop(force_port=False))

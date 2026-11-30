@@ -2743,9 +2743,22 @@ def fe_launch_reply(book_id, job, text):
 
 ns_jobs.install(app, RUNNER, book_dir, runner_mod.load_history, runner_mod.load_job_file, fe_launch_reply)
 
+# 全站統一本機推論底座與 GPU/VRAM 資源監控中心
+from studio import llama_hub as llama_hub_mod  # noqa: E402
+app.include_router(llama_hub_mod.build_router(HERE, lambda: CONFIG))
+
 # 內建小說翻譯模組（獨立 APIRouter，不混入寫作書架與 manuscript/）
 from ntrans.router import build_router as build_ntrans_router  # noqa: E402
 app.include_router(build_ntrans_router(HERE, lambda: CONFIG.get("library") or "", book_dir))
+
+# 內建看圖說故事模組（共用 llama_hub、主供應商與金鑰，工作區隔離於 <書庫>/_picwrite/）
+from picwrite.router import build_router as build_picwrite_router  # noqa: E402
+app.include_router(build_picwrite_router(
+    HERE,
+    lambda: CONFIG.get("library") or "",
+    book_dir,
+    get_shared_providers=lambda: CONFIG.get("providers") or [],
+))
 
 # fekit 的本機保護與頁面權杖（取代原本 app.py 自製的守門中介層）。
 # fs=False：/api/fs/list 這支工作台已經有自己的實作，再讓 fekit 掛一次會撞路由。
@@ -2813,10 +2826,18 @@ def serve():
     SERVER = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=3))
     RUNNING_PORT = port
+    import signal
+    if hasattr(signal, "SIGBREAK"):
+        try:
+            signal.signal(signal.SIGBREAK, lambda *_: (llama_hub_mod.stop(force_port=True), sys.exit(0)))
+        except Exception:
+            pass
     try:
         SERVER.run()
     except KeyboardInterrupt:
         return
+    finally:
+        llama_hub_mod.stop(force_port=True)
     if _restart["requested"]:
         print("重新啟動中……", flush=True)
         sys.exit(RESTART_CODE)

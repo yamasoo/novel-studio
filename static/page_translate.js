@@ -394,9 +394,9 @@
         h("div", { class: "nt-page" },
           h("div", { class: "nt-page-head" },
             h("div", null,
-              h("h1", `翻譯書架（${books.length}）`),
+              h("h1", `翻譯工具箱（${books.length}）`),
               h("div", { class: "nt-muted" },
-                lStat.ready ? `本機 llama.cpp 執行中：${lStat.loaded_model || "已連線"}` : "本機 llama.cpp 未啟動（可至設定 → 翻譯與本機模型設定）"
+                lStat.ready ? `本機 llama.cpp 執行中：${lStat.loaded_model || "已連線"}` : "本機 llama.cpp 未啟動（可至設定 → 本機引擎與模型庫）"
               )
             ),
             h("div", { class: "row nt-tight" },
@@ -411,7 +411,7 @@
           jobHost,
           books.length === 0
             ? h("div", { class: "nt-empty" },
-                h("p", "翻譯書架還是空的。可匯入本地 TXT / EPUB，或在寫作書的「產出與工具 → 翻譯本書」一鍵同步過來。"),
+                h("p", "翻譯工具箱還是空的。可匯入本地 TXT / EPUB，或在寫作書的「產出與工具 → 翻譯本書」一鍵同步過來。"),
                 h("button", { class: "btn btn-primary", type: "button", onclick: openImportModal }, "＋ 匯入本地小說")
               )
             : (viewMode === "list"
@@ -892,35 +892,16 @@
           })
         ),
         h("section", { class: "nt-section" },
-          h("div", { class: "row nt-tight", style: "justify-content:space-between;margin-bottom:8px" },
+          h("div", { class: "row nt-tight", style: "justify-content:space-between;flex-wrap:wrap;gap:8px" },
             h("div", null,
-              h("h2", { style: "margin:0" }, "本機 llama.cpp 與建議模型下載"),
-              h("div", { class: "nt-muted" }, llamaStatus.ready ? `目前載入：${llamaStatus.loaded_model || "已連線"}` : "尚未啟動")
+              h("h2", { style: "margin:0 0 4px" }, "本機 llama.cpp 與翻譯模型下載"),
+              h("div", { class: "nt-muted" }, "本機 llama-server 路徑、閒置釋放 VRAM 與所有翻譯模型（Hy-MT3 / SakuraLLM）下載已統一收整至「本機引擎與模型庫」，避免重複設定。")
             ),
-            h("div", { class: "row nt-tight" },
-              h("button", { class: "btn btn-sm", type: "button", onclick: async () => { await saveCfg(true); llamaStatus = await FE.api(`${API}/llama/start`, { method: "POST", body: {} }); toast("llama-server 已啟動", "ok"); draw(); } }, "啟動 / 切換"),
-              h("button", { class: "btn btn-sm", type: "button", onclick: async () => { llamaStatus = await FE.api(`${API}/llama/stop`, { method: "POST", body: {} }); toast("已停止", "info"); draw(); } }, "停止")
-            )
-          ),
-          h("div", { class: "grid g2" },
-            h("label", { class: "f" }, h("span", "llama-server.exe 路徑"), h("input", { value: cfg.llama.server_bin || "", oninput: (e) => { cfg.llama.server_bin = e.target.value; } })),
-            h("label", { class: "f" }, h("span", "預設 .gguf 模型檔路徑"), h("input", { value: cfg.llama.model_path || "", oninput: (e) => { cfg.llama.model_path = e.target.value; } }))
-          ),
-          ...(modelsInfo.recommended || []).map((m) =>
-            h("div", { class: "nt-model-row" },
-              h("div", { class: "grow" },
-                h("strong", m.name),
-                h("div", { class: "nt-muted" }, `${m.tag} · ${m.vram} · ${m.exists ? "已下載 (" + m.size_mb + " MB)" : "未下載 (約 " + m.expected_mb + " MB)"}`)
-              ),
-              h("div", { class: "row nt-tight" },
-                m.exists
-                  ? h("button", { class: "btn btn-sm", type: "button", onclick: async () => { cfg.llama.model_path = m.path; await saveCfg(true); toast(`已設為預設：${m.filename}`, "ok"); draw(); } }, "設為預設")
-                  : h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: async () => { await FE.api(`${API}/models/download`, { method: "POST", body: { model_id: m.id } }); toast(`已開始下載 ${m.filename}`, "info"); pollNtransJobs(); } }, "下載"),
-                m.exists
-                  ? h("button", { class: "btn btn-sm", type: "button", onclick: async () => { llamaStatus = await FE.api(`${API}/llama/start`, { method: "POST", body: { model_path: m.path } }); toast(`已載入：${m.filename}`, "ok"); draw(); } }, "立即載入")
-                  : null
-              )
-            )
+            h("button", {
+              class: "btn btn-sm",
+              type: "button",
+              onclick: () => { FE.store.set("settings.tab", "runtime"); FE.route(); },
+            }, "前往本機引擎與模型庫 →")
           )
         ),
         h("section", { class: "nt-section" },

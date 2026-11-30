@@ -1,0 +1,77 @@
+{
+  "default_provider": "local-llama",
+  "providers": [
+    {
+      "id": "local-llama",
+      "name": "本機 llama.cpp（小說寫作模型）",
+      "base_url": "http://127.0.0.1:8080/v1",
+      "model": "local-model",
+      "temperature": 0.8,
+      "min_p": 0.05,
+      "repeat_penalty": 1.08,
+      "max_output": 4096,
+      "key_env": ""
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek API（雲端備援）",
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-chat",
+      "temperature": 1.0,
+      "max_output": 4096,
+      "key_env": "DEEPSEEK_API_KEY"
+    },
+    {
+      "id": "gemini",
+      "type": "gemini",
+      "name": "Google Gemini API（BLOCK_NONE）",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-2.5-flash",
+      "temperature": 0.85,
+      "max_output": 8192,
+      "key_env": "GEMINI_API_KEY"
+    },
+    {
+      "id": "openai-compat",
+      "name": "其他 OpenAI 相容 API（OpenRouter / Local）",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "openai/gpt-4o-mini",
+      "temperature": 0.8,
+      "max_output": 4096,
+      "key_env": "PICWRITE_API_KEY"
+    }
+  ],
+  "llama": {
+    "server_bin": "",
+    "model_path": "",
+    "mmproj_path": "",
+    "vlm_model_path": "",
+    "vlm_mmproj_path": "",
+    "host": "127.0.0.1",
+    "port": 8080,
+    "args": "-ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -np 1",
+    "vlm_args": "-ngl 99 -c 8192 -fa on -ctk q8_0 -ctv q8_0 -np 1",
+    "idle_unload_minutes": 10,
+    "auto_start": true
+  },
+  "tagger": {
+    "default_engine": "auto",
+    "wd14_model_id": "wd_eva02_large_v3",
+    "general_threshold": 0.38,
+    "character_threshold": 0.85,
+    "vlm_mode": "descriptive",
+    "forge_url": "http://127.0.0.1:7860",
+    "forge_model": "clip",
+    "prefer_meta": true
+  },
+  "writing": {
+    "lang": "zh-TW",
+    "opencc_tw": true,
+    "default_style": "light_novel",
+    "default_pov": "third",
+    "default_rating": "auto",
+    "default_words": 1500,
+    "disable_thinking": true,
+    "custom_instruction": ""
+  }
+}

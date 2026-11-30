@@ -1,7 +1,11 @@
 # 本機設定與金鑰（含個人路徑、API 金鑰，不要提交）
 config.json
+llama_hub.json
+llama_hub.json.bak
 ntrans.config.json
 ntrans.config.json.bak
+picwrite.config.json
+picwrite.config.json.bak
 secrets.json
 .env
 .env.*

@@ -1,0 +1,286 @@
+/* 看圖說故事（Picture Writing）樣式層 —— 完全承接 fekit tokens 與和田三造配色 */
+
+.pw-page {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 18px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pw-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pw-page-head h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.pw-muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pw-tight {
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ── 書架網格卡片（比照 novel-studio-transfer） ── */
+.pw-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.pw-book-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.pw-book-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.pw-cover-wrap {
+  aspect-ratio: 4 / 3;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+}
+.pw-cover-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pw-cover-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pw-book-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.pw-book-title {
+  font-weight: 700;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 專案工作台雙欄佈局 ── */
+.pw-workspace {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .pw-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pw-section {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pw-section h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.pw-dropzone {
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.pw-dropzone.over,
+.pw-dropzone:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft, rgba(108, 140, 255, 0.08));
+  color: var(--ink);
+}
+
+.pw-img-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 300px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pw-img-card {
+  display: grid;
+  grid-template-columns: 122px 1fr;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.pw-thumb-box {
+  position: relative;
+  cursor: zoom-in;
+}
+
+.pw-thumb {
+  width: 122px;
+  height: 154px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  display: block;
+}
+
+.pw-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .pw-grid-2 { grid-template-columns: 1fr; }
+}
+
+.pw-story-area {
+  width: 100%;
+  min-height: 460px;
+  font-size: 15px;
+  line-height: 1.9;
+  padding: 12px;
+}
+
+.pw-prompt-area {
+  width: 100%;
+  min-height: 74px;
+  font-size: 13px;
+}
+
+.pw-tabs-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+
+.pw-model-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.pw-lightbox-img {
+  max-width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  display: block;
+  margin: 0 auto 12px;
+}
+
+.pw-meta-pre {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.pw-export-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.pw-export-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pw-reader-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 20px 24px;
+  min-height: 460px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.pw-reader-gallery {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pw-reader-gallery img {
+  height: 140px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+
+.pw-reader-body h1, .pw-reader-body h2, .pw-reader-body h3 {
+  margin: 0.8em 0 0.5em;
+  line-height: 1.4;
+}
+
+.pw-reader-body p {
+  margin: 0.65em 0;
+  text-indent: 2em;
+}

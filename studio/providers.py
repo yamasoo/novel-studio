@@ -681,6 +681,14 @@ def chat(home, prov, messages, on_delta=None, on_thinking=None, json_mode=False,
         return _gemini_chat(home, prov, messages, on_delta=on_delta, on_thinking=on_thinking,
                             json_mode=json_mode, max_tokens=max_tokens, should_stop=should_stop,
                             timeout=timeout, stage=stage)
+    if prov.get("id") == "llamacpp":
+        try:
+            from . import llama_hub
+            hcfg = llama_hub.load_config(home)
+            if hcfg.get("auto_start", True) and hcfg.get("server_bin"):
+                llama_hub.start(home, role="writing", models_dir=os.path.join(home, "models"))
+        except Exception as err:
+            raise ProviderError("自動啟動本機 llama-server 失敗：%s" % err)
     body = {
         "model": prov.get("model") or "default",
         "messages": messages,

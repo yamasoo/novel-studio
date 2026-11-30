@@ -72,6 +72,7 @@ function navItems() {
       { label: "伏筆與時間線", icon: "⟲", href: base + "/tracking", page: "b/:book/tracking" },
       { group: "產出與工具" },
       { label: "插圖", icon: "✎", href: base + "/illust", page: "b/:book/illust" },
+      { label: "本書看圖寫稿", icon: "畫", href: base + "/picwrite", page: "b/:book/picwrite" },
       { label: "翻譯本書", icon: "文", href: base + "/translate", page: "b/:book/translate" },
       { label: "匯出", icon: "⇩", href: base + "/export", page: "b/:book/export" },
       { label: "卷末體檢", icon: "△", href: base + "/drift", page: "b/:book/drift" },
@@ -80,10 +81,10 @@ function navItems() {
       { group: "工作台" });
   }
   items.push(
-    { label: "書架", icon: "▤", href: "#/", page: "home" },
-    { label: "翻譯書架", icon: "譯", href: "#/translate", page: ["translate", "translate/read/:id", "translate/terms/:id"] },
-    { label: "共用庫", icon: "❖", href: "#/shared", page: "shared" },
-    { label: "匯入舊稿", icon: "⇪", href: "#/import", page: "import" },
+    { label: "創作書架", icon: "▤", href: "#/", page: ["home", "shared", "import"] },
+    { label: "翻譯工具箱", icon: "譯", href: "#/translate", page: ["translate", "translate/read/:id", "translate/terms/:id"] },
+    { label: "看圖說故事", icon: "畫", href: "#/picwrite", page: ["picwrite", "picwrite/:id"] },
+    { label: "硬體與模型現況", icon: "⚡", href: "#/runtime", page: "runtime" },
     { label: "設定", icon: "⚙", href: "#/settings", page: "settings" });
   return items;
 }
@@ -137,6 +138,7 @@ function navItems() {
     sizes: { panel: { min: 340, max: 900, width: 420 } },
     slots: {
       top: FE.h("div", { class: "row" },
+        window.NSRuntime ? NSRuntime.topbarControls() : null,
         window.NSThemes ? NSThemes.button("btn sm") : null,
         FE.h("a", {
           id: "suite-portal-link", class: "btn sm",

@@ -271,7 +271,7 @@ def build_router(root_dir, get_library_dir, get_ns_book_dir=None):
     # ── 背景任務輪詢與停止 ──
     @router.get("/jobs")
     def api_jobs_list():
-        return {"jobs": runner.list()}
+        return {"jobs": [j.summary() for j in runner.jobs()]}
 
     @router.post("/jobs/{job_id}/stop")
     def api_job_stop(job_id: str):

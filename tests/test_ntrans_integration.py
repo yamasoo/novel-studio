@@ -52,6 +52,11 @@ class TestNtransIntegration(unittest.TestCase):
             g = glossary.load(bdir)
             self.assertEqual(g[0]["src"], "星塵")
 
+    def test_router_jobs_endpoint(self):
+        router = ntrans_router.build_router(Path(__file__).resolve().parent.parent, lambda: "")
+        jobs_route = next(r for r in router.routes if getattr(r, "path", "") == "/api/ntrans/jobs")
+        self.assertEqual(jobs_route.endpoint(), {"jobs": []})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -396,8 +396,9 @@ def pop_pending_sidecar(workspace_root, pid, orig_filename):
     return None
 
 
-def send_draft_to_ns_candidates(workspace_root, pid, ns_book_dir, *, chapter_no=None):
-    """將看圖故事草稿安全寫入 novel-studio 書籍的 candidates/ch-XXXX.md（嚴禁改動 manuscript/）。"""
+def send_draft_to_ns_candidates(workspace_root, pid, ns_book_dir, *, chapter_no=None, include_images=True):
+    """將看圖故事草稿安全寫入 novel-studio 書籍的 candidates/ch-XXXX.md（嚴禁改動 manuscript/），
+    並可同步將本專案圖片匯入該章節的 illust/chapters/ch-XXXX/ 插圖目錄。"""
     proj = load_project(workspace_root, pid)
     draft = str(proj.get("story_draft") or "").strip()
     if not draft:
@@ -443,8 +444,40 @@ def send_draft_to_ns_candidates(workspace_root, pid, ns_book_dir, *, chapter_no=
         draft = "# %s\n\n%s" % (title, draft)
 
     write_atomic(target, draft.rstrip() + "\n")
+
+    # 同步將本專案圖片匯入該章節插圖（illust/chapters/ch-XXXX/）
+    added_illusts = []
+    if include_images:
+        imgs = proj.get("images") or []
+        if imgs:
+            try:
+                from studio import illust as ns_illust
+            except Exception:
+                ns_illust = None
+            if ns_illust is not None:
+                ch_target = "chapter:%d" % chapter_no
+                for img in imgs:
+                    try:
+                        img_path = get_image_path(workspace_root, pid, img.get("id") or "")
+                        raw = img_path.read_bytes()
+                        if not raw:
+                            continue
+                        an = img.get("analysis") or {}
+                        meta = {
+                            "origin": "picwrite",
+                            "source_name": img.get("orig_name") or img_path.name,
+                            "prompt": str(img.get("prompt_override") or an.get("prompt") or an.get("positive") or ""),
+                            "negative": str(an.get("negative") or ""),
+                        }
+                        saved_name = ns_illust.save_image(str(book_root), ch_target, raw, meta)
+                        added_illusts.append(saved_name)
+                    except Exception:
+                        continue
+
     return {
         "chapter_no": chapter_no,
         "path": str(target),
         "filename": target.name,
+        "illustrations_added": len(added_illusts),
+        "illustration_files": added_illusts,
     }

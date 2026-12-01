@@ -1604,7 +1604,15 @@ SUGGESTED_LIBRARY = os.path.join(os.path.expanduser("~"), "Documents", "小說")
 @app.get("/api/books")
 def books():
     lib = CONFIG.get("library")
-    return {"library": lib, "exists": os.path.isdir(lib or ""), "books": project.list_books(lib),
+    items = project.list_books(lib)
+    if lib and os.path.isdir(lib):
+        for b in items:
+            if b.get("is_book") and not b.get("needs_migration"):
+                cov = illust.cover_info(os.path.join(lib, b["id"]))
+                if cov:
+                    b["cover"] = cov["path"]
+                    b["cover_mtime"] = cov["mtime"]
+    return {"library": lib, "exists": os.path.isdir(lib or ""), "books": items,
             "suggested": SUGGESTED_LIBRARY, "suggested_exists": os.path.isdir(SUGGESTED_LIBRARY),
             "shared_needs_migration": migrate.library_needs_migration(lib)}
 

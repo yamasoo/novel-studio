@@ -93,11 +93,28 @@ function navItems() {
   migrateStore();
   if (window.NSThemes) NSThemes.init();
 
-  // 語言檔是 fetch（非同步）；一定要在 FE.start() 之前 await，否則第一次路由會先以中文出現。
-  await FE.i18n.init({
+  // 若由 t2x-suite Portal 帶 ?lang=... 進入，寫入本機偏好並清掉 query
+  const supportedLangs = ["zh-TW", "en", "ja"];
+  const urlParams = new URLSearchParams(window.location.search);
+  const queryLang = urlParams.get("lang");
+  if (queryLang && supportedLangs.includes(queryLang)) {
+    FE.store.set("lang", queryLang);
+    urlParams.delete("lang");
+    const qs = urlParams.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+  }
+  const storedLang = FE.store.get("lang", undefined);
+  const metaLang = (document.querySelector('meta[name="fe-default-lang"]') || {}).content || "";
+  const i18nOpts = {
     base: "/static/locales",
     langs: [["zh-TW", "繁體中文"], ["en", "English"], ["ja", "日本語"]],
-  });
+  };
+  if (storedLang === undefined && metaLang && supportedLangs.includes(metaLang)) {
+    i18nOpts.lang = metaLang;
+  }
+
+  // 語言檔是 fetch（非同步）；一定要在 FE.start() 之前 await，否則第一次路由會先以中文出現。
+  await FE.i18n.init(i18nOpts);
   wrapNativeDialogs();
 
   try {

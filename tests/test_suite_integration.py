@@ -11,22 +11,36 @@ import app as ns_app
 
 class TestSuiteIntegration(unittest.TestCase):
     def test_get_config_suite_urls_and_standalone_fallback(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("T2VN_URL", None)
-            os.environ.pop("SUITE_URL", None)
-            res = ns_app.get_config()
-            self.assertEqual(res["suite"], {"t2vn_url": "", "suite_url": ""})
+        with mock.patch.dict(ns_app.CONFIG, {"library": "/my/library"}, clear=False):
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("T2VN_URL", None)
+                os.environ.pop("SUITE_URL", None)
+                os.environ.pop("MS_URL", None)
+                res = ns_app.get_config()
+                self.assertEqual(
+                    res["suite"],
+                    {"t2vn_url": "", "suite_url": "", "ms_url": "", "library": "/my/library"},
+                )
 
-        with mock.patch.dict(
-            os.environ,
-            {"T2VN_URL": "http://127.0.0.1:7866/", "SUITE_URL": "http://127.0.0.1:8700/"},
-            clear=False,
-        ):
-            res = ns_app.get_config()
-            self.assertEqual(
-                res["suite"],
-                {"t2vn_url": "http://127.0.0.1:7866", "suite_url": "http://127.0.0.1:8700"},
-            )
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "T2VN_URL": "http://127.0.0.1:7866/",
+                    "SUITE_URL": "http://127.0.0.1:8700/",
+                    "MS_URL": "http://127.0.0.1:8010/",
+                },
+                clear=False,
+            ):
+                res = ns_app.get_config()
+                self.assertEqual(
+                    res["suite"],
+                    {
+                        "t2vn_url": "http://127.0.0.1:7866",
+                        "suite_url": "http://127.0.0.1:8700",
+                        "ms_url": "http://127.0.0.1:8010",
+                        "library": "/my/library",
+                    },
+                )
 
     def test_load_config_t2x_library_fallback_does_not_override(self):
         with tempfile.TemporaryDirectory() as td:

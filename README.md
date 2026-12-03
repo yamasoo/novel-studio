@@ -122,6 +122,15 @@ AI 可以換：用 Claude Code（用你的 Claude 訂閱），或 Google Gemini 
 - **漂移體檢**：卷末檢查「卷綱有、實際沒寫到」與「實際有、卷綱沒安排」的落差，可產生卷綱更新草稿。
 - **續寫合約**：把不可變的事實、聲線與待收懸念固定下來，續寫時優先遵守。
 
+## 與 t2x-suite 整合
+
+Novel Studio 可搭配 [t2x-suite](https://github.com/yamasoo/t2x-suite) 作為創作管線的上游正本，將書庫中的正文、角色設定與結構化視覺卡（`bible/visual-cards/`）以唯讀方式提供給下游改編工作台：
+
+- **[T2VN](https://github.com/yamasoo/text_2_visual_novel)**：將小說轉成可遊玩的 Ren'Py 視覺小說（劇本標註、立繪、配樂與語音）。
+- **[Manga Studio](https://github.com/yamasoo/manga-studio)**：將小說改編為日式頁漫（視覺聖經、分鏡、ComfyUI 出圖、嵌字與組版）。
+
+透過 `t2x-suite` 啟動時，頂列會自動顯示 `Portal ↗`、`T2VN ↗` 與 `Manga Studio ↗` 快速跳轉按鈕，並支援由 Portal 統一同步介面語言；單獨啟動 Novel Studio 時跨工具入口會自動隱藏。
+
 ## 從 2.x 升級
 
 3.0.0 把書的資料夾、檔名與欄位名從中文改成英文（`設定/` → `bible/`、`正文/第001章_標題.md` → `manuscript/ch-0001.md`）。舊格式的書會出現在書架的「需要轉換格式」：

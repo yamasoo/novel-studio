@@ -2820,6 +2820,10 @@ def index():
     html = re.sub(r'((?:src|href)=")(/static/[^"?]+)"', stamp, html)
     # 書的資料夾結構給前端用（studio/layout.py 是唯一來源；v3 結構英文化 P1）
     html = html.replace('<script src="/static/', layout_script() + '<script src="/static/', 1)
+    # t2x-suite 傳入的預設介面語言（未設定時不注入，維持瀏覽器偏好或 zh-TW）
+    t2x_lang = os.environ.get("T2X_LANG", "").strip()
+    if t2x_lang in ("zh-TW", "en", "ja"):
+        html = html.replace("<head>", '<head>\n<meta name="fe-default-lang" content="%s">' % t2x_lang, 1)
     # 一次性權杖由 fekit 注入（<meta name="fe-token">／<meta name="fe-app">，前端 fetch 自己帶）
     return HTMLResponse(fe.inject(html), headers={"Cache-Control": "no-cache"})
 

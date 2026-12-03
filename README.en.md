@@ -122,6 +122,15 @@ To move machines, copy the folder. To keep versions, use git or any sync tool.
 - **Drift check.** At the end of a volume, compare what the outline promised with what was written, and draft an outline update.
 - **Continuation contract.** Fixes the immutable facts, the voice and the open promises, and is honoured first when continuing.
 
+## Integration with t2x-suite
+
+Novel Studio can serve as the upstream source of truth in [t2x-suite](https://github.com/yamasoo/t2x-suite), sharing manuscripts, character sheets, and structured visual cards (`bible/visual-cards/`) read-only with downstream adaptation workbenches:
+
+- **[T2VN](https://github.com/yamasoo/text_2_visual_novel)**: Turns novels into playable Ren'Py visual novels (script tagging, sprites, BGM, and voice).
+- **[Manga Studio](https://github.com/yamasoo/manga-studio)**: Adapts novels into manga pages (visual bible, storyboards, ComfyUI rendering, lettering, and page composition).
+
+When launched through `t2x-suite`, the topbar automatically shows `Portal ↗`, `T2VN ↗`, and `Manga Studio ↗` jump links and syncs UI language from the Portal; in standalone mode, cross-app links stay hidden.
+
 ## Upgrading from 2.x
 
 3.0.0 renames a book's folders, file names and field names from Chinese to English (`設定/` → `bible/`, `正文/第001章_標題.md` → `manuscript/ch-0001.md`). Books in the old format appear on the bookshelf under "Format update needed":

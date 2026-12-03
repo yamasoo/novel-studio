@@ -197,6 +197,28 @@ def main_image(book_dir, target):
     return None
 
 
+def cover_info(book_dir):
+    """書架用封面資訊：優先取 illust/cover/ 主圖，未指定主圖時取最新一張；無圖回傳 None。"""
+    p = main_image(book_dir, "cover")
+    if not p:
+        try:
+            d, _, _ = target_dir(book_dir, "cover")
+        except IllustError:
+            return None
+        if not os.path.isdir(d):
+            return None
+        imgs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(IMG_EXT)]
+        if not imgs:
+            return None
+        imgs.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+        p = imgs[0]
+    try:
+        mtime = int(os.path.getmtime(p))
+    except OSError:
+        mtime = 0
+    return {"path": ROOT + "/cover/" + os.path.basename(p), "mtime": mtime}
+
+
 def set_main(book_dir, target, name):
     d, _, _ = target_dir(book_dir, target)
     if name and not os.path.isfile(os.path.join(d, os.path.basename(name))):

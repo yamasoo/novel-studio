@@ -156,23 +156,44 @@
     });
   }
 
-  function openSendToBookModal(proj, defaultBook) {
-    const books = (window.S && S.books) || [];
-    if (!books.length) return toast("書庫目前沒有任何寫作書", "warn");
-    let targetBook = defaultBook || (window.S && S.book) || books[0].name;
+  async function openSendToBookModal(proj, defaultBook) {
+    let rawBooks = (window.S && S.books) || [];
+    if (!rawBooks.length) {
+      try {
+        const res = await FE.api("/api/books");
+        rawBooks = (res && res.books) || [];
+        if (window.S) S.books = rawBooks;
+      } catch (_) {}
+    }
+    const books = rawBooks.filter((b) => b.is_book && !b.needs_migration);
+    if (!books.length) return toast("書庫目前沒有任何可用的寫作書", "warn");
+    const validIds = new Set(books.map((b) => b.id));
+    let targetBook = [defaultBook, window.S && S.book, books[0].id].find((id) => id && validIds.has(id)) || books[0].id;
     let chNo = "";
+    let includeImages = true;
+    const imgCount = (proj.images || []).length;
+    const selectEl = h("select", { onchange: (e) => { targetBook = e.target.value; } },
+      books.map((b) => h("option", { value: b.id, selected: b.id === targetBook }, b.name || b.id))
+    );
+    selectEl.value = targetBook;
     modal({
       title: "送入寫作書候選稿（candidates/）",
       body: (close) => h("div", { style: "display:flex;flex-direction:column;gap:10px" },
         h("div", { class: "pw-muted" }, "僅寫入目標書籍的 candidates/ch-XXXX.md（覆寫前自動備份），絕不會改動 manuscript/ 正文定稿。"),
-        h("label", { class: "f" }, h("span", {}, "目標寫作書"),
-          h("select", { value: targetBook, onchange: (e) => { targetBook = e.target.value; } },
-            books.map((b) => h("option", { value: b.name, selected: b.name === targetBook }, b.title || b.name))
-          )
-        ),
+        h("label", { class: "f" }, h("span", {}, "目標寫作書"), selectEl),
         h("label", { class: "f" }, h("span", {}, "章號（留空自動順延至下一章）"),
           h("input", { type: "number", min: "1", placeholder: "留空自動取下一章", oninput: (e) => { chNo = e.target.value; } })
         ),
+        imgCount > 0
+          ? h("label", { class: "row pw-tight", style: "cursor:pointer;font-size:13px" },
+              h("input", {
+                type: "checkbox",
+                checked: true,
+                onchange: (e) => { includeImages = Boolean(e.target.checked); },
+              }),
+              h("span", {}, `同步將本專案的 ${imgCount} 張圖片匯入該章節插圖（illust/chapters/）`)
+            )
+          : null,
         h("div", { class: "row", style: "justify-content:flex-end;gap:8px" },
           h("button", { class: "btn", type: "button", onclick: () => close() }, "取消"),
           h("button", {
@@ -180,10 +201,14 @@
             type: "button",
             onclick: async () => {
               try {
-                const body = chNo ? { chapter_no: Number(chNo) } : {};
-                const res = await FE.api(`${API}/projects/${encodeURIComponent(proj.id)}/send-to-ns/${encodeURIComponent(targetBook)}`, { method: "POST", body });
+                const chosenId = selectEl.value || targetBook;
+                const chosenBook = books.find((b) => b.id === chosenId);
+                const body = { include_images: includeImages };
+                if (chNo) body.chapter_no = Number(chNo);
+                const res = await FE.api(`${API}/projects/${encodeURIComponent(proj.id)}/send-to-ns/${encodeURIComponent(chosenId)}`, { method: "POST", body });
                 close();
-                toast(`已安全送入《${targetBook}》候選稿 ${res.filename}`, "ok");
+                const illNote = res.illustrations_added ? `（已同步匯入 ${res.illustrations_added} 張章節插圖）` : "";
+                toast(`已安全送入《${(chosenBook && chosenBook.name) || chosenId}》候選稿 ${res.filename}${illNote}`, "ok");
               } catch (err) {
                 fail(err);
               }
@@ -386,8 +411,9 @@
     function draw() {
       const imgs = proj.images || [];
       const draftLen = (proj.story_draft || "").trim().length;
-      const books = (window.S && S.books) || [];
-      const curBook = (window.S && S.book) || (books[0] && books[0].name) || "";
+      const books = ((window.S && S.books) || []).filter((b) => b.is_book && !b.needs_migration);
+      const validIds = new Set(books.map((b) => b.id));
+      const curBook = (window.S && S.book && validIds.has(S.book) ? S.book : "") || (books[0] && books[0].id) || "";
 
       const fileInp = h("input", {
         type: "file", accept: "image/*,.txt", multiple: true, style: "display:none",

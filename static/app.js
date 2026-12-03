@@ -97,6 +97,15 @@ function renderNav() {
       ? (S.suite.t2vn_url + "/#/?source=" + enc(S.book))
       : (S.suite.t2vn_url + "/");
   }
+  // 同上：Manga Studio 深連結（已匯入就開那個漫畫專案，沒有就帶到匯入頁並預填書資料夾）
+  const msLink = document.querySelector("#suite-ms-link");
+  if (msLink && S.suite && S.suite.ms_url) {
+    const lib = String(S.suite.library || "").replace(/[\\/]+$/, "");
+    const bookPath = S.book && lib ? lib + (lib.includes("\\") ? "\\" : "/") + S.book : (S.book || "");
+    msLink.href = S.book
+      ? (S.suite.ms_url + "/#/open?ns=" + enc(bookPath))
+      : (S.suite.ms_url + "/");
+  }
   shell.refresh_nav();
 }
 

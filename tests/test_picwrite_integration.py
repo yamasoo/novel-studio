@@ -35,10 +35,17 @@ class TestPicwriteIntegration(unittest.TestCase):
             ms.write_text("# 第一章\n\n正式正文\n", encoding="utf-8")
 
             proj = workspace.create_project(ws, title="番外")
+            # 附上一個最小合法 PNG，驗證送入候選稿時同步匯入該章節插圖
+            png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+            workspace.add_image(ws, proj["id"], "scene_01.png", png_bytes)
             workspace.update_project(ws, proj["id"], {"story_draft": "# 番外\n\n看圖寫作草稿"})
             res = workspace.send_draft_to_ns_candidates(ws, proj["id"], ns_book)
             self.assertEqual(res["filename"], "ch-0002.md")
+            self.assertEqual(res["illustrations_added"], 1)
             self.assertTrue((ns_book / "candidates" / "ch-0002.md").is_file())
+            ch_illust_dir = ns_book / "illust" / "chapters" / "ch-0002"
+            self.assertTrue((ch_illust_dir / "_illustrations.json").is_file())
+            self.assertTrue((ch_illust_dir / res["illustration_files"][0]).is_file())
             self.assertEqual(ms.read_text(encoding="utf-8"), "# 第一章\n\n正式正文\n")
 
     def test_meta_parser_clean_prompt(self):

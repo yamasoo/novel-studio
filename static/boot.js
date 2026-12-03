@@ -153,7 +153,14 @@ function navItems() {
           target: "t2vn_studio", rel: "noopener",
           hidden: !(S.suite && S.suite.t2vn_url),
           "data-i18n-skip": "",
-        }, "T2VN / T2C ↗"),
+        }, "T2VN ↗"),
+        FE.h("a", {
+          id: "suite-ms-link", class: "btn sm",
+          href: (S.suite && S.suite.ms_url) ? (S.suite.ms_url + "/") : "#",
+          target: "manga_studio", rel: "noopener",
+          hidden: !(S.suite && S.suite.ms_url),
+          "data-i18n-skip": "",
+        }, "Manga Studio ↗"),
         FE.i18n.select({
           id: "lang-select", class: "lang-select",
           title: "Language / 言語 / 語言", "aria-label": "Language", "data-i18n-skip": "",

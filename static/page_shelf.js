@@ -316,29 +316,48 @@
     const demoCard = books.length ? null : h("div", { class: "card", style: "margin-top:16px", id: "demo-card" });
 
     let viewMode = FE.store.get("shelf.view", "grid") === "list" ? "list" : "grid";
+    const coverUrl = (b) => b.cover
+      ? `/api/books/${enc(b.id)}/illust/image?path=${enc(b.cover)}&v=${b.cover_mtime || 0}`
+      : "";
+
     const renderGrid = () => h("div", { class: "shelf" },
-      books.map((b) => h("div", { class: "card book", onclick: () => FE.go("#/b/" + enc(b.id)) },
-        h("div", { class: "title" }, b.name),
-        h("div", { class: "hook" }, b.hook || "（還沒有一句話鉤子）"),
-        h("div", { class: "meta" },
-          h("span", {}, `已寫 ${b.chapters_written} 章`),
-          h("span", {}, `${fmtNum(b.chars)} ${unitCh(b.unit)}`),
-          b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null),
-        h("div", { class: "meta" }, `更新於 ${fmtTime(b.updated) || "—"}`))),
+      books.map((b) => {
+        const cov = coverUrl(b);
+        return h("div", { class: "card book", onclick: () => FE.go("#/b/" + enc(b.id)) },
+          h("div", { class: "book-top" },
+            cov
+              ? h("img", { class: "book-cover", src: cov, alt: b.name, loading: "lazy" })
+              : h("div", { class: "book-cover empty" }, (b.name || "書").slice(0, 6)),
+            h("div", { class: "book-info" },
+              h("div", { class: "title" }, b.name),
+              h("div", { class: "hook" }, b.hook || "（還沒有一句話鉤子）")
+            )
+          ),
+          h("div", { class: "meta" },
+            h("span", {}, `已寫 ${b.chapters_written} 章`),
+            h("span", {}, `${fmtNum(b.chars)} ${unitCh(b.unit)}`),
+            b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null),
+          h("div", { class: "meta" }, `更新於 ${fmtTime(b.updated) || "—"}`));
+      }),
       newCard);
 
     const renderList = () => h("div", { class: "nt-list" },
-      books.map((b) => h("div", { class: "nt-list-row", style: "cursor:pointer", onclick: () => FE.go("#/b/" + enc(b.id)) },
-        h("div", { class: "nt-list-thumb" }, "書"),
-        h("div", { class: "nt-list-main" },
-          h("div", { class: "nt-card-title", style: "-webkit-line-clamp:1" }, b.name),
-          h("div", { class: "nt-card-sub" }, b.hook || "（還沒有一句話鉤子）")
-        ),
-        h("div", { class: "muted small", style: "white-space:nowrap" }, `已寫 ${b.chapters_written} 章 · ${fmtNum(b.chars)} ${unitCh(b.unit)}`),
-        b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null,
-        h("span", { class: "muted small", style: "white-space:nowrap" }, fmtTime(b.updated) || "—"),
-        h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: (e) => { e.stopPropagation(); FE.go("#/b/" + enc(b.id)); } }, "進入")
-      ))
+      books.map((b) => {
+        const cov = coverUrl(b);
+        return h("div", { class: "nt-list-row", style: "cursor:pointer", onclick: () => FE.go("#/b/" + enc(b.id)) },
+          cov
+            ? h("img", { class: "nt-list-thumb", src: cov, alt: b.name, loading: "lazy" })
+            : h("div", { class: "nt-list-thumb" }, "書"),
+          h("div", { class: "nt-list-main" },
+            h("div", { class: "nt-card-title", style: "-webkit-line-clamp:1" }, b.name),
+            h("div", { class: "nt-card-sub" }, b.hook || "（還沒有一句話鉤子）")
+          ),
+          h("div", { class: "muted small", style: "white-space:nowrap" }, `已寫 ${b.chapters_written} 章 · ${fmtNum(b.chars)} ${unitCh(b.unit)}`),
+          b.pending_candidates ? h("span", { class: "badge b-accent" }, `${b.pending_candidates} 份候選稿`) : null,
+          h("span", { class: "muted small", style: "white-space:nowrap" }, fmtTime(b.updated) || "—"),
+          h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: (e) => { e.stopPropagation(); FE.go("#/b/" + enc(b.id)); } }, "進入")
+        );
+      })
     );
 
     const shelvesHost = h("div", {}, viewMode === "list" ? renderList() : renderGrid());

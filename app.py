@@ -239,6 +239,9 @@ def get_config():
             "suite": {
                 "t2vn_url": os.environ.get("T2VN_URL", "").strip().rstrip("/"),
                 "suite_url": os.environ.get("SUITE_URL", "").strip().rstrip("/"),
+                "ms_url": os.environ.get("MS_URL", "").strip().rstrip("/"),
+                # Manga Studio 深連結（#/open?ns=<完整路徑>）要用書的完整路徑預填匯入
+                "library": str(CONFIG.get("library") or "").strip(),
             }}
 
 
@@ -1604,7 +1607,15 @@ SUGGESTED_LIBRARY = os.path.join(os.path.expanduser("~"), "Documents", "小說")
 @app.get("/api/books")
 def books():
     lib = CONFIG.get("library")
-    return {"library": lib, "exists": os.path.isdir(lib or ""), "books": project.list_books(lib),
+    items = project.list_books(lib)
+    if lib and os.path.isdir(lib):
+        for b in items:
+            if b.get("is_book") and not b.get("needs_migration"):
+                cov = illust.cover_info(os.path.join(lib, b["id"]))
+                if cov:
+                    b["cover"] = cov["path"]
+                    b["cover_mtime"] = cov["mtime"]
+    return {"library": lib, "exists": os.path.isdir(lib or ""), "books": items,
             "suggested": SUGGESTED_LIBRARY, "suggested_exists": os.path.isdir(SUGGESTED_LIBRARY),
             "shared_needs_migration": migrate.library_needs_migration(lib)}
 

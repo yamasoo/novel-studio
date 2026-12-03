@@ -623,7 +623,10 @@ def build_router(
         try:
             ns_dir = get_ns_book_dir(ns_book_id)
             chapter_no = (body or {}).get("chapter_no")
-            res = workspace.send_draft_to_ns_candidates(_ws_dir(), pid, ns_dir, chapter_no=chapter_no)
+            include_images = bool((body or {}).get("include_images", True))
+            res = workspace.send_draft_to_ns_candidates(
+                _ws_dir(), pid, ns_dir, chapter_no=chapter_no, include_images=include_images
+            )
             return {"ok": True, **res}
         except (ValueError, FileNotFoundError) as err:
             raise ApiError(400, str(err), "send_failed")

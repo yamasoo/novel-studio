@@ -239,6 +239,9 @@ def get_config():
             "suite": {
                 "t2vn_url": os.environ.get("T2VN_URL", "").strip().rstrip("/"),
                 "suite_url": os.environ.get("SUITE_URL", "").strip().rstrip("/"),
+                "ms_url": os.environ.get("MS_URL", "").strip().rstrip("/"),
+                # Manga Studio 深連結（#/open?ns=<完整路徑>）要用書的完整路徑預填匯入
+                "library": str(CONFIG.get("library") or "").strip(),
             }}
 
 

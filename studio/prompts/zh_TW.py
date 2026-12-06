@@ -559,7 +559,7 @@ T.update({
 規則：
 - 標籤用空格不用底線，只寫畫面看得到的東西（不寫心理、不寫劇情因果）。
 - outfit_mode 規則：穿平時服裝填 default（不要在 action 重複寫視覺卡的日常服）；換穿別的衣服／睡衣／浴袍／衣衫不整／半脫填 custom，並在 action 寫出當下衣著狀態；全裸／入浴／露骨親密場景填 nude（工作台會自動拿掉日常服）。
-- 角色固定臉部與髮色已在視覺卡裡，不要重複寫在 action 裡。
+- 角色固定臉部、髮色與日常服裝已在視覺卡裡，不要在 action、action_tags 或 sentences 裡重複細數外觀與衣著；單人角色圖的 sentences 請聚焦在當下姿態、表情、鏡頭構圖、光線與環境氛圍。
 - 只畫一個瞬間；畫面裡最多三個角色，挑最重要的。
 - 沒有提供出場角色時（例如艦艇、建築、物件的設定圖），畫面裡不要有任何人物：characters 給空陣列，action_tags 寫 no humans，
   構圖不要用 full body、cowboy shot、upper body 這類人物取景，sentences 也不要寫到人。

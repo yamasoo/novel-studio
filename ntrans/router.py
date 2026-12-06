@@ -38,6 +38,118 @@ from . import (
 )
 
 
+def _find_ns_cover(src_dir, ns_meta):
+    """依序尋找 novel-studio 書籍封面：book.json cover → illust/cover/（含 v2 插圖/封面/）→ 舊版根目錄封面。"""
+    cands = []
+    if (ns_meta or {}).get("cover"):
+        cands.append(src_dir / str(ns_meta["cover"]))
+    for icov in (src_dir / "illust" / "cover", src_dir / "插圖" / "封面"):
+        if icov.is_dir():
+            for idx_name in ("_illustrations.json", "index.json"):
+                idx_file = icov / idx_name
+                if idx_file.is_file():
+                    try:
+                        main_name = json.loads(idx_file.read_text(encoding="utf-8")).get("main")
+                        if main_name:
+                            cands.append(icov / str(main_name))
+                    except Exception:
+                        pass
+            imgs = sorted(
+                (p for p in icov.iterdir() if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            cands.extend(imgs)
+    for rel in (
+        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+        "illustrations/cover.jpg", "illustrations/cover.png", "illustrations/cover.webp",
+        "images/cover.jpg", "images/cover.png", "images/cover.webp",
+    ):
+        cands.append(src_dir / rel)
+    for cand in cands:
+        if cand.is_file():
+            return cand.read_bytes(), (cand.suffix.lower() or ".jpg")
+    return None, ".jpg"
+
+
+def _sync_ns_bible_docs(src_dir, bdir):
+    """將原書 bible/ 的故事核心、角色、勢力、世界觀、名詞表以唯讀快照同步至譯書的 bible_docs/，並保留已翻譯段落。"""
+    bible_dir = src_dir / "bible"
+    if not bible_dir.is_dir():
+        return []
+    out_dir = bdir / "bible_docs"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # 載入既有譯文快取（以原文精確對應，避免重新同步蓋掉已翻好的段落）
+    trans_cache = {}
+    title_cache = {}
+    for old_f in out_dir.glob("doc-*.json"):
+        try:
+            old = json.loads(old_f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if old.get("title") and old.get("title_trans"):
+            title_cache[old["title"]] = old["title_trans"]
+        for p in old.get("paragraphs") or []:
+            if str(p.get("dst") or "").strip():
+                trans_cache[p["src"]] = str(p["dst"])
+
+    sources = []
+    sc = bible_dir / "story-core.md"
+    if sc.is_file():
+        sources.append(("故事核心", "故事核心", sc))
+    for sub, kind in (("characters", "角色"), ("factions", "勢力"), ("world", "世界觀")):
+        d = bible_dir / sub
+        if d.is_dir():
+            for p in sorted(d.glob("*.md")):
+                if not p.name.startswith("_"):
+                    sources.append((kind, p.stem, p))
+    gl = bible_dir / "glossary.md"
+    if gl.is_file():
+        sources.append(("名詞表", "名詞表", gl))
+
+    for old_f in out_dir.glob("doc-*.json"):
+        old_f.unlink()
+
+    index = []
+    for idx, (kind, title, fpath) in enumerate(sources, start=1):
+        try:
+            raw = fpath.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        except Exception:
+            continue
+        # 去掉 YAML frontmatter，保留正文段落供雙語翻譯
+        if raw.startswith("---\n"):
+            end = raw.find("\n---\n", 4)
+            if end != -1:
+                raw = raw[end + 5:]
+        lines = [ln.strip() for ln in raw.split("\n") if ln.strip()]
+        if not lines:
+            continue
+        doc_id = "doc-%04d" % idx
+        paras = []
+        for p_idx, src in enumerate(lines, start=1):
+            paras.append({"id": p_idx, "src": src, "dst": trans_cache.get(src, "")})
+        translated = bool(paras) and all(str(p["dst"]).strip() for p in paras)
+        doc_data = {
+            "id": doc_id,
+            "kind": kind,
+            "title": title,
+            "title_trans": title_cache.get(title, ""),
+            "paragraphs": paras,
+            "translated": translated,
+        }
+        workspace.write_json_atomic(out_dir / (doc_id + ".json"), doc_data)
+        index.append({
+            "id": doc_id,
+            "kind": kind,
+            "title": title,
+            "title_trans": doc_data["title_trans"],
+            "para_count": len(paras),
+            "translated": translated,
+        })
+    workspace.write_json_atomic(out_dir / "index.json", {"docs": index})
+    return index
+
+
 def _sync_ns_book(library_root, ns_book_id, ns_book_path, *, direction=None, default_targets=None):
     """將 novel-studio 寫作書唯讀同步（首次建立或增量更新）到翻譯書架，保留未變動段落的既有譯文。"""
     src_dir = Path(ns_book_path).resolve()
@@ -103,21 +215,7 @@ def _sync_ns_book(library_root, ns_book_id, ns_book_path, *, direction=None, def
             direction = ingest.default_direction_for_lang(src_lang, default_targets=default_targets)
 
         # 偵測封面
-        cover_bytes, cover_ext = None, ".jpg"
-        cands = []
-        if ns_meta.get("cover"):
-            cands.append(src_dir / str(ns_meta["cover"]))
-        for rel in (
-            "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
-            "illustrations/cover.jpg", "illustrations/cover.png", "illustrations/cover.webp",
-            "images/cover.jpg", "images/cover.png", "images/cover.webp",
-        ):
-            cands.append(src_dir / rel)
-        for cand in cands:
-            if cand.is_file():
-                cover_bytes = cand.read_bytes()
-                cover_ext = cand.suffix.lower() or ".jpg"
-                break
+        cover_bytes, cover_ext = _find_ns_cover(src_dir, ns_meta)
 
         meta = workspace.create_book(
             library_root,
@@ -192,20 +290,29 @@ def _sync_ns_book(library_root, ns_book_id, ns_book_path, *, direction=None, def
             existing_book["source_lang"] = src_lang
             existing_book["target_lang"] = tgt_lang
         meta = workspace.save_book(library_root, bid, existing_book)
+        if not meta.get("cover_file"):
+            cover_bytes, cover_ext = _find_ns_cover(src_dir, ns_meta)
+            if cover_bytes:
+                meta = workspace.set_book_cover(library_root, bid, cover_bytes, filename="cover" + cover_ext)
 
-    # 合併同步 bible/glossary.md（不覆蓋使用者已在翻譯術語表手改的詞條）
+    # 合併同步 bible/glossary.md（清除過去誤把「類別」當譯名的殘留詞條，且不覆蓋手改譯名）
+    bdir = workspace.safe_book_dir(library_root, meta["id"])
+    raw_cur = glossary.load(bdir)
+    cleaned_cur = [e for e in raw_cur if (e.get("dst") or "").strip() not in glossary.CATEGORY_WORDS]
+    changed = len(cleaned_cur) != len(raw_cur)
+    cur_entries = {e["src"]: e for e in cleaned_cur}
     gloss_md = src_dir / "bible" / "glossary.md"
     if gloss_md.is_file():
-        bdir = workspace.safe_book_dir(library_root, meta["id"])
-        cur_entries = {e["src"]: e for e in glossary.load(bdir)}
         ns_entries = glossary.parse_novel_studio_glossary(gloss_md.read_text(encoding="utf-8-sig"))
-        changed = False
         for e in ns_entries:
             if e["src"] not in cur_entries:
                 cur_entries[e["src"]] = e
                 changed = True
-        if changed:
-            glossary.save(bdir, list(cur_entries.values()))
+    if changed:
+        glossary.save(bdir, list(cur_entries.values()))
+
+    # 唯讀複製原書設定集到譯書自己的 bible_docs/（可獨立雙語翻譯，不改原書）
+    _sync_ns_bible_docs(src_dir, bdir)
 
     return meta
 
@@ -514,6 +621,180 @@ def build_router(root_dir, get_library_dir, get_ns_book_dir=None):
             return terms.extract_local_terms(_lib_dir(), book_id, min_count=min_count, limit=limit)
         except (FileNotFoundError, ValueError) as err:
             raise ApiError(400, str(err), "terms_failed")
+
+    @router.get("/books/{book_id}/terms/from-ns")
+    def api_terms_from_ns(book_id: str):
+        try:
+            meta = workspace.load_book(_lib_dir(), book_id)
+            bdir = workspace.safe_book_dir(_lib_dir(), book_id)
+        except (FileNotFoundError, ValueError) as err:
+            raise ApiError(404, str(err), "not_found")
+        ns_book_id = str(meta.get("ns_book_id") or "").strip()
+        if not ns_book_id or not get_ns_book_dir:
+            return {"ns_book_id": "", "terms": []}
+        try:
+            src_dir = Path(get_ns_book_dir(ns_book_id)).resolve()
+        except Exception:
+            return {"ns_book_id": ns_book_id, "terms": []}
+        if not src_dir.is_dir():
+            return {"ns_book_id": ns_book_id, "terms": []}
+
+        # 讀取譯書所有章節原文以統計出現次數
+        full_src = []
+        for item in meta.get("chapters") or []:
+            try:
+                ch = workspace.load_chapter(_lib_dir(), book_id, item["id"])
+                full_src.append("\n".join(p.get("src") or "" for p in (ch.get("paragraphs") or [])))
+            except Exception:
+                continue
+        corpus = "\n".join(full_src)
+        existing = {e["src"]: e for e in glossary.load(bdir)}
+
+        seen = {}
+        def _add(name, kind, note=""):
+            nm = str(name or "").strip()
+            if not nm or nm in seen:
+                return
+            ex = existing.get(nm) or {}
+            ex_dst = str(ex.get("dst") or "").strip()
+            if ex_dst in glossary.CATEGORY_WORDS:
+                ex_dst = ""
+            seen[nm] = {
+                "src": nm,
+                "kind": kind,
+                "count": corpus.count(nm) if corpus else 0,
+                "existing_dst": ex_dst,
+                "existing_note": ex.get("note") or note or kind,
+            }
+
+        bible_dir = src_dir / "bible"
+        for sub, kind in (("characters", "角色"), ("factions", "勢力"), ("world", "世界觀")):
+            d = bible_dir / sub
+            if not d.is_dir():
+                continue
+            for p in sorted(d.glob("*.md")):
+                if p.name.startswith("_"):
+                    continue
+                _add(p.stem, kind, kind)
+
+        gloss_md = bible_dir / "glossary.md"
+        if gloss_md.is_file():
+            for raw in gloss_md.read_text(encoding="utf-8-sig").splitlines():
+                line = raw.strip()
+                if not line.startswith("|") or not line.endswith("|"):
+                    continue
+                cells = [c.strip() for c in line.strip("|").split("|")]
+                if not cells or all(all(ch in "-: " for ch in c) for c in cells if c):
+                    continue
+                first = cells[0]
+                if not first or first in ("名詞", "術語", "原文", "名稱", "詞條", "Term", "Name", "用語"):
+                    continue
+                note = " / ".join(c for c in cells[1:3] if c and c != "-")
+                _add(first, "名詞表", note[:120])
+
+        rows = sorted(seen.values(), key=lambda x: (-x["count"], x["kind"], x["src"]))
+        return {"ns_book_id": ns_book_id, "terms": rows}
+
+    @router.get("/books/{book_id}/bible")
+    def api_bible_list(book_id: str):
+        try:
+            meta = workspace.load_book(_lib_dir(), book_id)
+            bdir = workspace.safe_book_dir(_lib_dir(), book_id)
+        except (FileNotFoundError, ValueError) as err:
+            raise ApiError(404, str(err), "not_found")
+        idx_file = bdir / "bible_docs" / "index.json"
+        if not idx_file.is_file() and meta.get("ns_book_id") and get_ns_book_dir:
+            try:
+                src_dir = Path(get_ns_book_dir(meta["ns_book_id"])).resolve()
+                if src_dir.is_dir():
+                    _sync_ns_bible_docs(src_dir, bdir)
+            except Exception:
+                pass
+        docs = []
+        if idx_file.is_file():
+            try:
+                docs = json.loads(idx_file.read_text(encoding="utf-8")).get("docs") or []
+            except Exception:
+                docs = []
+        return {"ns_book_id": meta.get("ns_book_id") or "", "docs": docs}
+
+    @router.get("/books/{book_id}/bible/{doc_id}")
+    def api_bible_get(book_id: str, doc_id: str):
+        try:
+            bdir = workspace.safe_book_dir(_lib_dir(), book_id)
+        except (FileNotFoundError, ValueError) as err:
+            raise ApiError(404, str(err), "not_found")
+        if not doc_id.startswith("doc-") or "/" in doc_id or "\\" in doc_id or ".." in doc_id:
+            raise ApiError(400, "無效的設定檔 ID", "bad_doc_id")
+        p = bdir / "bible_docs" / (doc_id + ".json")
+        if not p.is_file():
+            raise ApiError(404, "找不到設定檔", "not_found")
+        return {"doc": json.loads(p.read_text(encoding="utf-8"))}
+
+    @router.post("/books/{book_id}/bible/translate")
+    def api_bible_translate(book_id: str, body: dict = Body(default={})):
+        try:
+            meta = workspace.load_book(_lib_dir(), book_id)
+            bdir = workspace.safe_book_dir(_lib_dir(), book_id)
+        except (FileNotFoundError, ValueError) as err:
+            raise ApiError(404, str(err), "not_found")
+        doc_id = str((body or {}).get("doc_id") or "").strip() or None
+        force = bool((body or {}).get("force"))
+        provider_id = (body or {}).get("provider_id") or None
+        idx_file = bdir / "bible_docs" / "index.json"
+        if not idx_file.is_file():
+            raise ApiError(400, "此書尚未同步設定集", "no_bible")
+        idx_data = json.loads(idx_file.read_text(encoding="utf-8"))
+        docs = idx_data.get("docs") or []
+        targets = [d for d in docs if (d["id"] == doc_id if doc_id else (force or not d.get("translated")))]
+        if not targets:
+            raise ApiError(400, "沒有需要翻譯的設定檔", "nothing_to_translate")
+
+        def _work(job):
+            cfg = _cfg()
+            direction = meta.get("direction") or "zh->ja"
+            prov = llm.find_provider(cfg, provider_id=provider_id, direction=direction)
+            llama_mgr.ensure_started_for_url(
+                cfg, prov.get("base_url") or "", models_dir=models_dir, model_path_override=prov.get("_model_path")
+            )
+            gloss_entries = glossary.load(bdir)
+            chunk_chars = int((cfg.get("translation") or {}).get("chunk_chars", 1400))
+            done_docs = 0
+            for d_idx, item in enumerate(targets, start=1):
+                if _check_stop(job):
+                    raise JobStopped()
+                p_file = bdir / "bible_docs" / (item["id"] + ".json")
+                if not p_file.is_file():
+                    continue
+                doc = json.loads(p_file.read_text(encoding="utf-8"))
+                paras = doc.get("paragraphs") or []
+                pending = [i for i, p in enumerate(paras) if force or not str(p.get("dst") or "").strip()]
+                job.set(phase="streaming", progress=(d_idx - 1, len(targets)), note="翻譯設定集：%s（%d/%d）" % (doc.get("title"), d_idx, len(targets)))
+                if pending:
+                    to_run = [paras[i] for i in pending]
+                    chunks = translator._make_chunks(to_run, chunk_chars)
+                    offset = 0
+                    for ch_paras in chunks:
+                        if _check_stop(job):
+                            raise JobStopped()
+                        src_list = [x["src"] for x in ch_paras]
+                        dst_list = translator.translate_chunk(src_list, direction, prov, cfg, gloss_entries, [], root=root)
+                        for k, dst in enumerate(dst_list):
+                            paras[pending[offset + k]]["dst"] = dst
+                        offset += len(ch_paras)
+                doc["paragraphs"] = paras
+                doc["translated"] = bool(paras) and all(str(p.get("dst") or "").strip() for p in paras)
+                workspace.write_json_atomic(p_file, doc)
+                for d_meta in docs:
+                    if d_meta["id"] == item["id"]:
+                        d_meta["translated"] = doc["translated"]
+                workspace.write_json_atomic(idx_file, {"docs": docs})
+                done_docs += 1
+            job.set(phase="idle", progress=(len(targets), len(targets)), note="設定集翻譯完成（%d 篇）" % done_docs)
+            return {"book_id": book_id, "done": done_docs}
+
+        title = "翻譯設定集：%s" % (targets[0]["title"] if len(targets) == 1 else ("%s（%d 篇）" % (meta.get("title") or book_id, len(targets))))
+        return runner.start(_work, kind="bible", title=title).summary()
 
     @router.post("/books/{book_id}/terms/translate")
     def api_terms_translate(book_id: str, body: dict = Body(...)):

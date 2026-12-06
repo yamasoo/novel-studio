@@ -32,7 +32,7 @@ from studio import tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from studio import actions, bible_index, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, lang as lang_mod, native, native_files, project, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, visual_card, volume, wb_check  # noqa: E402
+from studio import actions, bible_index, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, kb, lang as lang_mod, native, native_files, project, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, visual_card, volume, wb_check  # noqa: E402
 # vendor/fekit/py 不是 site-packages，先加進 sys.path；要在 from fekit 之前
 sys.path.insert(0, os.path.join(HERE, "vendor", "fekit", "py"))
 from fekit import install as fekit_install  # noqa: E402
@@ -980,7 +980,9 @@ async def illust_config_save(req: Request):
     return illust_config()
 
 
-PROFILE_KEYS = ("id", "name", "kind", "workflow", "unet", "clip", "vae", "upsampler", "upsampler_clip", "negative")
+PROFILE_KEYS = ("id", "name", "kind", "workflow", "unet", "clip", "vae",
+                "steps", "cfg", "sampler", "scheduler",
+                "upsampler", "upsampler_clip", "negative")
 
 
 def _clean_profiles(items):
@@ -997,8 +999,18 @@ def _clean_profiles(items):
             pid += "_"
         seen.add(pid)
         q["id"] = pid
-        for k in ("workflow", "unet", "clip", "vae", "upsampler_clip", "negative"):
+        for k in ("workflow", "unet", "clip", "vae", "sampler", "scheduler", "upsampler_clip", "negative"):
             q[k] = str(q[k] or "").strip()
+        try:
+            st = int(q["steps"]) if str(q["steps"]).strip() != "" else ""
+            q["steps"] = max(1, min(150, st)) if isinstance(st, int) else ""
+        except (TypeError, ValueError):
+            q["steps"] = ""
+        try:
+            cf = float(q["cfg"]) if str(q["cfg"]).strip() != "" else ""
+            q["cfg"] = round(max(0.0, min(30.0, cf)), 2) if isinstance(cf, float) else ""
+        except (TypeError, ValueError):
+            q["cfg"] = ""
         q["loras"] = _clean_loras(p.get("loras"))
         out.append(q)
     return out or list(illust.DEFAULTS["comfy_profiles"])
@@ -1191,8 +1203,32 @@ async def book_illust_style(book_id: str, req: Request):
 
 
 @app.get("/api/books/{book_id}/illust/image")
-def book_illust_image(book_id: str, path: str):
-    p = wrap(lambda: illust.image_path(book_dir(book_id), path))
+def book_illust_image(book_id: str, path: str, w: int = 0):
+    d = book_dir(book_id)
+    p = wrap(lambda: illust.image_path(d, path))
+    if w and 64 <= int(w) <= 1200:
+        try:
+            import hashlib
+            from PIL import Image
+            st = os.stat(p)
+            key = hashlib.sha1(("%s|%d|%d" % (path, int(st.st_mtime), int(w))).encode("utf-8")).hexdigest()[:20]
+            tdir = os.path.join(d, ".studio", "cache", "thumbs")
+            tp = os.path.join(tdir, "%s_%d.webp" % (key, int(w)))
+            if not os.path.isfile(tp):
+                os.makedirs(tdir, exist_ok=True)
+                with Image.open(p) as im:
+                    if im.width > int(w):
+                        nh = max(1, int(im.height * (int(w) / float(im.width))))
+                        im = im.convert("RGB").resize((int(w), nh), Image.LANCZOS)
+                        tmp = tp + ".tmp"
+                        im.save(tmp, format="WEBP", quality=82, method=4)
+                        os.replace(tmp, tp)
+                    else:
+                        tp = p
+            if os.path.isfile(tp):
+                return FileResponse(tp, headers={"Cache-Control": "max-age=86400"})
+        except Exception:
+            pass
     return FileResponse(p, headers={"Cache-Control": "max-age=86400"})
 
 
@@ -1243,15 +1279,19 @@ async def book_illust_detect(book_id: str, req: Request):
     d = book_dir(book_id)
     text = body.get("text") or ""
     target = body.get("target") or ""
-    ents = illust.mentioned(d, text) if text else []
+    all_cards = illust.entity_cards(d)
+    if text:
+        ents = [e for e in all_cards if any(n and n in text for n in [e["name"]] + list(e.get("aliases") or []))]
+    else:
+        ents = []
     if target.startswith("entity:"):
         f = target.split(":", 1)[1]
-        own = [e for e in illust.entity_cards(d) if e["file"] == f]
+        own = [e for e in all_cards if e["file"] == f]
         ents = own + [e for e in ents if e["file"] != f]
     cfg = illust_cfg()
     t, z = illust.tag_dict_paths(cfg)
     return {"entities": ents, "all": [{"name": e["name"], "kind": e["kind"], "file": e["file"], "has_card": bool(e["card"])}
-                                      for e in illust.entity_cards(d)],
+                                      for e in all_cards],
             "zh_tags": illust.zh_lookup(text, z, t) if text and z else [], "has_dict": bool(z)}
 
 
@@ -2225,6 +2265,117 @@ def book_search(book_id: str, q: str = "", scopes: str = ""):
     return search.search(book_dir(book_id), q, [s for s in scopes.split(",") if s] or None)
 
 
+# ---------------------------------------------------------------------------
+# 本書外部參考知識庫（開同人／考據／掛載或 Clone Chat Studio 知識庫）
+# ---------------------------------------------------------------------------
+@app.get("/api/books/{book_id}/kb")
+def book_kb_list(book_id: str):
+    d = book_dir(book_id)
+    return {
+        "items": kb.list_all(d),
+        "cs_kbs": kb.list_cs_kbs(),
+        "supported_ext": sorted(kb.SUPPORTED),
+    }
+
+
+@app.post("/api/books/{book_id}/kb")
+async def book_kb_create(book_id: str, req: Request):
+    body = await req.json()
+    try:
+        item = kb.create(book_dir(book_id), body.get("name", ""), body.get("description", ""))
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"kb": item}
+
+
+@app.put("/api/books/{book_id}/kb/{kb_id}")
+async def book_kb_update(book_id: str, kb_id: str, req: Request):
+    body = await req.json()
+    try:
+        item = kb.update(book_dir(book_id), kb_id, body or {})
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"kb": item}
+
+
+@app.delete("/api/books/{book_id}/kb/{kb_id}")
+def book_kb_delete(book_id: str, kb_id: str):
+    try:
+        kb.delete(book_dir(book_id), kb_id)
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/books/{book_id}/kb/{kb_id}/upload")
+async def book_kb_upload(book_id: str, kb_id: str, req: Request):
+    filename = req.headers.get("X-Filename") or "upload.txt"
+    data = await req.body()
+    try:
+        name = kb.add_upload(book_dir(book_id), kb_id, filename, data)
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"name": name, "size": len(data)}
+
+
+@app.delete("/api/books/{book_id}/kb/{kb_id}/files/{name}")
+def book_kb_remove_file(book_id: str, kb_id: str, name: str):
+    try:
+        kb.remove_upload(book_dir(book_id), kb_id, name)
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/books/{book_id}/kb/{kb_id}/index")
+async def book_kb_index(book_id: str, kb_id: str, req: Request):
+    full = False
+    try:
+        raw = await req.body()
+        if raw:
+            full = bool((json.loads(raw) or {}).get("full"))
+    except ValueError:
+        pass
+    try:
+        stats = await run_in_threadpool(kb.build_index, book_dir(book_id), kb_id, full)
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"stats": stats}
+
+
+@app.post("/api/books/{book_id}/kb/{kb_id}/import-wiki")
+async def book_kb_import_wiki(book_id: str, kb_id: str, req: Request):
+    body = await req.json()
+    raw_urls = (body or {}).get("urls")
+    urls = [l.strip() for l in raw_urls.splitlines() if l.strip()] if isinstance(raw_urls, str) else list(raw_urls or [])
+    max_pages = int((body or {}).get("max_pages") or 20)
+    reindex = bool((body or {}).get("reindex", True))
+    try:
+        res = await run_in_threadpool(kb.import_wiki, book_dir(book_id), kb_id, urls, max_pages, reindex)
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return res
+
+
+@app.get("/api/books/{book_id}/kb/search")
+def book_kb_search(book_id: str, q: str = "", ids: str = "", k: int = 5):
+    kb_ids = [x for x in ids.split(",") if x] or None
+    return {"hits": kb.search(book_dir(book_id), q, top_k=k, kb_ids=kb_ids, only_enabled=False)}
+
+
+@app.post("/api/books/{book_id}/kb/from-cs")
+async def book_kb_from_cs(book_id: str, req: Request):
+    body = await req.json()
+    cs_id = str((body or {}).get("cs_kb_id") or "").strip()
+    mode = str((body or {}).get("mode") or "mount").strip()
+    try:
+        item = (kb.clone_cs_kb(book_dir(book_id), cs_id) if mode == "clone"
+                else kb.mount_cs_kb(book_dir(book_id), cs_id))
+    except kb.KBError as e:
+        raise HTTPException(400, str(e))
+    return {"kb": item}
+
+
 @app.post("/api/books/{book_id}/tracking/reader/{op}")
 def reader_draft_op(book_id: str, op: str):
     d = book_dir(book_id)
@@ -2569,7 +2720,8 @@ async def pipeline_start(book_id: str, req: Request):
     ids = provider_ids()
     sp = body.get("step_providers")
     if sp is None:
-        sp = CONFIG.get("pipeline_providers") or {}
+        # 超速文本模式只有單一執行者選單，不套用整章流程的各步驟覆寫，避免蓋掉使用者剛選的引擎
+        sp = {} if profile == "turbo" else (CONFIG.get("pipeline_providers") or {})
     missing = [v for v in (sp or {}).values() if v and v not in ids]
     if missing:
         raise HTTPException(400, "步驟指定的執行者不存在：%s，請到設定修改。" % "、".join(missing))
@@ -2600,6 +2752,8 @@ async def pipeline_rewind(book_id: str, req: Request):
         raise HTTPException(400, str(e))
     if body.get("provider"):
         p.s["provider"] = get_provider(body["provider"])["id"]
+        if p.s.get("profile") == "turbo":
+            p.s["step_providers"] = {}
     p.h = _pipe_hooks(book_id, d, p.s["provider"])
     p.start()
     return {"pipeline": p.to_dict()}
@@ -2634,6 +2788,8 @@ async def pipeline_resume(book_id: str, req: Request):
         raise HTTPException(409, "還有任務在執行，請等它結束再繼續。")
     if body.get("provider"):
         p.s["provider"] = get_provider(body["provider"])["id"]
+        if p.s.get("profile") == "turbo":
+            p.s["step_providers"] = {}
     if body.get("mode") in ("stop", "continue"):
         p.s["mode"] = body["mode"]
     if p.s["status"] == "paused" and p.s["chapter"] > p.s["to"]:

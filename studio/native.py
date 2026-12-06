@@ -77,15 +77,36 @@ class Ctx:
             buf["t"] += t
             flush()
 
+        def ask_external(port, loaded_model, target_model):
+            q = (
+                "偵測到埠 %d 已有外部開啟的模型「%s」正在執行。\n"
+                "是否直接使用這個模型，還是關閉它並切換為 NS 設定的「%s」？"
+                % (port, loaded_model or "未知模型", target_model or "預設寫作模型")
+            )
+            ans = job.ask(
+                q,
+                options=[
+                    {"label": "直接使用目前 %d 上的模型（本次）" % port, "value": "reuse"},
+                    {"label": "一律直接使用外部模型（記住選擇）", "value": "always"},
+                    {"label": "關閉外部模型並切換為設定的模型", "value": "replace"},
+                ],
+                allow_text=False,
+            )
+            if ans in ("reuse", "always", "replace"):
+                return ans
+            return "reuse"
+
         if self.prov.get("type") == "claude_code":
             return self._call_claude(messages, label)
         adapter, effort = providers.reasoning_for(self.prov, stage)
         tag = "" if adapter == "none" or not stage else "（思考：%s）" % ("關閉" if effort == "off" else effort)
         job.emit("stream_start", text=label + tag, json=json_mode)
         try:
-            text, usage = providers.chat(self.home, self.prov, messages, on_delta=on_delta, on_thinking=on_think,
-                                         json_mode=json_mode, max_tokens=max_tokens, stage=stage,
-                                         should_stop=lambda: job.status == "cancelled")
+            from . import llama_hub
+            with llama_hub.with_ask_external(ask_external):
+                text, usage = providers.chat(self.home, self.prov, messages, on_delta=on_delta, on_thinking=on_think,
+                                             json_mode=json_mode, max_tokens=max_tokens, stage=stage,
+                                             should_stop=lambda: job.status == "cancelled")
         except Exception as e:
             flush(True)
             job.emit("stream_end")
@@ -614,7 +635,7 @@ def act_free(c, p):
         # 設定設計：直接把產出存成草稿（bible/drafts/），不用再手動貼
         native_files.run_spec(c, {"text": q}, native_files.spec_design_draft, c.sys(), draft_only=True)
         return
-    ctx_text, used, dropped = context.for_chat(c.book, c.budget(4000))
+    ctx_text, used, dropped = context.for_chat(c.book, c.budget(4000), query=q)
     msgs = [{"role": "system", "content": c.sys("discuss")},
             {"role": "user", "content": ctx_text + _P()["author_h"] + q}]
     out = c.call(msgs, max_tokens=_out_tokens(c), label="回答", stage="plan")

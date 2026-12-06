@@ -58,8 +58,10 @@ DEFAULTS = {
     # ComfyUI 出圖設定：workflow 留空＝用 examples/comfy/ 的範本；模型留空＝照 workflow
     "comfy_profiles": [
         {"id": "anima", "name": "Anima", "kind": "anima", "workflow": "", "unet": "", "clip": "", "vae": "",
+         "steps": "", "cfg": "", "sampler": "", "scheduler": "",
          "upsampler": False, "upsampler_clip": "", "negative": "", "loras": []},
         {"id": "moss", "name": "MOSS-Image", "kind": "moss", "workflow": "", "unet": "", "clip": "", "vae": "",
+         "steps": "", "cfg": "", "sampler": "", "scheduler": "",
          "upsampler": False, "upsampler_clip": "", "negative": "", "loras": []},
     ],
 }
@@ -1127,6 +1129,61 @@ def _is_redundant_desc(desc, traits, outfit):
     return len(d_toks - r_toks) <= max(2, int(len(d_toks) * 0.25))
 
 
+_DEDUP_STOP = {"a", "an", "the", "is", "are", "was", "were", "in", "on", "at", "of", "to", "with", "and", "or", "by", "from", "wearing", "standing", "sitting"}
+
+
+def _content_tokens(text):
+    toks = re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).split()
+    return {t for t in toks if len(t) > 1 and t not in _DEDUP_STOP}
+
+
+def _dedup_tags_against(tag_str, ref_text):
+    """從逗號分隔標籤中移除已被 ref_text 涵蓋的重複標籤，保留真正新增的資訊。"""
+    if not tag_str:
+        return ""
+    ref_norm = " " + re.sub(r"[^a-z0-9]+", " ", (ref_text or "").lower()).strip() + " "
+    ref_toks = _content_tokens(ref_text)
+    out, seen = [], set()
+    for raw in tag_str.split(","):
+        t = raw.strip()
+        if not t:
+            continue
+        low = t.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        norm = re.sub(r"[^a-z0-9]+", " ", low).strip()
+        if norm and (" " + norm + " ") in ref_norm:
+            continue
+        t_toks = _content_tokens(t)
+        if t_toks and len(t_toks) >= 2 and t_toks.issubset(ref_toks):
+            continue
+        out.append(t)
+    return ", ".join(out)
+
+
+def _dedup_sentences(text, ref_text):
+    """去掉與既有外觀／場景高度重複的句子（避免角色視覺卡與 AI 英文描述寫兩遍同一件事）。"""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", s) if p.strip()]
+    if not parts:
+        return ""
+    acc_toks = _content_tokens(ref_text)
+    kept = []
+    for p in parts:
+        p_toks = _content_tokens(p)
+        if not p_toks:
+            continue
+        novel = p_toks - acc_toks
+        if acc_toks and len(novel) <= max(1, int(len(p_toks) * 0.2)):
+            continue
+        kept.append(p)
+        acc_toks |= p_toks
+    return " ".join(kept)
+
+
 def _resolve_safety(spec, cfg):
     """單張圖分級覆寫：''＝跟隨全域設定、'none'＝不加分級標籤、其餘直接套用。"""
     raw = spec.get("safety")
@@ -1221,14 +1278,25 @@ def assemble(spec, cfg, sheet_path=None):
                 t = ", ".join(x for x in [traits, ("wearing " + outfit) if outfit else "", nude_tag, act] if x)
                 if t:
                     lines.append(_sentence(t))
-        if fmt == "mixed" and scene:
-            lines.append(scene + ".")
+        prior_text = "\n".join(lines)
+        scene_clean = _dedup_tags_against(scene, prior_text) if scene else ""
+        if fmt == "mixed" and scene_clean:
+            lines.append(scene_clean + ".")
+            prior_text += "\n" + scene_clean
         if sentences:
-            lines.append(sentences)
+            sent_clean = _dedup_sentences(sentences, prior_text)
+            if sent_clean:
+                lines.append(sent_clean)
+                prior_text += "\n" + sent_clean
         if place_desc and fmt != "tags":
-            lines.append(place_desc)
-        elif fmt == "natural" and scene:
-            lines.append("Scene elements: " + scene + ".")
+            pdesc_clean = _dedup_sentences(place_desc, prior_text)
+            if pdesc_clean:
+                lines.append(pdesc_clean)
+                prior_text += "\n" + pdesc_clean
+        if fmt == "natural" and scene:
+            rem_scene = _dedup_tags_against(scene, prior_text)
+            if rem_scene:
+                lines.append("Scene elements: " + rem_scene + ".")
     if no_humans and fmt != "tags":
         lines.append("No people or characters appear in the image.")
     texts = text_sentences(spec.get("texts")) if cfg.get("allow_text") else ""

@@ -105,6 +105,7 @@ def list_books(library_root):
             "source_lang": meta.get("source_lang") or "ja",
             "target_lang": meta.get("target_lang") or "zh-TW",
             "source_type": meta.get("source_type") or "txt",
+            "ns_book_id": meta.get("ns_book_id") or "",
             "cover_file": meta.get("cover_file") or "",
             "total_chapters": total,
             "translated_chapters": done,

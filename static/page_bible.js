@@ -248,12 +248,14 @@
           provSel.replaceChildren(...provOptions((cfgR.config && cfgR.config.provider) || Panel.prov(), { claudeNote: true }));
           const names = files.map((f) => (byFile[f] && byFile[f].name) || f);
           const preview = names.slice(0, 12).join("、") + (names.length > 12 ? ` 等 ${names.length} 項` : "");
+          const skipChk = h("input", { type: "checkbox", checked: true });
           FE.modal({
             title: "✨ 批次生成視覺卡 Prompt",
             body: [
               h("p", { class: "small muted" }, `將依序為勾選的 ${files.length} 個項目呼叫 AI 生成視覺卡／繪圖提示（角色會寫入結構化視覺卡並同步繪圖提示；世界觀與勢力會寫入繪圖提示）。`),
               h("div", { class: "small", style: "margin-bottom:10px" }, preview),
               h("label", { class: "f" }, h("span", {}, "執行者"), provSel),
+              h("label", { class: "cb", style: "margin-top:8px" }, skipChk, " 略過已有視覺卡／繪圖提示（Prompt）的項目"),
             ],
             foot: (done) => [
               h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
@@ -261,9 +263,17 @@
                 class: "btn btn-primary", type: "button",
                 onclick: async () => {
                   const provider = provSel.value;
+                  const skipExisting = skipChk.checked;
                   done(true);
                   const host = document.querySelector("#ef-batch-status");
-                  let stopped = false, curJobId = null, ok = 0, bad = 0;
+                  let stopped = false, curJobId = null, ok = 0, bad = 0, skipped = 0;
+                  let hasCardSet = new Set();
+                  if (skipExisting) {
+                    try {
+                      const det = await FE.api(B("/illust/detect"), { method: "POST", body: { text: "", target: "" } });
+                      for (const e of (det.all || [])) if (e.has_card && e.file) hasCardSet.add(e.file);
+                    } catch (e) { /* ignore */ }
+                  }
                   const showProg = (idx, nm) => {
                     if (!host) return;
                     host.replaceChildren(h("div", { class: "alert info", style: "margin:6px 0" },
@@ -283,6 +293,10 @@
                     if (stopped) break;
                     const fpath = files[i];
                     const nm = (byFile[fpath] && byFile[fpath].name) || fpath;
+                    if (skipExisting && hasCardSet.has(fpath)) {
+                      skipped++;
+                      continue;
+                    }
                     showProg(i + 1, nm);
                     try {
                       const job = await FE.api(B("/jobs"), { method: "POST", body: { action: "visual_card", params: { file: fpath }, provider } });
@@ -300,9 +314,10 @@
                   }
                   if (host) host.replaceChildren();
                   pickSet = new Set();
+                  const skipNote = skipped ? `、略過已有 Prompt ${skipped} 項` : "";
                   const msg = stopped
-                    ? `已停止批次生成（已完成 ${ok} 項${bad ? `、失敗 ${bad} 項` : ""}）`
-                    : `批次生成 Prompt 完成：成功 ${ok} 項${bad ? `、失敗 ${bad} 項` : ""}`;
+                    ? `已停止批次生成（已完成 ${ok} 項${skipNote}${bad ? `、失敗 ${bad} 項` : ""}）`
+                    : `批次生成 Prompt 完成：成功 ${ok} 項${skipNote}${bad ? `、失敗 ${bad} 項` : ""}`;
                   FE.toast(msg, bad ? "err" : undefined);
                   refresh();
                 },
@@ -311,6 +326,151 @@
           });
         },
       }, "✨ 批次生成 Prompt"),
+      h("button", {
+        id: "ef-auto-illust",
+        onclick: async () => {
+          const files = [...pickSet];
+          if (!files.length) { FE.toast("請先勾選要自動出圖的項目。", "err"); return; }
+          let cfgR = { config: {} };
+          try { cfgR = await illCfg(); } catch (e) { /* ignore */ }
+          const cfg = cfgR.config || {};
+          const isComfy = cfg.backend === "comfy";
+          const profs = cfg.comfy_profiles || [];
+          const genName = isComfy ? "ComfyUI" : "Forge";
+          const provSel = h("select", { id: "ef-ai-prov" });
+          provSel.replaceChildren(...provOptions(cfg.provider || Panel.prov(), { claudeNote: true }));
+          const profSel = isComfy && profs.length
+            ? h("select", { id: "ef-ai-prof" }, profs.map((p) => h("option", {
+              value: p.id, selected: p.id === (cfg.comfy_profile || profs[0].id),
+            }, p.name)))
+            : null;
+          const names = files.map((f) => (byFile[f] && byFile[f].name) || f);
+          const preview = names.slice(0, 12).join("、") + (names.length > 12 ? ` 等 ${names.length} 項` : "");
+          const reusePromptChk = h("input", { type: "checkbox", checked: true });
+          FE.modal({
+            title: "🎨 批次自動出圖",
+            body: [
+              h("p", { class: "small muted" }, `將依序為勾選的 ${files.length} 個項目執行：AI 產生畫面描述（若尚無）→ 依預設組裝提示詞 → 送 ${genName} 出圖（各多畫 1 張新圖）。`),
+              h("div", { class: "small", style: "margin-bottom:10px" }, preview),
+              h("label", { class: "f" }, h("span", {}, "畫面描述 AI 執行者"), provSel),
+              profSel ? h("label", { class: "f" }, h("span", {}, "ComfyUI 出圖設定"), profSel) : null,
+              h("label", { class: "cb", style: "margin-top:8px" }, reusePromptChk, " 已有畫面描述／Prompt 時沿用現有內容直接出圖（不重跑 AI；已有圖也會多畫 1 張）"),
+            ],
+            foot: (done) => [
+              h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
+              h("button", {
+                class: "btn btn-primary", type: "button",
+                onclick: async () => {
+                  const provider = provSel.value;
+                  const reusePrompt = reusePromptChk.checked;
+                  const chosenProfile = profSel ? profSel.value : (cfg.comfy_profile || (profs[0] || {}).id || null);
+                  done(true);
+                  const host = document.querySelector("#ef-batch-status");
+                  let stopped = false, curJobId = null, ok = 0, bad = 0, reused = 0;
+                  const showProg = (idx, nm, stepTxt) => {
+                    if (!host) return;
+                    host.replaceChildren(h("div", { class: "alert info", style: "margin:6px 0" },
+                      h("span", { class: "k" }, `${idx}/${files.length}`),
+                      h("span", { class: "t" }, `${stepTxt}：${nm}…`),
+                      h("button", {
+                        class: "sm danger",
+                        onclick: async () => {
+                          stopped = true;
+                          if (curJobId) {
+                            try { await FE.api("/api/jobs/" + enc(curJobId) + "/cancel", { method: "POST" }); } catch (e) { /* ignore */ }
+                          }
+                        },
+                      }, "停止")));
+                  };
+                  for (let i = 0; i < files.length; i++) {
+                    if (stopped) break;
+                    const fpath = files[i];
+                    const nm = (byFile[fpath] && byFile[fpath].name) || fpath;
+                    const target = "entity:" + fpath;
+                    showProg(i + 1, nm, "讀取設定與草稿");
+                    try {
+                      let info = await FE.api(B("/illust?target=" + enc(target)));
+                      const bs = info.style || {};
+                      const D = Object.assign({
+                        passage: "", chars: [], places: [], action_tags: "", scene_tags: "", composition: "", sentences: "",
+                        extra: "", safety: "", format: cfg.format || "mixed", styles: bs.styles || [], artist: bs.artist || "",
+                        seed: -1, count: 1,
+                      }, info.draft || {});
+                      if (!info.draft || !info.draft.styles) D.styles = bs.styles || [];
+                      if (!info.draft || info.draft.artist === undefined) D.artist = bs.artist || "";
+                      D.width = D.width || bs.width || cfg.width || 896;
+                      D.height = D.height || bs.height || cfg.height || 1152;
+                      if (isComfy && chosenProfile) D.profile = chosenProfile;
+                      const det = await FE.api(B("/illust/detect"), { method: "POST", body: { text: "", target } });
+                      if (!D.chars.length) {
+                        D.chars = (det.entities || []).filter((e) => e.kind === "角色").slice(0, 3).map((e) => ({
+                          name: e.name, file: e.file, tags: (e.card || {}).tags || "", description: (e.card || {}).description || "",
+                          body_tags: (e.card || {}).body_tags || "", outfit_tags: (e.card || {}).outfit_tags || "",
+                          outfit_mode: "default", position: "", action: "",
+                        }));
+                      }
+                      if (!D.places.length) {
+                        D.places = (det.entities || []).filter((e) => e.kind !== "角色").slice(0, 2).map((e) => ({
+                          name: e.name, file: e.file, tags: (e.card || {}).tags || "", description: (e.card || {}).description || "",
+                        }));
+                      }
+                      const hasScenePrompt = Boolean(
+                        (D.action_tags || "").trim() || (D.scene_tags || "").trim()
+                        || (D.sentences || "").trim() || (D.composition || "").trim()
+                        || D.chars.some((c) => (c.tags || c.body_tags || c.description || "").trim())
+                        || (D.places || []).some((p) => (p.tags || p.description || "").trim())
+                      );
+                      if (reusePrompt && hasScenePrompt) {
+                        reused++;
+                      } else {
+                        showProg(i + 1, nm, "AI 產生畫面描述");
+                        await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
+                        const params = { target, passage: "", chars: D.chars.map((c) => c.name), places: (D.places || []).map((p) => p.name) };
+                        const job = await FE.api(B("/jobs"), { method: "POST", body: { action: "illust_prompt", params, provider } });
+                        curJobId = job.id;
+                        Panel.attach(job);
+                        const j = await waitJob(job.id);
+                        curJobId = null;
+                        if (j.status === "cancelled") { stopped = true; break; }
+                        if (j.status !== "done") { bad++; continue; }
+                        if (stopped) break;
+                        info = await FE.api(B("/illust?target=" + enc(target)));
+                        Object.assign(D, info.draft || {});
+                        if (isComfy && chosenProfile) D.profile = chosenProfile;
+                      }
+                      showProg(i + 1, nm, `組裝並送 ${genName} 出圖`);
+                      const final = await FE.api(B("/illust/assemble"), {
+                        method: "POST",
+                        body: { draft: D, profile: isComfy ? D.profile : null },
+                      });
+                      await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
+                      await FE.api(B("/illust/generate"), {
+                        method: "POST",
+                        body: {
+                          target, positive: final.positive, negative: final.negative, seed: -1, count: 1,
+                          width: D.width, height: D.height, draft: D, profile: isComfy ? D.profile : null,
+                        },
+                      });
+                      ok++;
+                    } catch (e) {
+                      curJobId = null;
+                      bad++;
+                    }
+                  }
+                  if (host) host.replaceChildren();
+                  pickSet = new Set();
+                  const reuseNote = reused ? `（其中 ${reused} 項沿用既有 Prompt 直接出圖）` : "";
+                  const msg = stopped
+                    ? `已停止批次出圖（已送出 ${ok} 張${bad ? `、失敗 ${bad} 項` : ""}）`
+                    : `批次自動出圖已送出：成功 ${ok} 張${reuseNote}${bad ? `、失敗 ${bad} 項` : ""}（已排入 ${genName} 佇列）`;
+                  FE.toast(msg, bad ? "err" : undefined);
+                  refresh();
+                },
+              }, "開始批次出圖"),
+            ],
+          });
+        },
+      }, "🎨 批次自動出圖"),
       h("button", { class: "primary", id: "ef-promote", onclick: () => apply("promote") }, "轉為正式"));
   }
 
@@ -594,8 +754,7 @@
       return;
     }
 
-    const idx = isEnt ? await FE.api(B("/bible/index"), { signal }).catch(() => null) : null;
-    const dup = idx ? dupPanelNode(t, idx, file) : null;
+    const dupHost = h("div", { id: "bible-dup-host" });
     const docEl = h("div", { id: "doc" },
       file ? null : h("div", { class: "card empty" }, h("div", { class: "big" }, "✦"), "選左邊的項目查看。"));
     const entCard = h("div", { id: "ent-card", style: "margin-top:14px" });
@@ -630,6 +789,8 @@
     }
 
     let rightNode;
+    let activeSubTab = "doc";
+    let onSubTabActivate = null;
     if (file && ENT_TABS.includes(t)) {
       const SUB_TABS = [
         ["doc", "設定本文"],
@@ -638,6 +799,7 @@
       ];
       let subTab = FE.store.get("bible.subtab", "doc");
       if (!SUB_TABS.some(([id]) => id === subTab)) subTab = "doc";
+      activeSubTab = subTab;
       const paneDoc = h("div", { class: "tab-pane" + (subTab === "doc" ? "" : " hidden"), "data-sp": "doc" }, docEl, entMeta);
       const paneCard = h("div", { class: "tab-pane" + (subTab === "card" ? "" : " hidden"), "data-sp": "card" }, entCard);
       const paneIll = h("div", { class: "tab-pane" + (subTab === "illust" ? "" : " hidden"), "data-sp": "illust" }, entIll);
@@ -646,9 +808,11 @@
         const b = h("button", { class: "tab" + (subTab === id ? " active" : ""), "data-sid": id }, lbl);
         b.onclick = () => {
           subTab = id;
+          activeSubTab = id;
           FE.store.set("bible.subtab", id);
           subBtns.forEach((x) => x.classList.toggle("active", x.dataset.sid === id));
           panes.forEach((p) => p.classList.toggle("hidden", p.dataset.sp !== id));
+          if (onSubTabActivate) onSubTabActivate(id);
         };
         return b;
       });
@@ -658,9 +822,17 @@
     }
 
     const splitNode = h("div", { class: "split" },
-      h("div", { class: "list" }, dup, listNode),
+      h("div", { class: "list" }, dupHost, listNode),
       rightNode);
     ctx.view(head, tabsNode, splitNode);
+
+    if (isEnt) {
+      FE.api(B("/bible/index"), { signal }).then((idx) => {
+        if (!ctx.active() || !idx) return;
+        const dup = dupPanelNode(t, idx, file);
+        if (dup) dupHost.replaceChildren(dup);
+      }).catch(() => {});
+    }
 
     if (canDel) {
       document.querySelector("#bible-del").onclick = async () => {
@@ -675,17 +847,38 @@
       };
     }
     if (isEnt) bindEntryFilter(splitNode, entList, t, list, file, filt);
-    if (file) await docView(docEl, file, { signal });
     if (file && t === "characters") {
       const ent = list.find((e) => e.file === file) || {};
       entMeta.replaceChildren(entityMetaNode(file, ent.role, () => FE.route()));
     }
     if (file && ENT_TABS.includes(t)) {
-      try {
-        const f = await FE.api(B("/file?path=" + enc(file)), { signal });
-        await renderCard(entCard, file, f.text);
-        await renderIllust(entIll, "entity:" + file, { entityText: f.text });
-      } catch (e) { /* ignore */ }
+      const loaded = { doc: false, card: false, illust: false };
+      let fileTextP = null;
+      const getFileText = () => {
+        if (!fileTextP) fileTextP = FE.api(B("/file?path=" + enc(file)), { signal }).then((f) => f.text || "");
+        return fileTextP;
+      };
+      const loadSub = async (id) => {
+        if (loaded[id]) return;
+        loaded[id] = true;
+        try {
+          if (id === "doc") {
+            await docView(docEl, file, { signal });
+          } else if (id === "card") {
+            const text = await getFileText();
+            await renderCard(entCard, file, text);
+          } else if (id === "illust") {
+            const text = await getFileText();
+            await renderIllust(entIll, "entity:" + file, { entityText: text });
+          }
+        } catch (e) {
+          loaded[id] = false;
+        }
+      };
+      onSubTabActivate = (id) => { loadSub(id); };
+      await loadSub(activeSubTab);
+    } else if (file) {
+      await docView(docEl, file, { signal });
     }
   }
 

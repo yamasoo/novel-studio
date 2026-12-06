@@ -271,6 +271,72 @@
     }
   }
 
+  async function openSyncFromShelfModal() {
+    let nsBooks = S.books || [];
+    try {
+      const r = await FE.api("/api/books");
+      if (r && Array.isArray(r.books)) { nsBooks = r.books; S.books = r.books; }
+    } catch (e) { /* ignore */ }
+    if (!nsBooks.length) {
+      toast("創作書架目前還沒有書籍", "err");
+      return;
+    }
+    let selectedId = nsBooks[0].id;
+    const defaultDirFor = (b) => {
+      const lg = String((b && b.lang) || "").toLowerCase();
+      if (lg === "ja") return "ja->zh-TW";
+      if (lg === "en") return "en->zh-TW";
+      return "zh->en";
+    };
+    let direction = defaultDirFor(nsBooks[0]);
+    const dirSel = h("select", { value: direction, onchange: (e) => { direction = e.target.value; } },
+      ...Object.entries(DIR_LABELS).map(([k, lbl]) => h("option", { value: k }, lbl)));
+    const bookSel = h("select", {
+      value: selectedId,
+      onchange: (e) => {
+        selectedId = e.target.value;
+        const b = nsBooks.find((x) => x.id === selectedId);
+        direction = defaultDirFor(b);
+        dirSel.value = direction;
+      },
+    }, ...nsBooks.map((b) => h("option", { value: b.id },
+      `${b.name || b.id}${b.written ? `（已寫 ${b.written} 章）` : ""}`)));
+    FE.modal({
+      title: "從創作書架匯入（唯讀同步）",
+      body: h("div", null,
+        h("p", { class: "nt-muted", style: "margin-top:0" },
+          "會以唯讀方式讀取所選書籍的已定稿正文（manuscript/*.md）、封面與名詞表，存於獨立的 _translations/ 資料夾，絕不改動原書稿件；重複同步會保留既有譯文。"),
+        h("label", { class: "f" }, h("span", "選擇創作書架的書籍"), bookSel),
+        h("label", { class: "f" }, h("span", "目標翻譯方向"), dirSel)
+      ),
+      foot: (close) => [
+        h("button", { class: "btn", type: "button", onclick: () => close() }, "取消"),
+        h("button", {
+          class: "btn btn-primary",
+          type: "button",
+          onclick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            btn.textContent = "同步中…";
+            try {
+              const res = await FE.api(`${API}/books/sync-from-ns/${encodeURIComponent(selectedId)}`, {
+                method: "POST",
+                body: { direction },
+              });
+              close();
+              toast(`已同步《${res.book.title}》（共 ${res.book.chapters.length} 章）`, "ok");
+              FE.go(`#/translate/read/${encodeURIComponent(res.book.id)}`);
+            } catch (err) {
+              btn.disabled = false;
+              btn.textContent = "開始同步匯入";
+              fail(err);
+            }
+          },
+        }, "開始同步匯入"),
+      ],
+    });
+  }
+
   /* ──────────────── 1. 翻譯書架 (#/translate) ──────────────── */
 
   nsPage("translate", "translate", { clearBook: true }, async (ctx) => {
@@ -344,6 +410,10 @@
         ),
         h("div", { class: "nt-card-actions" },
           h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => FE.go(`#/translate/read/${encodeURIComponent(book.id)}`) }, "閱讀"),
+          h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/terms/${encodeURIComponent(book.id)}`) }, "術語"),
+          book.ns_book_id
+            ? h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/bible/${encodeURIComponent(book.id)}`) }, "設定集")
+            : null,
           h("button", { class: "btn btn-sm", type: "button", onclick: () => startTranslate(book.id, { force: false }) }, done < total ? "一鍵翻譯" : "已翻完"),
           h("button", { class: "btn btn-sm", type: "button", onclick: () => openExportModal(book) }, "匯出"),
           h("button", { class: "btn btn-sm", type: "button", onclick: () => uploadCover(book) }, "換封面"),
@@ -382,6 +452,10 @@
         ),
         h("div", { class: "row nt-tight" },
           h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => FE.go(`#/translate/read/${encodeURIComponent(book.id)}`) }, "閱讀"),
+          h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/terms/${encodeURIComponent(book.id)}`) }, "術語"),
+          book.ns_book_id
+            ? h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/bible/${encodeURIComponent(book.id)}`) }, "設定集")
+            : null,
           h("button", { class: "btn btn-sm", type: "button", onclick: () => startTranslate(book.id, { force: false }) }, done < total ? "翻譯" : "已翻完"),
           h("button", { class: "btn btn-sm", type: "button", onclick: () => openExportModal(book) }, "匯出")
         )
@@ -405,14 +479,18 @@
                 h("button", { type: "button", class: viewMode === "list" ? "active" : "", onclick: () => { prefs.shelfView = "list"; savePrefs(); draw(); } }, "列表（清單）")
               ),
               h("button", { class: "btn btn-primary", type: "button", onclick: openImportModal }, "＋ 匯入 TXT / EPUB"),
+              h("button", { class: "btn", type: "button", onclick: openSyncFromShelfModal }, "＋ 從創作書架匯入"),
               h("button", { class: "btn", type: "button", onclick: () => { FE.store.set("settings.tab", "translate"); FE.go("#/settings"); } }, "翻譯設定")
             )
           ),
           jobHost,
           books.length === 0
             ? h("div", { class: "nt-empty" },
-                h("p", "翻譯工具箱還是空的。可匯入本地 TXT / EPUB，或在寫作書的「產出與工具 → 翻譯本書」一鍵同步過來。"),
-                h("button", { class: "btn btn-primary", type: "button", onclick: openImportModal }, "＋ 匯入本地小說")
+                h("p", "翻譯工具箱還是空的。可匯入本地 TXT / EPUB，或直接從創作書架唯讀同步過來。"),
+                h("div", { class: "row nt-tight", style: "justify-content:center" },
+                  h("button", { class: "btn btn-primary", type: "button", onclick: openImportModal }, "＋ 匯入本地小說"),
+                  h("button", { class: "btn", type: "button", onclick: openSyncFromShelfModal }, "＋ 從創作書架匯入")
+                )
               )
             : (viewMode === "list"
                 ? h("div", { class: "nt-list" }, ...books.map(renderListRow))
@@ -669,6 +747,9 @@
               h("button", { class: "btn btn-sm", type: "button", onclick: () => startTranslate(book.id, { force: false }) }, "整本續翻"),
               h("button", { class: "btn btn-sm", type: "button", onclick: () => openResplitModal(book, () => FE.route()) }, "重新分章"),
               h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/terms/${encodeURIComponent(book.id)}`) }, "術語與專名"),
+              book.ns_book_id
+                ? h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/bible/${encodeURIComponent(book.id)}`) }, "設定集")
+                : null,
               h("button", { class: "btn btn-sm", type: "button", onclick: () => openExportModal(book) }, "匯出")
             ),
             articleEl
@@ -684,25 +765,32 @@
 
   nsPage("translate/terms/:id", "translate_terms", { clearBook: true }, async (ctx) => {
     const bookId = decodeURIComponent(ctx.params.id || "");
-    const [bRes, gRes, lRes] = await Promise.all([
+    const [bRes, gRes, lRes, nsRes] = await Promise.all([
       FE.api(`${API}/books/${encodeURIComponent(bookId)}`, { signal: ctx.signal }),
       FE.api(`${API}/books/${encodeURIComponent(bookId)}/glossary`, { signal: ctx.signal }),
       FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/local?min_count=2&limit=100`, { signal: ctx.signal }),
+      FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/from-ns`, { signal: ctx.signal }).catch(() => ({ terms: [] })),
     ]);
     const book = bRes.book;
     let tsv = gRes.tsv || "";
     let entries = gRes.entries || [];
-    let mode = aiTermsCache[bookId] ? "ai" : "local";
-    let localRows = (lRes.terms || []).map((t) => ({ src: t.src, count: t.count, kind: t.kind, dst: t.existing_dst || "", note: t.existing_note || t.kind || "", inGlossary: !!t.existing_dst }));
+    const mapRow = (t) => ({ src: t.src, count: t.count, kind: t.kind, dst: t.existing_dst || "", note: t.existing_note || t.kind || "", inGlossary: !!t.existing_dst });
+    let bibleRows = (nsRes.terms || []).map(mapRow);
+    let localRows = (lRes.terms || []).map(mapRow);
     let aiRows = (aiTermsCache[bookId] || []).map((t) => ({ src: t.src, count: t.count, kind: t.kind, dst: t.dst || "", note: t.note || "", inGlossary: !!t.existing_dst }));
+    let mode = aiTermsCache[bookId] ? "ai" : (bibleRows.length ? "bible" : "local");
     let minCount = 2;
     let aiChapters = 5;
     let busyTrans = false;
     const jobHost = makeJobHost();
 
     async function reloadLocal() {
-      const r = await FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/local?min_count=${minCount}&limit=120`);
-      localRows = (r.terms || []).map((t) => ({ src: t.src, count: t.count, kind: t.kind, dst: t.existing_dst || "", note: t.existing_note || t.kind || "", inGlossary: !!t.existing_dst }));
+      const [r, nr] = await Promise.all([
+        FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/local?min_count=${minCount}&limit=120`),
+        book.ns_book_id ? FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/from-ns`).catch(() => ({ terms: [] })) : Promise.resolve({ terms: [] }),
+      ]);
+      localRows = (r.terms || []).map(mapRow);
+      if (book.ns_book_id) bibleRows = (nr.terms || []).map(mapRow);
       draw();
     }
 
@@ -723,12 +811,20 @@
     }
 
     function draw() {
-      const activeRows = mode === "ai" ? aiRows : localRows;
+      const activeRows = mode === "ai" ? aiRows : (mode === "bible" ? bibleRows : localRows);
       ctx.view(
         h("div", { class: "nt-page" },
           h("div", { class: "nt-page-head" },
             h("h1", `術語與專有名詞 — ${book.title_trans || book.title}`),
-            h("button", { class: "btn", type: "button", onclick: () => FE.go(`#/translate/read/${encodeURIComponent(bookId)}`) }, "← 返回閱讀器")
+            h("div", { class: "row nt-tight" },
+              book.ns_book_id
+                ? h("button", { class: "btn", type: "button", onclick: () => FE.go(`#/translate/bible/${encodeURIComponent(bookId)}`) }, "譯本設定集")
+                : null,
+              book.ns_book_id
+                ? h("button", { class: "btn", type: "button", onclick: () => FE.go(`#/b/${encodeURIComponent(book.ns_book_id)}/bible`) }, "原書設定集")
+                : null,
+              h("button", { class: "btn", type: "button", onclick: () => FE.go(`#/translate/read/${encodeURIComponent(bookId)}`) }, "← 返回閱讀器")
+            )
           ),
           jobHost,
           h("section", { class: "nt-section" },
@@ -736,6 +832,9 @@
               h("h2", { style: "margin:0" }, "1. 高頻專有名詞統計與抽詞"),
               h("div", { class: "row nt-tight", style: "flex-wrap:wrap" },
                 h("div", { class: "nt-seg" },
+                  bibleRows.length
+                    ? h("button", { type: "button", class: mode === "bible" ? "active" : "", onclick: () => { mode = "bible"; draw(); } }, `設定集名詞（${bibleRows.length}）`)
+                    : null,
                   h("button", { type: "button", class: mode === "local" ? "active" : "", onclick: () => { mode = "local"; draw(); } }, `本地統計（${localRows.length}）`),
                   h("button", { type: "button", class: mode === "ai" ? "active" : "", onclick: () => { mode = "ai"; draw(); } }, `AI 抽詞（${aiRows.length}）`)
                 ),
@@ -828,6 +927,135 @@
             ),
             h("textarea", { style: "width:100%;min-height:200px;font-family:ui-monospace,Consolas,monospace", value: tsv, oninput: (e) => { tsv = e.target.value; } })
           )
+        )
+      );
+    }
+    draw();
+  });
+
+  /* ──────────────── 4b. 譯本設定集雙語閱讀與翻譯 (#/translate/bible/:id) ──────────────── */
+
+  nsPage("translate/bible/:id", "translate_bible", { clearBook: true }, async (ctx) => {
+    const bookId = decodeURIComponent(ctx.params.id || "");
+    const [bRes, biRes] = await Promise.all([
+      FE.api(`${API}/books/${encodeURIComponent(bookId)}`, { signal: ctx.signal }),
+      FE.api(`${API}/books/${encodeURIComponent(bookId)}/bible`, { signal: ctx.signal }),
+    ]);
+    const book = bRes.book;
+    let docs = biRes.docs || [];
+    let curId = (docs[0] && docs[0].id) || "";
+    let curDoc = curId ? (await FE.api(`${API}/books/${encodeURIComponent(bookId)}/bible/${encodeURIComponent(curId)}`, { signal: ctx.signal })).doc : null;
+    const jobHost = makeJobHost();
+
+    async function selectDoc(id) {
+      curId = id;
+      curDoc = (await FE.api(`${API}/books/${encodeURIComponent(bookId)}/bible/${encodeURIComponent(id)}`)).doc;
+      draw();
+    }
+
+    async function triggerBibleTranslate(opts = {}) {
+      try {
+        await FE.api(`${API}/books/${encodeURIComponent(bookId)}/bible/translate`, { method: "POST", body: opts });
+        toast(opts.doc_id ? "已啟動本篇設定檔翻譯" : "已啟動全部設定集翻譯", "info");
+        pollNtransJobs();
+      } catch (err) {
+        fail(err);
+      }
+    }
+
+    function draw() {
+      const doneCount = docs.filter((d) => d.translated).length;
+      const groups = {};
+      for (const d of docs) (groups[d.kind || "其他"] = groups[d.kind || "其他"] || []).push(d);
+      const kindOrder = ["故事核心", "角色", "勢力", "世界觀", "名詞表"];
+      const orderedKinds = [...kindOrder.filter((k) => groups[k]), ...Object.keys(groups).filter((k) => !kindOrder.includes(k))];
+
+      ctx.view(
+        h("div", { class: "nt-page" },
+          h("div", { class: "nt-page-head" },
+            h("div", null,
+              h("h1", `設定集 — ${book.title_trans || book.title}`),
+              h("div", { class: "nt-muted" }, `已翻譯 ${doneCount} / ${docs.length} 篇（獨立副本，絕不改動原書設定集）`)
+            ),
+            h("div", { class: "row nt-tight" },
+              book.ns_book_id
+                ? h("button", {
+                  class: "btn btn-sm",
+                  type: "button",
+                  onclick: async () => {
+                    try {
+                      await FE.api(`${API}/books/sync-from-ns/${encodeURIComponent(book.ns_book_id)}`, { method: "POST", body: { direction: book.direction } });
+                      toast("已從原書重新同步最新設定集與封面", "ok");
+                      FE.route();
+                    } catch (err) { fail(err); }
+                  },
+                }, "從原書重新同步")
+                : null,
+              book.ns_book_id
+                ? h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/b/${encodeURIComponent(book.ns_book_id)}/bible`) }, "原書設定集")
+                : null,
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/terms/${encodeURIComponent(bookId)}`) }, "術語與專名"),
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => FE.go(`#/translate/read/${encodeURIComponent(bookId)}`) }, "← 返回閱讀器")
+            )
+          ),
+          jobHost,
+          docs.length === 0
+            ? h("div", { class: "nt-empty" },
+                h("p", "目前還沒有同步過原書設定集。"),
+                book.ns_book_id
+                  ? h("button", {
+                    class: "btn btn-primary",
+                    type: "button",
+                    onclick: async () => {
+                      await FE.api(`${API}/books/sync-from-ns/${encodeURIComponent(book.ns_book_id)}`, { method: "POST", body: { direction: book.direction } });
+                      FE.route();
+                    },
+                  }, "立即同步原書設定集")
+                  : null
+              )
+            : h("div", { class: "nt-reader" },
+                h("aside", { class: "nt-toc" },
+                  h("div", { class: "nt-toc-head" }, h("strong", `設定集清單（${docs.length}）`)),
+                  h("div", { class: "nt-toc-list" },
+                    ...orderedKinds.flatMap((k) => [
+                      h("div", { class: "nt-muted", style: "padding:8px 10px 4px;font-size:12px;font-weight:600" }, `${k}（${groups[k].length}）`),
+                      ...groups[k].map((d) =>
+                        h("button", {
+                          type: "button",
+                          class: ["nt-toc-item", d.id === curId ? "active" : ""],
+                          onclick: () => selectDoc(d.id).catch(fail),
+                        },
+                          h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, d.title),
+                          h("span", { class: "nt-muted", style: "font-size:11px;flex:none" }, d.translated ? "✓" : "")
+                        )
+                      ),
+                    ])
+                  )
+                ),
+                h("main", { class: "nt-reader-main" },
+                  h("div", { class: "nt-toolbar" },
+                    h("strong", curDoc ? `${curDoc.kind} · ${curDoc.title}` : ""),
+                    h("span", { class: "grow" }),
+                    curDoc
+                      ? h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => triggerBibleTranslate({ doc_id: curDoc.id, force: false }) }, curDoc.translated ? "翻譯未翻段落" : "翻譯本篇")
+                      : null,
+                    curDoc && curDoc.translated
+                      ? h("button", { class: "btn btn-sm", type: "button", onclick: () => triggerBibleTranslate({ doc_id: curDoc.id, force: true }) }, "整篇重翻")
+                      : null,
+                    h("button", { class: "btn btn-sm", type: "button", onclick: () => triggerBibleTranslate({ force: false }) }, "一鍵翻譯全部設定集")
+                  ),
+                  curDoc
+                    ? h("article", { class: "nt-article mode-both" },
+                        ...(curDoc.paragraphs || []).map((p) =>
+                          h("div", { class: "nt-para" },
+                            h("div", { class: "nt-src" }, p.src),
+                            h("div", { class: ["nt-dst", p.dst ? "" : "empty"] }, p.dst || "（尚未翻譯）")
+                          )
+                        )
+                      )
+                    : null
+                )
+              )
         )
       );
     }

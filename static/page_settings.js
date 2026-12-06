@@ -485,6 +485,7 @@
     saveBtn.onclick = async () => {
       try {
         await saveProvs();
+        if (typeof illCard._saveIllSettings === "function") await illCard._saveIllSettings();
         const r2 = await FE.api("/api/config", {
           method: "POST",
           signal,

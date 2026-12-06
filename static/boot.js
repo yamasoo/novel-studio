@@ -69,6 +69,7 @@ function navItems() {
       { label: "章節", icon: "☰", href: base + "/chapters", page: ["b/:book/chapters", "b/:book/ch/:no"] },
       { label: "大綱", icon: "⌘", href: base + "/outline", page: "b/:book/outline" },
       { label: "設定集", icon: "✦", href: base + "/bible", page: "b/:book/bible" },
+      { label: "參考知識庫", icon: "庫", href: base + "/kb", page: "b/:book/kb" },
       { label: "伏筆與時間線", icon: "⟲", href: base + "/tracking", page: "b/:book/tracking" },
       { group: "產出與工具" },
       { label: "插圖", icon: "✎", href: base + "/illust", page: "b/:book/illust" },

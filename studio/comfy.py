@@ -132,7 +132,9 @@ def model_lists(info):
     return {"unet": _choices(info, "UNETLoader", "unet_name"),
             "clip": _choices(info, "CLIPLoader", "clip_name"),
             "vae": _choices(info, "VAELoader", "vae_name"),
-            "lora": _choices(info, "LoraLoaderModelOnly", "lora_name")}
+            "lora": _choices(info, "LoraLoaderModelOnly", "lora_name"),
+            "sampler": _choices(info, "KSampler", "sampler_name"),
+            "scheduler": _choices(info, "KSampler", "scheduler")}
 
 
 def guess_models(kind, lists):
@@ -377,7 +379,26 @@ def prepare(wf, profile, positive, negative, seed, width, height, count=1, keep_
         ins = wf[nid]["inputs"]
         ins["text" if "text" in ins else "prompt"] = negative
     for i, s in enumerate(a["samplers"]):
-        wf[s]["inputs"][SAMPLERS[wf[s]["class_type"]]] = int(seed)   # 多段取樣（放大）共用同一個 seed
+        ins = wf[s]["inputs"]
+        ins[SAMPLERS[wf[s]["class_type"]]] = int(seed)   # 多段取樣（放大）共用同一個 seed
+        if profile.get("steps") not in (None, "", 0):
+            try:
+                st = int(profile["steps"])
+                if st > 0:
+                    ins["steps"] = st
+            except (TypeError, ValueError):
+                pass
+        if profile.get("cfg") not in (None, ""):
+            try:
+                cf = float(profile["cfg"])
+                if cf >= 0:
+                    ins["cfg"] = cf
+            except (TypeError, ValueError):
+                pass
+        if profile.get("sampler"):
+            ins["sampler_name"] = str(profile["sampler"]).strip()
+        if profile.get("scheduler"):
+            ins["scheduler"] = str(profile["scheduler"]).strip()
     for nid in a["latents"]:
         ins = wf[nid]["inputs"]
         ins["width"], ins["height"] = int(width), int(height)

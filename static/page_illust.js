@@ -128,12 +128,22 @@
     };
   }
 
+  // 記住使用者展開中的插圖目標（避免 AI 產生畫面描述結束後頁面重繪把編輯區收起來）
+  const OPEN_TARGETS = new Set();
+  const thumbUrl = (p) => imgUrl(p) + "&w=420";
+
   // 插圖區塊：target = cover | chapter:N | entity:bible/characters/X.md
   async function renderIllust(el, target, opts = {}) {
-    const cfgR = await illCfg();
-    let info;
-    try { info = await FE.api(B("/illust?target=" + enc(target))); }
-    catch (e) { el.replaceChildren(h("div", { class: "card muted" }, (e && e.message) || String(e))); return; }
+    let cfgR, info;
+    try {
+      [cfgR, info] = await Promise.all([
+        illCfg(),
+        FE.api(B("/illust?target=" + enc(target))),
+      ]);
+    } catch (e) {
+      el.replaceChildren(h("div", { class: "card muted" }, (e && e.message) || String(e)));
+      return;
+    }
     const cfg = cfgR.config;
     const bs = info.style || {};
     const isCh = target.startsWith("chapter:"), isEnt = target.startsWith("entity:"), isCover = target === "cover";
@@ -149,7 +159,8 @@
     if (!info.draft || !info.draft.styles) D.styles = bs.styles || [];
     if (!info.draft || info.draft.artist === undefined) D.artist = bs.artist || "";
     let ents = null, picks = null, zh = null, final = null;
-    let open = opts.open || (isCh && !info.images.length);
+    let open = Boolean(opts.open || OPEN_TARGETS.has(target) || (isCh && !info.images.length));
+    if (open) OPEN_TARGETS.add(target);
     const sizeW = D.width || (isCover ? bs.cover_width : bs.width) || cfg.width;
     const sizeH = D.height || (isCover ? bs.cover_height : bs.height) || cfg.height;
     D.width = sizeW; D.height = sizeH;
@@ -193,7 +204,7 @@
       ? h("div", { class: "ill-gallery" }, info.images.map((im, i) => h("div", {
         class: "ill-thumb" + (im.main ? " main" : ""), "data-i": String(i),
       },
-        h("img", { loading: "lazy", src: imgUrl(im.path), alt: "" }),
+        h("img", { loading: "lazy", src: thumbUrl(im.path), alt: "" }),
         im.main ? h("span", { class: "badge b-ok" }, "主圖") : null)))
       : h("div", { class: "muted small" },
         `還沒有插圖。${isCh ? "可以挑一段來畫，或直接上傳。" : "可以產生提示詞送 Forge，或直接上傳。"}`));
@@ -243,9 +254,10 @@
         h("div", { class: "card-title" },
           h("h2", {}, "插圖 ", h("span", { class: "badge" }, String(info.images.length))),
           h("div", { class: "row" },
+            isCh ? h("button", { class: "sm primary", id: "il-auto" }, "⚡ 自動章節插圖") : null,
             h("label", { class: "btn sm" }, "上傳圖片",
               h("input", { type: "file", id: "il-up", accept: "image/png,image/jpeg,image/webp", multiple: true, hidden: true })),
-            h("button", { class: "sm" + (open ? "" : " primary"), id: "il-toggle" }, open ? "收起出圖" : "出圖"))),
+            h("button", { class: "sm" + (open || isCh ? "" : " primary"), id: "il-toggle" }, open ? "收起出圖" : "出圖"))),
         gallery(),
         h("div", { id: "il-q", class: "small", style: "margin-top:6px" }),
         open ? h("div", { class: "ill-editor" },
@@ -383,7 +395,7 @@
         const q = el.querySelector("#il-q");
         if (!q) return;
         const others = list.filter((x) => x.target !== target && (x.status === "queued" || x.status === "running")).length;
-        q.replaceChildren(
+        const qNodes = [
           ...active.map((x) => (x.status === "running"
             ? (x.backend === "comfy"
               ? h("div", { class: "ill-prog" },
@@ -395,9 +407,11 @@
                 h("div", { class: "bar" }, h("i", { style: "width:" + Math.round(x.progress * 100) + "%" })),
                 h("button", { class: "sm", "data-cancel": String(x.id) }, "停止")))
             : h("div", {}, `排隊中（seed ${x.seed}）`, h("button", { class: "sm", "data-cancel": String(x.id) }, "取消")))),
-          others ? h("div", { class: "muted" }, `另外還有 ${others} 張在排隊`) : null,
-          mine.filter((x) => x.status === "error" && Date.now() / 1000 - x.created < 600).slice(-1)
-            .map((x) => h("div", { class: "err" }, `出圖失敗：${x.error}`)));
+          ...(others ? [h("div", { class: "muted" }, `另外還有 ${others} 張在排隊`)] : []),
+          ...mine.filter((x) => x.status === "error" && Date.now() / 1000 - x.created < 600).slice(-1)
+            .map((x) => h("div", { class: "err" }, `出圖失敗：${x.error}`)),
+        ];
+        q.replaceChildren(...qNodes);
         q.querySelectorAll("[data-cancel]").forEach((b) => {
           b.onclick = () => FE.api("/api/illust/queue/" + b.dataset.cancel + "/cancel", { method: "POST" });
         });
@@ -464,6 +478,7 @@
       el.querySelectorAll(".ill-thumb").forEach((node) => {
         node.onclick = () => imageModal(target, info.images[+node.dataset.i], reload, (img) => {
           open = true;
+          OPEN_TARGETS.add(target);
           final = { positive: img.prompt, negative: img.negative || "", notes: [] };
           D.seed = img.seed || -1;
           render();
@@ -477,12 +492,78 @@
           reload();
         } catch (e) { FE.fail(e); }
       };
-      q("#il-toggle").onclick = async () => { collect(); open = !open; if (open && !ents) await loadEnts(); render(); };
+      const autoBtn = q("#il-auto");
+      if (autoBtn) {
+        autoBtn.onclick = async () => {
+          collect();
+          const setBtn = (label, busy = true) => {
+            const b = q("#il-auto");
+            if (b) { b.disabled = busy; b.textContent = label; }
+          };
+          const prov = (q("#il-prov") && q("#il-prov").value) || cfg.provider || Panel.prov();
+          try {
+            open = true;
+            OPEN_TARGETS.add(target);
+            setBtn("挑精華段落…");
+            const pr = await FE.api(B("/illust/pick"), { method: "POST", body: { chapter: opts.chapter, mode: "highlight" } });
+            const best = (pr.passages || [])[0];
+            if (!best || !best.text || !best.text.trim()) {
+              FE.toast("本章沒有可挑選的正文段落", "err");
+              setBtn("⚡ 自動章節插圖", false);
+              return;
+            }
+            D.passage = best.text;
+            picks = null;
+            D.chars = [];
+            D.places = [];
+            info.draft = {};
+            setBtn("偵測角色與地點…");
+            await loadEnts();
+            render();
+            setBtn("AI 產生畫面描述…");
+            const params = { target, passage: D.passage, chars: D.chars.map((c) => c.name), places: (D.places || []).map((p) => p.name) };
+            await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
+            const job = await FE.api(B("/jobs"), { method: "POST", body: { action: "illust_prompt", params, provider: prov } });
+            Panel.attach(job);
+            const j = await waitJob(job.id);
+            if (j.status !== "done") {
+              FE.toast("自動產生畫面描述失敗，詳情看右側面板", "err");
+              render();
+              return;
+            }
+            info = await FE.api(B("/illust?target=" + enc(target)));
+            Object.assign(D, info.draft || {});
+            setBtn("組裝提示詞並送出圖…");
+            final = await FE.api(B("/illust/assemble"), { method: "POST", body: { draft: D, profile: isComfy ? D.profile : null } });
+            await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
+            await FE.api(B("/illust/generate"), {
+              method: "POST",
+              body: {
+                target, positive: final.positive, negative: final.negative, seed: -1, count: 1,
+                width: D.width, height: D.height, draft: D, profile: isComfy ? D.profile : null,
+              },
+            });
+            render();
+            FE.toast(`已自動完成並送到 ${genName()} 出圖（1 張）`);
+            pollQueue();
+          } catch (e) {
+            FE.fail(e);
+            render();
+          }
+        };
+      }
+      q("#il-toggle").onclick = () => {
+        collect();
+        open = !open;
+        if (open) OPEN_TARGETS.add(target);
+        else OPEN_TARGETS.delete(target);
+        render();
+      };
       if (!open) return;
       if (!ents) {
         loadEnts().then(() => {
           const c = q("#il-chars");
-          if (c) { c.replaceChildren(charRows()); bindChars(); }
+          if (c) { c.replaceChildren(h("div", {}, charRows())); bindChars(); }
         }).catch(FE.fail);
       }
       bindChars();
@@ -578,7 +659,6 @@
       };
     };
 
-    if (open) await loadEnts();
     render();
     pollQueue();
   }
@@ -589,6 +669,7 @@
     const tabs = ["總覽", "封面", "本書畫風"];
     const body = h("div", { id: "il-body" });
     const cfgR = await illCfg();
+    const overviewP = (t === "總覽" || t === "本書畫風") ? FE.api(B("/illust/overview"), { signal }) : null;
     const alertNode = (!cfgR.config.forge_url || cfgR.sheet_error)
       ? h("div", { class: "alert warn", style: "margin-bottom:10px" }, h("span", { class: "t" }, cfgR.sheet_error || ""))
       : null;
@@ -604,7 +685,7 @@
 
     if (t === "封面") return renderIllust(body, "cover", { open: true });
     if (t === "本書畫風") {
-      const bs = (await FE.api(B("/illust/overview"), { signal })).style;
+      const bs = (await overviewP).style;
       let styles = bs.styles || [];
       const draw = () => {
         const artistInput = h("input", { type: "text", id: "bs-artist", value: bs.artist || "" });
@@ -649,13 +730,13 @@
       return draw();
     }
 
-    const o = await FE.api(B("/illust/overview"), { signal });
+    const o = await overviewP;
     const link = (it) => (it.target === "cover" ? "#/b/" + enc(S.book) + "/illust?t=" + enc("封面")
       : it.target.startsWith("chapter:") ? "#/b/" + enc(S.book) + "/ch/" + it.target.split(":")[1] + "?tab=illust"
         : "#/b/" + enc(S.book) + "/bible?t=" + enc(nsShared.normId("bible_tab", it.target.split("/")[1])) + "&f=" + enc(it.target.slice(7)));
     body.replaceChildren(o.items.length
       ? h("div", { class: "ill-overview" }, o.items.map((it) => h("a", { class: "ill-ov", href: link(it) },
-        h("img", { loading: "lazy", src: imgUrl(it.main), alt: "" }),
+        h("img", { loading: "lazy", src: thumbUrl(it.main), alt: "" }),
         h("div", {}, h("b", {}, it.label), " ", h("span", { class: "muted small" }, `${it.count} 張`)))))
       : h("div", { class: "card empty" },
         h("div", { class: "big" }, "✎"),

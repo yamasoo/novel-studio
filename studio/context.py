@@ -6,7 +6,7 @@ import contextvars
 import os
 import re
 
-from . import contract, lang as lang_mod, project, prompts, recall, shared
+from . import contract, kb, lang as lang_mod, project, prompts, recall, shared
 from . import layout
 from . import tables
 
@@ -487,6 +487,14 @@ def style_targets(book_dir):
     return "｜".join(vals) + "\n" + prompts.t(lang_mod.book_lang(book_dir), "style_target_note")
 
 
+def _add_kb(pk, book_dir, query, priority=4, top_k=4, max_chars=3000):
+    """若本書有啟用的外部參考知識庫，檢索相關條目注入上下文（本書設定優先於原著庫）。"""
+    title, block = kb.context_block(book_dir, query, top_k=top_k, max_chars=max_chars,
+                                    lang=lang_mod.book_lang(book_dir))
+    if block:
+        pk.add(priority, title, block)
+
+
 # ---------------------------------------------------------------------------
 def for_chapter(book_dir, plugin_dir, no, budget, include_craft=True, prev_from_candidate=False,
                 recall_on=True, recall_k=6):
@@ -537,6 +545,8 @@ def for_chapter(book_dir, plugin_dir, no, budget, include_craft=True, prev_from_
             pk.add(3, "相似情境（作者自己寫過的段落；參考處境與寫法，不要照抄）", block)
     pk.add(4, "時間線（「讀者目前知道」是資訊邊界，不能提前說破）", timeline_for(book_dir, near, no, pk=pk))
     pk.add(4, "名詞表", glossary_for(book_dir, wide, pk=pk))
+    _add_kb(pk, book_dir, card + "\n" + "、".join(e["name"] for e in mentioned_entities(book_dir, scope)[:8]),
+            priority=4, top_k=4, max_chars=3000)
     pk.add(5, "前幾章摘要", recent_summaries(book_dir, no))
     if include_craft:
         pk.add(6, "寫作技法", skill_ref(plugin_dir, "novel-write/references/writing-craft.md"))
@@ -592,6 +602,7 @@ def for_review(book_dir, plugin_dir, a, b, budget):
         if st:
             pk.add(3, "角色目前狀態：%s" % e["name"], body(st))
     pk.add(4, "名詞表", glossary_for(book_dir, joined + "\n" + cards, pk=pk))
+    _add_kb(pk, book_dir, joined[:2000] + "\n" + cards, priority=4, top_k=4, max_chars=3000)
     pk.add(4, "故事核心（讀者契約）", body(read(book_dir, layout.STORY_CORE)))
     return pk.build()
 
@@ -607,14 +618,18 @@ def for_deslop(book_dir, plugin_dir, budget):
     return pk.build()
 
 
-def for_chat(book_dir, budget):
+def for_chat(book_dir, budget, query=""):
     pk = Pack(budget)
     pk.add(0, "本書規則", book_rules(book_dir))
-    pk.add(1, "故事核心", body(read(book_dir, layout.STORY_CORE)))
+    core_txt = body(read(book_dir, layout.STORY_CORE))
+    outline_txt = body(read(book_dir, layout.BOOK_OUTLINE))
+    pk.add(1, "故事核心", core_txt)
     pk.add(1, "狀態卡", body(read(book_dir, layout.STATE_CARD)))
-    pk.add(2, "全書大綱", body(read(book_dir, layout.BOOK_OUTLINE)))
+    pk.add(2, "全書大綱", outline_txt)
     pk.add(2, "伏筆總表", body(read(book_dir, layout.FORESHADOWING)))
     pk.add(3, "名詞表", body(read(book_dir, layout.GLOSSARY)))
+    _add_kb(pk, book_dir, (query or "").strip() or (core_txt + "\n" + outline_txt[:1200]),
+            priority=3, top_k=5, max_chars=3500)
     chs = project.scan_chapters(book_dir)
     pk.add(3, "章節列表", "\n".join("第%d章 %s（%s）" % (c["no"], c["title"], "已寫" if c["text_file"] else (c["card_status"] or "")) for c in chs))
     return pk.build()

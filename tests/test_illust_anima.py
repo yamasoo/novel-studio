@@ -88,6 +88,28 @@ class AnimaAssembleTests(unittest.TestCase):
         self.assertEqual(draft["chars"][0]["outfit_mode"], "nude")
         self.assertEqual(draft["chars"][0]["body_tags"], self.char_a["body_tags"])
 
+    def test_assemble_dedups_redundant_sentences_and_scene_tags(self):
+        c = dict(self.char_a, outfit_mode="default", action="holding coffee cup")
+        spec = {
+            "format": "natural",
+            "chars": [c],
+            "action_tags": "holding coffee cup",
+            "scene_tags": "rainy window, warm cafe lighting",
+            "composition": "cowboy shot",
+            "sentences": (
+                "A slender woman with long black hair, dark eyes, white blouse, and black pencil skirt is holding a coffee cup. "
+                "Rain streaks down the cafe window behind her under warm golden lighting."
+            ),
+        }
+        r = illust.assemble(spec, self.cfg)
+        pos = r["positive"]
+        # 重複描述角色外觀的第一句應被濾掉，只保留新場景句
+        self.assertEqual(pos.lower().count("long black hair"), 1)
+        self.assertIn("Rain streaks down the cafe window", pos)
+        # 已經出現在角色或 sentences 裡的 tag 不再重複塞進 Scene elements，但新構圖 cowboy shot 保留
+        self.assertNotIn("Scene elements: holding coffee cup", pos)
+        self.assertIn("cowboy shot", pos)
+
 
 if __name__ == "__main__":
     unittest.main()

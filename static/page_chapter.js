@@ -286,6 +286,14 @@
 
     // ── 頁首 ──
     const headRow = h("div", { class: "row" },
+      (c.text_file || c.candidate_file)
+        ? h("button", {
+          class: "sm",
+          onclick: () => window.nsBookReader && window.nsBookReader.open({
+            chs, chapterNo: no, mode: tab === "candidate" ? "candidate" : "text",
+          }),
+        }, "📖 書籍閱讀")
+        : null,
       prev ? h("button", { class: "ghost", onclick: () => FE.go("#/b/" + enc(S.book) + "/ch/" + prev.no) }, `← 第${prev.no}章`) : null,
       next ? h("button", { class: "ghost", onclick: () => FE.go("#/b/" + enc(S.book) + "/ch/" + next.no) }, `第${next.no}章 →`) : null);
 

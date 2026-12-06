@@ -42,9 +42,17 @@ def parse(text):
     return list(entries.values())
 
 
+CATEGORY_WORDS = {
+    "機構", "地點", "勢力", "人物", "名詞", "角色", "組織", "世界觀", "物品",
+    "技能", "稱號", "事件", "艦船", "科技", "專有名詞", "概念", "其他",
+    "Location", "Faction", "Character", "Term", "Person", "Organization", "Place",
+}
+
+
 def parse_novel_studio_glossary(md_text):
-    """從 novel-studio 的 bible/glossary.md 表格提取術語（若有原文/譯名欄位則映射，否則保留名稱與說明供手動補譯名）。"""
+    """從 novel-studio 的 bible/glossary.md 表格提取術語（僅當表格明確有譯名欄時才帶入譯文，避免把「類別」誤當譯名）。"""
     out = []
+    col2_is_category = False
     for raw in str(md_text or "").splitlines():
         line = raw.strip()
         if not line.startswith("|") or not line.endswith("|"):
@@ -55,12 +63,17 @@ def parse_novel_studio_glossary(md_text):
         if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
             continue
         first = cells[0]
-        if first in ("名詞", "術語", "原文", "名稱", "Term", "Name", "用語"):
+        if first in ("名詞", "術語", "原文", "名稱", "詞條", "Term", "Name", "用語"):
+            c2 = cells[1] if len(cells) >= 2 else ""
+            if any(k in c2 for k in ("類別", "分類", "類型", "屬性", "說明", "Kind", "Category", "Type", "Description")):
+                col2_is_category = True
+            continue
+        if col2_is_category:
             continue
         src = first
         dst = cells[1] if len(cells) >= 2 else ""
         note = " / ".join(c for c in cells[2:] if c)
-        if src and dst and dst != "-":
+        if src and dst and dst != "-" and dst not in CATEGORY_WORDS:
             out.append({"src": src[:120], "dst": dst[:120], "note": note[:200]})
     return out
 

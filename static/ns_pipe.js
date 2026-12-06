@@ -355,6 +355,7 @@
                 mode: "continue",
                 note: noteArea.value,
                 provider: provSel.value,
+                step_providers: {},
               };
               if (!body.from) return FE.toast("請輸入章號", "err");
               const res = await FE.api(B("/pipeline"), { method: "POST", body });

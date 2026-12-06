@@ -15,7 +15,7 @@ import shutil
 import time
 import urllib.request
 
-from . import contract, context, project, prompts, setup_flow, shared, textguard, tracking, volume
+from . import contract, context, kb, lang as lang_mod, project, prompts, setup_flow, shared, textguard, tracking, volume
 from . import fmkeys, layout, sections
 
 FILE_RE = re.compile(r"<<<\s*檔案\s+(.+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*結束\s*>>>", re.S)
@@ -706,8 +706,35 @@ def _gate_ask(c, label, files):
                      allow_text=True)
 
 
+def _kb_query_for_spec(c, p, task):
+    parts = [str(task or "")[:800]]
+    for k in ("text", "note", "name", "concept", "prompt", "volume"):
+        v = (p or {}).get(k)
+        if isinstance(v, str) and v.strip():
+            parts.append(v.strip()[:500])
+    ans = (p or {}).get("answers")
+    if isinstance(ans, dict):
+        for v in ans.values():
+            if isinstance(v, dict) and (v.get("a") or "").strip():
+                parts.append(str(v["a"]).strip()[:300])
+    core = context.body(context.read(c.book, layout.STORY_CORE))
+    if core:
+        parts.append(core[:600])
+    outline = context.body(context.read(c.book, layout.BOOK_OUTLINE))
+    if outline:
+        parts.append(outline[:800])
+    return "\n".join(parts)
+
+
 def run_spec(c, p, spec, system, draft_only=False):
     label, task, pk, confirm = spec(c, p)
+    kb_title, kb_block = kb.context_block(
+        c.book, _kb_query_for_spec(c, p, task), top_k=6, max_chars=4500,
+        lang=lang_mod.book_lang(c.book),
+    )
+    if kb_block:
+        pk.add(3, kb_title, kb_block)
+        c.job.emit("log", text="已從外部參考知識庫檢索相關設定注入上下文")
     ctx_text, used, dropped = pk.build()
     if dropped:
         c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))

@@ -644,95 +644,108 @@ function bindLoraRows(root, getList, backend, rerender) {
   root.querySelectorAll("[data-lrdel]").forEach((b) => b.onclick = () => { const [key, j] = b.dataset.lrdel.split(":"); getList(key).splice(+j, 1); rerender(); });
 }
 const COMFY_KINDS = [["anima", "Anima（標籤＋自然語言）"], ["moss", "MOSS-Image（自然語言）"]];
-async function renderIllSettings(el) {
+async function renderIllSettings(el, prevCst = null) {
   const r = await illCfg(true);
   const c = r.config;
   const profs = JSON.parse(JSON.stringify(c.comfy_profiles || []));
-  let cst = null;   // ComfyUI 測試連線結果
+  let cst = prevCst;   // ComfyUI 測試連線結果（儲存後保留清單與狀態）
   const be = c.backend === "comfy" ? "comfy" : "forge";
+  const openProfIds = new Set([c.comfy_profile || (profs[0] && profs[0].id)].filter(Boolean));
   el.replaceChildren(
-    FE.h("h2", { style: "margin-bottom:4px" }, "插畫（Forge Neo／ComfyUI）"),
-    FE.h("div", { class: "f" }, FE.h("span", {}, "出圖後端")),
-    FE.h("div", { class: "seg compact", id: "il-be", style: "margin-bottom:12px" },
-      FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "forge", checked: be === "forge" }), FE.h("span", {}, "Forge Neo")),
-      FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "comfy", checked: be === "comfy" }), FE.h("span", {}, "ComfyUI"))),
-    FE.h("div", { "data-be": "forge" },
-      FE.h("div", { class: "muted small", style: "margin-bottom:12px" },
-        "Forge 要用 ", FE.h("code", {}, "--api"),
-        " 啟動（加在啟動 bat 的 COMMANDLINE_ARGS）。出圖參數用 Forge「PNG Info」最後一行的格式，Forge 會自己切換模型和 VAE／文字編碼器。"),
-      FE.h("div", { class: "grid g2" },
-        FE.h("label", { class: "f" }, FE.h("span", {}, "Forge 網址"),
-          FE.h("div", { class: "row" },
-            FE.h("input", { type: "text", id: "il-url", value: c.forge_url, style: "flex:1" }),
-            FE.h("button", { class: "sm", id: "il-test" }, "測試連線"))),
-        FE.h("label", { class: "f" }, FE.h("span", {}, "Forge 資料夾（選填：讀最近一次的參數、找 tagcomplete 的標籤對照表）"),
-          FE.h("input", { type: "text", id: "il-dir", value: c.forge_dir, placeholder: "例如 D:\\sd-webui-forge-neo" }))),
-      FE.h("div", { class: "small", id: "il-status", style: "margin:-4px 0 10px" }),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "出圖參數（Forge PNG Info 最後一行；Seed、Size 由工作台決定）"), " ",
-        FE.h("textarea", { id: "il-params", rows: 2, value: c.params })),
-      FE.h("div", { class: "row", style: "margin:-6px 0 12px" },
-        FE.h("button", { class: "sm", id: "il-fromforge" }, "從 Forge 讀最近一次的參數"),
-        FE.h("span", { class: "muted small" }, "讀 Forge 資料夾裡的 params.txt")),
+    FE.h("div", { class: "ill-sec ill-sec-backend" },
+      FE.h("div", { class: "ill-sec-head" },
+        FE.h("h2", { style: "margin:0" }, "1. 出圖後端與連線"),
+        FE.h("div", { class: "seg compact", id: "il-be" },
+          FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "forge", checked: be === "forge" }), FE.h("span", {}, "Forge Neo")),
+          FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "comfy", checked: be === "comfy" }), FE.h("span", {}, "ComfyUI")))),
+      FE.h("div", { "data-be": "forge" },
+        FE.h("div", { class: "muted small", style: "margin-bottom:10px" },
+          "Forge 要用 ", FE.h("code", {}, "--api"),
+          " 啟動（加在啟動 bat 的 COMMANDLINE_ARGS）。出圖參數用 Forge「PNG Info」最後一行的格式，Forge 會自己切換模型和 VAE／文字編碼器。"),
+        FE.h("div", { class: "grid g2" },
+          FE.h("label", { class: "f" }, FE.h("span", {}, "Forge 網址"),
+            FE.h("div", { class: "row" },
+              FE.h("input", { type: "text", id: "il-url", value: c.forge_url, style: "flex:1" }),
+              FE.h("button", { class: "sm", id: "il-test" }, "測試連線"))),
+          FE.h("label", { class: "f" }, FE.h("span", {}, "Forge 資料夾（選填：讀最近一次的參數、找 tagcomplete 的標籤對照表）"),
+            FE.h("input", { type: "text", id: "il-dir", value: c.forge_dir, placeholder: "例如 D:\\sd-webui-forge-neo" }))),
+        FE.h("div", { class: "small", id: "il-status", style: "margin:-4px 0 10px" }),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "出圖參數（Forge PNG Info 最後一行；Seed、Size 由工作台決定）"), " ",
+          FE.h("textarea", { id: "il-params", rows: 2, value: c.params })),
+        FE.h("div", { class: "row", style: "margin:-6px 0 10px" },
+          FE.h("button", { class: "sm", id: "il-fromforge" }, "從 Forge 讀最近一次的參數"),
+          FE.h("span", { class: "muted small" }, "讀 Forge 資料夾裡的 params.txt")),
+        FE.h("label", { class: "cb" },
+          FE.h("input", { type: "checkbox", id: "il-save", checked: !!c.save_in_forge }),
+          " 也在 Forge 的輸出資料夾存一份"),
+        FE.h("div", { id: "il-loras" })),
+      FE.h("div", { "data-be": "comfy" },
+        FE.h("div", { class: "muted small", style: "margin-bottom:8px" },
+          "工作台用 ComfyUI API 出圖（僅用內建節點）；workflow 留空即用 ", FE.h("code", {}, "examples/comfy/"), " 範本。"),
+        FE.h("div", { class: "grid g2" },
+          FE.h("label", { class: "f" }, FE.h("span", {}, "ComfyUI 網址"),
+            FE.h("div", { class: "row" },
+              FE.h("input", { type: "text", id: "cf-url", value: c.comfy_url, style: "flex:1" }),
+              FE.h("button", { class: "sm", id: "cf-test" }, "測試連線"))),
+          FE.h("label", { class: "f" }, FE.h("span", {}, "LoRA 資料夾（讀同名 JSON 觸發詞；留空＝問 ComfyUI）"),
+            FE.h("input", { type: "text", id: "cf-loradir", value: c.comfy_lora_dir || "", placeholder: "例如 D:\\ComfyUI\\models\\loras" }))),
+        FE.h("div", { class: "small", id: "cf-status", style: "margin:-2px 0 6px" }),
+        FE.h("label", { class: "cb" },
+          FE.h("input", { type: "checkbox", id: "cf-keep", checked: !!c.comfy_keep_output }),
+          " 也在 ComfyUI 的 output 資料夾存一份（不勾就只放 ComfyUI 的暫存）"))),
+    FE.h("div", { class: "ill-sec ill-sec-profiles", "data-be": "comfy" },
+      FE.h("div", { class: "ill-sec-head" },
+        FE.h("h3", { style: "margin:0" }, "2. ComfyUI 出圖設定清單"),
+        FE.h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+          FE.h("label", { class: "f", style: "margin:0;flex-direction:row;align-items:center;gap:6px" },
+            FE.h("span", {}, "預設使用"), FE.h("select", { id: "cf-def" })),
+          FE.h("button", { class: "sm", type: "button", id: "cf-expand-all" }, "全部展開"),
+          FE.h("button", { class: "sm", type: "button", id: "cf-collapse-all" }, "全部收合"),
+          FE.h("button", { class: "sm primary", type: "button", id: "cf-add" }, "＋ 新增出圖設定"))),
+      FE.h("div", { id: "cf-profs" })),
+    FE.h("div", { class: "ill-sec ill-sec-prompt" },
+      FE.h("div", { class: "ill-sec-head" },
+        FE.h("h3", { style: "margin:0" }, "3. 提示詞與尺寸預設")),
+      FE.h("div", { class: "grid g4" },
+        FE.h("label", { class: "f" }, FE.h("span", {}, "預設寬"), FE.h("input", { type: "number", id: "il-w", value: c.width, step: 8 })),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "預設高"), FE.h("input", { type: "number", id: "il-h", value: c.height, step: 8 })),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "分級標籤"),
+          FE.h("select", { id: "il-safe" }, ["safe", "sensitive", "nsfw", "explicit", ""].map((v) => FE.h("option", { value: v, selected: c.safety === v }, v || "（不加）")))),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "格式"),
+          FE.h("select", { id: "il-fmt" }, [["mixed", "標籤＋自然語言"], ["tags", "只有標籤"], ["natural", "自然語言為主"]].map(([v, l]) => FE.h("option", { value: v, selected: c.format === v }, l))))),
+      FE.h("div", { class: "grid g3" },
+        FE.h("label", { class: "f" }, FE.h("span", {}, "產生畫面描述預設用的 AI"),
+          FE.h("select", { id: "il-prov" },
+            FE.h("option", { value: "" }, "面板目前的執行者"),
+            r.providers.map((pc) => FE.h("option", { value: pc.id, selected: c.provider === pc.id }, pc.name)))),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "品質標籤（放在最前面）"), FE.h("input", { type: "text", id: "il-q", value: c.quality })),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "負面提示詞"), FE.h("input", { type: "text", id: "il-neg", value: c.negative }))),
+      FE.h("div", { class: "small muted" }, "MOSS-Image 會自動改用自然語言，不加品質、分級與畫師標籤。")),
+    FE.h("details", { class: "ill-sec ill-sec-dict" },
+      FE.h("summary", { class: "ill-sec-summary" },
+        FE.h("b", {}, "4. 畫風樣式表與 Danbooru 標籤對照表"),
+        FE.h("span", { class: "small muted" },
+          r.sheet_count ? `樣式表 ${r.sheet_count} 種` : "未載入樣式表",
+          " · ",
+          r.tag_csv ? "標籤庫已載入" : "標籤庫未載入")),
+      FE.h("div", { class: "grid g2", style: "margin-top:10px" },
+        FE.h("label", { class: "f" }, FE.h("span", {}, "畫風樣式表（.xlsx 或 .json，格式同 examples/styles.example.json）"),
+          FE.h("input", { type: "text", id: "il-sheet", value: c.style_sheet, placeholder: "留空＝用專案附的 examples/styles.example.json" })),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "樣式表用哪個欄位"),
+          FE.h("select", { id: "il-src" }, [["prompt", "prompt（標籤）"], ["naturl_prompt", "naturl_prompt（自然語言）"], ["both", "prompt + naturl_prompt"]].map(([v, l]) => FE.h("option", { value: v, selected: c.style_source === v }, l)))),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "Danbooru 標籤 CSV（TagComplete 補全用，留空＝自動找）"),
+          FE.h("input", { type: "text", id: "il-tagcsv", value: c.tag_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru.csv" })),
+        FE.h("label", { class: "f" }, FE.h("span", {}, "中文標籤對照表 CSV（打中文補全英文用，留空＝自動找）"),
+          FE.h("input", { type: "text", id: "il-tagzhcsv", value: c.tag_zh_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru-0-zh.csv" }))),
+      FE.h("div", { class: "small", style: "margin-bottom:6px" },
+        r.sheet_error ? FE.h("div", { class: "err" }, r.sheet_error) : null,
+        r.tag_csv ? "✓ " + r.tag_csv : FE.h("span", { class: "muted" }, "尚未載入 danbooru.csv（填上方路徑或 Forge 資料夾會自動找）"),
+        FE.h("br"),
+        r.tag_zh_csv ? "✓ " + r.tag_zh_csv : FE.h("span", { class: "muted" }, "沒有中文對照表")),
       FE.h("label", { class: "cb" },
-        FE.h("input", { type: "checkbox", id: "il-save", checked: !!c.save_in_forge }),
-        " 也在 Forge 的輸出資料夾存一份"),
-      FE.h("div", { id: "il-loras" })),
-    FE.h("div", { "data-be": "comfy" },
-      FE.h("div", { class: "muted small", style: "margin-bottom:10px" },
-        "工作台用 ComfyUI 的 API 出圖，只會用到 ComfyUI 內建節點。每個「出圖設定」是一份 workflow：留空就用專案附的範本（",
-        FE.h("code", {}, "examples/comfy/"),
-        "）； 要用自己的 workflow，請在 ComfyUI 選單用「Export (API)」匯出（沒有這個選項的話，到 ComfyUI 設定開啟開發者模式）。工作台只改正向、負向、seed、尺寸、張數，組提示詞用的自訂節點會自動略過。"),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "ComfyUI 網址"),
-        FE.h("div", { class: "row" },
-          FE.h("input", { type: "text", id: "cf-url", value: c.comfy_url, style: "flex:1" }),
-          FE.h("button", { class: "sm", id: "cf-test" }, "測試連線"))),
-      FE.h("div", { class: "small", id: "cf-status", style: "margin:-4px 0 10px" }),
-      FE.h("div", { id: "cf-profs" }),
-      FE.h("div", { class: "row", style: "margin:6px 0 10px" },
-        FE.h("button", { class: "sm", id: "cf-add" }, "＋ 新增出圖設定"),
-        FE.h("label", { class: "f", style: "margin:0 0 0 auto;flex-direction:row;align-items:center;gap:6px" },
-          FE.h("span", {}, "預設使用"), FE.h("select", { id: "cf-def" }))),
-      FE.h("label", { class: "cb" },
-        FE.h("input", { type: "checkbox", id: "cf-keep", checked: !!c.comfy_keep_output }),
-        " 也在 ComfyUI 的 output 資料夾存一份（不勾就只放 ComfyUI 的暫存）"),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "LoRA 資料夾（讀同名 JSON 的觸發詞用；留空＝問 ComfyUI）"),
-        FE.h("input", { type: "text", id: "cf-loradir", value: c.comfy_lora_dir || "", placeholder: "例如 D:\\ComfyUI\\models\\loras" }))),
-    FE.h("h3", { style: "margin:14px 0 8px" }, "提示詞"),
-    FE.h("div", { class: "grid g4" },
-      FE.h("label", { class: "f" }, FE.h("span", {}, "預設寬"), FE.h("input", { type: "number", id: "il-w", value: c.width, step: 8 })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "預設高"), FE.h("input", { type: "number", id: "il-h", value: c.height, step: 8 })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "分級標籤"),
-        FE.h("select", { id: "il-safe" }, ["safe", "sensitive", "nsfw", "explicit", ""].map((v) => FE.h("option", { value: v, selected: c.safety === v }, v || "（不加）")))),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "格式"),
-        FE.h("select", { id: "il-fmt" }, [["mixed", "標籤＋自然語言"], ["tags", "只有標籤"], ["natural", "自然語言為主"]].map(([v, l]) => FE.h("option", { value: v, selected: c.format === v }, l))))),
-    FE.h("div", { class: "grid g2" },
-      FE.h("label", { class: "f" }, FE.h("span", {}, "品質標籤（放在最前面）"), FE.h("input", { type: "text", id: "il-q", value: c.quality })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "負面提示詞"), FE.h("input", { type: "text", id: "il-neg", value: c.negative })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "畫風樣式表（.xlsx 或 .json，格式同 examples/styles.example.json）"),
-        FE.h("input", { type: "text", id: "il-sheet", value: c.style_sheet, placeholder: "留空＝用專案附的 examples/styles.example.json" })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "樣式表用哪個欄位"),
-        FE.h("select", { id: "il-src" }, [["prompt", "prompt（標籤）"], ["naturl_prompt", "naturl_prompt（自然語言）"], ["both", "prompt + naturl_prompt"]].map(([v, l]) => FE.h("option", { value: v, selected: c.style_source === v }, l)))),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "產生畫面描述預設用的 AI"),
-        FE.h("select", { id: "il-prov" },
-          FE.h("option", { value: "" }, "面板目前的執行者"),
-          r.providers.map((pc) => FE.h("option", { value: pc.id, selected: c.provider === pc.id }, pc.name)))),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "Danbooru 標籤 CSV（TagComplete 補全用，留空＝自動找）"),
-        FE.h("input", { type: "text", id: "il-tagcsv", value: c.tag_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru.csv" })),
-      FE.h("label", { class: "f" }, FE.h("span", {}, "中文標籤對照表 CSV（打中文補全英文用，留空＝自動找）"),
-        FE.h("input", { type: "text", id: "il-tagzhcsv", value: c.tag_zh_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru-0-zh.csv" })),
-      FE.h("div", { class: "f" }, FE.h("span", {}, "標籤對照表狀態"),
-        FE.h("div", { class: "small" },
-          r.tag_csv ? "✓ " + r.tag_csv : FE.h("span", { class: "muted" }, "尚未載入（填上方路徑或 Forge 資料夾會自動找 tagcomplete / tagcomplete-neo 的 danbooru.csv）"),
-          FE.h("br"),
-          r.tag_zh_csv ? "✓ " + r.tag_zh_csv : FE.h("span", { class: "muted" }, "沒有中文對照表")))),
-    FE.h("div", { class: "small muted", style: "margin:-4px 0 8px" },
-      r.sheet_error ? FE.h("span", { class: "err" }, r.sheet_error)
-        : r.sheet_count ? `樣式表共 ${r.sheet_count} 個畫風${r.sheet_is_example ? "（目前用專案附的範例）" : ""}` : "",
-      "　MOSS-Image 會自動改用自然語言，不加品質、分級與畫師標籤。"),
-    FE.h("label", { class: "cb" },
-      FE.h("input", { type: "checkbox", id: "il-nsfw", checked: !!c.show_nsfw_styles }),
-      " 選畫風時預設顯示 nsfw 分類"),
-    FE.h("div", { class: "row" }, FE.h("span", { class: "grow" }),
+        FE.h("input", { type: "checkbox", id: "il-nsfw", checked: !!c.show_nsfw_styles }),
+        " 選畫風時預設顯示 nsfw 分類")),
+    FE.h("div", { class: "row", style: "margin-top:8px" }, FE.h("span", { class: "grow" }),
       FE.h("button", { class: "primary", id: "il-savecfg" }, "儲存插畫設定")));
   const forgeLoras = JSON.parse(JSON.stringify(c.forge_loras || []));
   if (window.attachTagComplete) {
@@ -771,7 +784,15 @@ async function renderIllSettings(el) {
   };
   const loraRows = (p, i) => loraRowsEl(p.loras || [], cst && cst.ok ? (cst.lists.lora || []).map((f) => ({ name: f, folder: f.replace(/\\/g, "/").split("/").slice(0, -1).join("/") })) : null,
     String(i), "LoRA（用內建的 LoraLoaderModelOnly，接在模型後面；強度 -4～4）", "ComfyUI");
+  const syncProfsFromDom = () => {
+    el.querySelectorAll("[data-pf]").forEach((x) => {
+      const p = profs[+x.dataset.pf];
+      if (!p) return;
+      p[x.dataset.key] = x.type === "checkbox" ? x.checked : x.value.trim();
+    });
+  };
   const renderProfs = () => {
+    const defId = c.comfy_profile || (profs[0] && profs[0].id);
     $("#cf-profs", el).replaceChildren(...profs.map((p, i) => {
       const st = cst && cst.ok ? cst.profiles.find((x) => x.id === p.id) : null;
       const sm = st && st.summary;
@@ -781,42 +802,81 @@ async function renderIllSettings(el) {
           " " + (sm.missing.length ? `缺：${sm.missing.join("、")}　` : ""),
           FE.h("span", { class: "muted" },
             `正向：${sm.positive.join("、")}　負向：${sm.negative.join("、") || "無"}　尺寸：${sm.latent.join("、") || "無"}${sm.removed.length ? `　略過：${sm.removed.join("、")}` : ""}`)]) : null;
-      return FE.h("div", { class: "prov-box", style: "margin-bottom:10px" },
-        FE.h("div", { class: "row" }, FE.h("b", {}, p.name || "未命名"), FE.h("span", { class: "grow" }),
-          profs.length > 1 ? FE.h("button", { class: "sm danger", "data-del": i }, "刪除") : null),
-        FE.h("div", { class: "grid g3" },
-          FE.h("label", { class: "f" }, FE.h("span", {}, "名稱"),
-            FE.h("input", { type: "text", "data-pf": i, "data-key": "name", value: p.name })),
-          FE.h("label", { class: "f" }, FE.h("span", {}, "模型種類（決定提示詞格式）"),
-            FE.h("select", { "data-pf": i, "data-key": "kind" },
-              COMFY_KINDS.map(([v, l]) => FE.h("option", { value: v, selected: p.kind === v }, l)))),
-          FE.h("label", { class: "f" }, FE.h("span", {}, "workflow（API 格式 .json）"),
-            FE.h("input", { type: "text", "data-pf": i, "data-key": "workflow", value: p.workflow, placeholder: "留空＝專案附的範本" })),
-          modelField(p, i, "unet", "模型"), modelField(p, i, "clip", "文字編碼器"), modelField(p, i, "vae", "VAE")),
-        FE.h("label", { class: "f" }, FE.h("span", {}, `負面提示詞（留空＝${p.kind === "moss" ? "MOSS 官方建議" : "用下方「提示詞」的設定"}）`),
-          FE.h("input", { type: "text", "data-pf": i, "data-key": "negative", value: p.negative })),
-        FE.h("label", { class: "cb" },
-          FE.h("input", { type: "checkbox", "data-pf": i, "data-key": "upsampler", checked: !!p.upsampler }),
-          " Prompt Upsampler：送出前用 LLM 把提示詞改寫成更完整的描述（多約 6 GB VRAM、每張多 10～30 秒）"),
-        p.upsampler && p.kind !== "moss" ? FE.h("div", { class: "grid g3" }, modelField(p, i, "upsampler_clip", "改寫用的文字編碼器（MOSS 的 Qwen3.5 9B）")) : null,
-        p.upsampler && p.kind === "moss" ? FE.h("div", { class: "muted small" }, "MOSS 直接用自己的文字編碼器改寫。") : null,
-        loraRows(p, i),
-        FE.h("div", { class: "small", style: "margin-top:6px" }, status));
+      const isDef = p.id === defId;
+      const activeLoras = (p.loras || []).filter((x) => x.on !== false && x.name).length;
+      const paramParts = [];
+      if (p.steps) paramParts.push(`${p.steps}步`);
+      if (p.cfg !== "" && p.cfg != null) paramParts.push(`CFG ${p.cfg}`);
+      if (p.sampler) paramParts.push(p.sampler);
+      if (p.scheduler) paramParts.push(p.scheduler);
+      const det = FE.h("details", { class: "ill-prof-card" + (isDef ? " is-default" : ""), open: openProfIds.has(p.id) },
+        FE.h("summary", { class: "ill-prof-summary" },
+          FE.h("b", { class: "ill-prof-name" }, p.name || "未命名"),
+          isDef ? FE.h("span", { class: "badge b-accent" }, "預設") : null,
+          FE.h("span", { class: "badge" }, p.kind === "moss" ? "MOSS" : "Anima"),
+          p.unet ? FE.h("span", { class: "ill-prof-meta", title: p.unet }, p.unet) : null,
+          paramParts.length ? FE.h("span", { class: "badge b-ok" }, paramParts.join(" / ")) : null,
+          activeLoras ? FE.h("span", { class: "badge" }, `LoRA ×${activeLoras}`) : null,
+          FE.h("span", { class: "grow" }),
+          profs.length > 1 ? FE.h("button", { class: "sm danger", type: "button", "data-del": i, onclick: (e) => e.stopPropagation() }, "刪除") : null),
+        FE.h("div", { class: "ill-prof-body" },
+          FE.h("div", { class: "grid g3" },
+            FE.h("label", { class: "f" }, FE.h("span", {}, "名稱"),
+              FE.h("input", { type: "text", "data-pf": i, "data-key": "name", value: p.name })),
+            FE.h("label", { class: "f" }, FE.h("span", {}, "模型種類（決定提示詞格式）"),
+              FE.h("select", { "data-pf": i, "data-key": "kind" },
+                COMFY_KINDS.map(([v, l]) => FE.h("option", { value: v, selected: p.kind === v }, l)))),
+            FE.h("label", { class: "f" }, FE.h("span", {}, "workflow（API 格式 .json）"),
+              FE.h("input", { type: "text", "data-pf": i, "data-key": "workflow", value: p.workflow, placeholder: "留空＝專案附的範本" })),
+            modelField(p, i, "unet", "模型"), modelField(p, i, "clip", "文字編碼器"), modelField(p, i, "vae", "VAE")),
+          FE.h("div", { class: "grid g4" },
+            FE.h("label", { class: "f" }, FE.h("span", {}, "步數（Steps）"),
+              FE.h("input", { type: "number", min: "1", max: "150", step: "1", "data-pf": i, "data-key": "steps",
+                value: p.steps === 0 || p.steps ? String(p.steps) : "", placeholder: "照 workflow" })),
+            FE.h("label", { class: "f" }, FE.h("span", {}, "CFG"),
+              FE.h("input", { type: "number", min: "0", max: "30", step: "0.1", "data-pf": i, "data-key": "cfg",
+                value: p.cfg === 0 || p.cfg ? String(p.cfg) : "", placeholder: "照 workflow" })),
+            modelField(p, i, "sampler", "取樣器（Sampler）"),
+            modelField(p, i, "scheduler", "排程器（Scheduler）")),
+          FE.h("label", { class: "f" }, FE.h("span", {}, `負面提示詞（留空＝${p.kind === "moss" ? "MOSS 官方建議" : "用下方「提示詞」的設定"}）`),
+            FE.h("input", { type: "text", "data-pf": i, "data-key": "negative", value: p.negative })),
+          FE.h("label", { class: "cb" },
+            FE.h("input", { type: "checkbox", "data-pf": i, "data-key": "upsampler", checked: !!p.upsampler }),
+            " Prompt Upsampler：送出前用 LLM 把提示詞改寫成更完整的描述（多約 6 GB VRAM、每張多 10～30 秒）"),
+          p.upsampler && p.kind !== "moss" ? FE.h("div", { class: "grid g3" }, modelField(p, i, "upsampler_clip", "改寫用的文字編碼器（MOSS 的 Qwen3.5 9B）")) : null,
+          p.upsampler && p.kind === "moss" ? FE.h("div", { class: "muted small" }, "MOSS 直接用自己的文字編碼器改寫。") : null,
+          loraRows(p, i),
+          FE.h("div", { class: "small", style: "margin-top:6px" }, status)));
+      det.ontoggle = () => { if (det.open) openProfIds.add(p.id); else openProfIds.delete(p.id); };
+      return det;
     }));
     $("#cf-def", el).replaceChildren(...profs.map((p) => FE.h("option", { value: p.id, selected: p.id === (c.comfy_profile || profs[0].id) }, p.name)));
     el.querySelectorAll("[data-pf]").forEach((x) => {
-      x.onchange = () => {
+      const update = () => {
         const p = profs[+x.dataset.pf];
+        if (!p) return;
         p[x.dataset.key] = x.type === "checkbox" ? x.checked : x.value.trim();
+      };
+      x.oninput = update;
+      x.onchange = () => {
+        update();
         if (["kind", "upsampler"].includes(x.dataset.key)) renderProfs();
       };
     });
-    el.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { profs.splice(+b.dataset.del, 1); renderProfs(); });
-    bindLoraRows($("#cf-profs", el), (key) => (profs[+key].loras = profs[+key].loras || []), "comfy", renderProfs);
+    el.querySelectorAll("[data-del]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); syncProfsFromDom(); profs.splice(+b.dataset.del, 1); renderProfs(); });
+    bindLoraRows($("#cf-profs", el), (key) => (profs[+key].loras = profs[+key].loras || []), "comfy", () => { syncProfsFromDom(); renderProfs(); });
     el.querySelectorAll('[data-key="workflow"]').forEach((x) => attachPicker(x, { mode: "file", exts: [".json"], title: "選擇 ComfyUI workflow（API 格式）" }));
   };
   renderProfs();
-  $("#cf-add", el).onclick = () => { profs.push({ id: "p" + Date.now().toString(36), name: "新的出圖設定", kind: "anima", workflow: "", unet: "", clip: "", vae: "", upsampler: false, upsampler_clip: "", negative: "", loras: [] }); renderProfs(); };
+  $("#cf-expand-all", el).onclick = () => { profs.forEach((p) => openProfIds.add(p.id)); el.querySelectorAll(".ill-prof-card").forEach((d) => { d.open = true; }); };
+  $("#cf-collapse-all", el).onclick = () => { openProfIds.clear(); el.querySelectorAll(".ill-prof-card").forEach((d) => { d.open = false; }); };
+  $("#cf-add", el).onclick = () => {
+    syncProfsFromDom();
+    const nid = "p" + Date.now().toString(36);
+    profs.push({ id: nid, name: "新的出圖設定", kind: "anima", workflow: "", unet: "", clip: "", vae: "", steps: "", cfg: "", sampler: "", scheduler: "", upsampler: false, upsampler_clip: "", negative: "", loras: [] });
+    openProfIds.add(nid);
+    renderProfs();
+  };
 
   const test = async () => {
     const st = $("#il-status", el);
@@ -829,6 +889,7 @@ async function renderIllSettings(el) {
       : [FE.h("span", { class: "badge b-bad" }, "連不到"), " " + s.error]));
   };
   const save = async () => {
+    syncProfsFromDom();
     c.comfy_profile = $("#cf-def", el).value;
     const body = { backend: el.querySelector('input[name="il-be"]:checked').value,
       forge_url: $("#il-url", el).value.trim(), forge_dir: $("#il-dir", el).value.trim(), params: $("#il-params", el).value.trim(),
@@ -843,6 +904,7 @@ async function renderIllSettings(el) {
     const saved = ILL.cfg.config.comfy_profiles;
     profs.splice(0, profs.length, ...JSON.parse(JSON.stringify(saved)));
   };
+  el._saveIllSettings = save;
   const ctest = async () => {
     const st = $("#cf-status", el);
     st.textContent = "連線中……";
@@ -874,7 +936,7 @@ async function renderIllSettings(el) {
       toast("已讀入，記得按「儲存插畫設定」");
     } catch (e) { fail(e); }
   };
-  $("#il-savecfg", el).onclick = async () => { try { await save(); toast("已儲存插畫設定"); renderIllSettings(el); } catch (e) { fail(e); } };
+  $("#il-savecfg", el).onclick = async () => { try { await save(); toast("已儲存插畫設定"); renderIllSettings(el, cst); } catch (e) { fail(e); } };
 }
 
 /* ------------------------------------------------------------------ 選資料夾／檔案 */

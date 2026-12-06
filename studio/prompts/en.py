@@ -535,7 +535,7 @@ Write every free-text value in English.""",
 Rules:
 - Use spaces, not underscores, in tags; write only what can be seen in the picture (no thoughts, no plot causes).
 - outfit_mode rules: use default when wearing their usual visual-card outfit (do not repeat default clothes in action); use custom when wearing different clothes, sleepwear, robes, or partially undressed/disheveled and put the current clothing state in action; use nude for completely undressed, bathing, or explicit nude scenes (the studio will omit default clothes).
-- Fixed face and hair traits are already in the visual cards; do not repeat them in action.
+- Fixed face, hair, and default outfit traits are already in the visual cards; do not repeat them in action, action_tags, or sentences. For a single-character portrait, focus sentences on pose, expression, camera framing, lighting, and atmosphere.
 - Draw a single moment; at most three characters in the picture, the most important ones.
 - When no characters are provided (e.g. a design sheet of a ship, building or object), there must be no people in the picture: give characters as an empty array, write no humans in action_tags,
   do not use person framings such as full body, cowboy shot or upper body, and do not mention people in sentences either.

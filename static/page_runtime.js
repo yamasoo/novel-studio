@@ -219,6 +219,7 @@
           : h("div", { class: "muted small" }, "未偵測到 nvidia-smi，無法顯示 NVIDIA GPU 遙測（不影響本機模型執行）。"),
         h("div", { class: "row", style: "margin-top:10px;gap:8px;flex-wrap:wrap" },
           h("span", { class: "badge" }, ll.ready ? `llama-server 執行中：${ll.loaded_model || "已連線"}` : "llama-server 未啟動"),
+          ll.external ? h("span", { class: "badge" }, ll.external_reused ? "外部開啟（已確認直接使用）" : "外部開啟") : null,
           ll.active_role_label ? h("span", { class: "badge" }, `目前槽位：${ll.active_role_label}`) : null,
           ll.vision_active ? h("span", { class: "badge" }, "VLM 視覺投影已載入") : null,
           (ll.ready && ll.idle_remaining_seconds !== null && ll.idle_remaining_seconds !== undefined)
@@ -228,6 +229,26 @@
             ? h("span", { class: "muted small" }, `插圖後端：${st.illust_backend}（同時開生圖與大型 LLM 請留意 16GB VRAM）`)
             : null
         ),
+        (ll.ready && ll.external)
+          ? h("div", { class: "row", style: "margin-top:10px;padding:10px;border:1px solid var(--accent);border-radius:8px;gap:8px;flex-wrap:wrap;align-items:center" },
+              h("span", { class: "small" },
+                `偵測到埠 ${ll.port || 8080} 已有外部開啟的模型「${ll.loaded_model || "已連線"}」。` +
+                (ll.external_reused ? "目前已設定直接使用它。" : "可直接沿用它，避免關閉重載。")),
+              h("span", { style: "flex:1" }),
+              !ll.external_reused
+                ? h("button", {
+                    class: "btn sm primary",
+                    type: "button",
+                    onclick: async () => {
+                      try {
+                        await FE.api(`${API}/llama/start`, { method: "POST", body: { use_external: true } });
+                        toast("已確認直接使用埠 " + (ll.port || 8080) + " 上的外部模型", "ok");
+                        await reload();
+                      } catch (err) { fail(err); }
+                    },
+                  }, "直接使用此模型")
+                : null)
+          : null,
         h("div", { class: "row", style: "margin-top:10px;gap:6px;flex-wrap:wrap" },
           Object.entries(roleLabels).map(([rk, rlbl]) =>
             h("button", {
@@ -235,8 +256,17 @@
               type: "button",
               onclick: async () => {
                 try {
+                  let forceReplace = false;
+                  if (ll.ready && ll.external) {
+                    const ok = await feConfirm(
+                      `埠 ${ll.port || 8080} 已有外部開啟的模型「${ll.loaded_model || "未知"}」正在執行。確定要關閉它並改為啟動「${rlbl}」嗎？（按取消則保留現有模型）`,
+                      { ok: "關閉並切換", cancel: "保留現有模型" }
+                    );
+                    if (!ok) return;
+                    forceReplace = true;
+                  }
                   toast(`切換本機引擎至「${rlbl}」中…`, "info");
-                  await FE.api(`${API}/llama/start`, { method: "POST", body: { role: rk } });
+                  await FE.api(`${API}/llama/start`, { method: "POST", body: { role: rk, force_replace: forceReplace } });
                   toast(`已啟動：${rlbl}`, "ok");
                   await reload();
                 } catch (err) {
@@ -267,6 +297,15 @@
           h("label", { class: "row", style: "align-self:end;gap:6px;cursor:pointer;padding-bottom:8px" },
             h("input", { type: "checkbox", checked: cfg.auto_start !== false, onchange: (e) => { cfg.auto_start = e.target.checked; } }),
             h("span", {}, "各模組呼叫本機模型時自動啟動／熱切換")
+          ),
+          h("label", { class: "f" }, h("span", {}, "偵測到埠 8080 已有外部開啟的模型時"),
+            h("select", {
+              value: cfg.reuse_external || "ask",
+              onchange: (e) => { cfg.reuse_external = e.target.value; },
+            },
+            h("option", { value: "ask", selected: (cfg.reuse_external || "ask") === "ask" }, "詢問是否直接使用（預設）"),
+            h("option", { value: "always", selected: cfg.reuse_external === "always" }, "一律直接使用外部模型（不自動切換）"),
+            h("option", { value: "replace", selected: cfg.reuse_external === "replace" }, "自動關閉並切換為 NS 設定的模型"))
           )
         ),
         Object.entries(roleLabels).map(([rk, rlbl]) => {

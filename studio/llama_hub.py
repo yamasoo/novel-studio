@@ -10,6 +10,8 @@
   4. 提供全站統一的模型庫清單（寫作／翻譯／VLM／WD14＋自訂掃描）與斷點續傳下載。
 """
 import atexit
+import contextvars
+from contextlib import contextmanager
 import json
 import os
 import shlex
@@ -41,6 +43,7 @@ DEFAULT_CONFIG = {
     "host": "127.0.0.1",
     "port": 8080,
     "auto_start": True,
+    "reuse_external": "ask",          # ask（詢問使用者）| always（一律直接沿用）| replace（自動關閉並切換）
     "idle_unload_minutes": 10,
     "roles": {
         "writing": {
@@ -288,10 +291,36 @@ _IDLE_MINUTES = 10
 _WATCHDOG_STARTED = False
 _LAST_HOST = "127.0.0.1"
 _LAST_PORT = 8080
+_EXTERNAL_REUSE_KEY = None            # (host, port, loaded_name)：本工作階段已確認直接沿用的外部模型
+_ASK_EXTERNAL_CTX = contextvars.ContextVar("llama_hub_ask_external", default=None)
+REUSE_EXTERNAL_MODES = ("ask", "always", "replace")
+
+
+@contextmanager
+def with_ask_external(fn):
+    """在呼叫 providers.chat 期間掛上互動確認回呼（不改動 providers.chat 函式簽名）。"""
+    tok = _ASK_EXTERNAL_CTX.set(fn)
+    try:
+        yield
+    finally:
+        _ASK_EXTERNAL_CTX.reset(tok)
 
 
 class LlamaHubError(Exception):
     pass
+
+
+class ExternalModelPrompt(LlamaHubError):
+    """埠上已有外部啟動的 llama-server 模型，需由使用者確認是否直接使用或替換。"""
+
+    def __init__(self, port, loaded_model, target_model):
+        self.port = int(port)
+        self.loaded_model = str(loaded_model or "")
+        self.target_model = str(target_model or "")
+        super().__init__(
+            "埠 %d 已有外部啟動的模型「%s」在執行；請先確認要直接使用它，或改為切換成「%s」。"
+            % (self.port, self.loaded_model or "未知模型", self.target_model or "設定的模型")
+        )
 
 
 def _no_proxy_opener():
@@ -303,11 +332,13 @@ def _cfg_path(root):
 
 
 def _deep_merge_cfg(raw):
+    reuse_raw = str((raw or {}).get("reuse_external") or "ask").strip().lower()
     out = {
         "server_bin": str((raw or {}).get("server_bin") or "").strip(),
         "host": str((raw or {}).get("host") or "127.0.0.1").strip() or "127.0.0.1",
         "port": int((raw or {}).get("port") or 8080),
         "auto_start": (raw or {}).get("auto_start", True) is not False,
+        "reuse_external": reuse_raw if reuse_raw in REUSE_EXTERNAL_MODES else "ask",
         "idle_unload_minutes": max(0, int((raw or {}).get("idle_unload_minutes", 10))),
         "roles": {},
     }
@@ -352,7 +383,7 @@ def load_config(root):
 def save_config(root, patch):
     cur = load_config(root)
     if isinstance(patch, dict):
-        for k in ("server_bin", "host", "port", "auto_start", "idle_unload_minutes"):
+        for k in ("server_bin", "host", "port", "auto_start", "reuse_external", "idle_unload_minutes"):
             if k in patch:
                 cur[k] = patch[k]
         if isinstance(patch.get("roles"), dict):
@@ -423,9 +454,9 @@ def probe_loaded_model(host, port, timeout=1.0):
             if not (200 <= resp.status < 300):
                 return ""
             data = json.loads(resp.read().decode("utf-8", "replace"))
-            items = data.get("data") or []
+            items = data.get("data") or data.get("models") or []
             if items and isinstance(items[0], dict):
-                return str(items[0].get("id") or "").strip()
+                return str(items[0].get("id") or items[0].get("name") or items[0].get("model") or "").strip()
     except Exception:
         return ""
     return ""
@@ -528,12 +559,30 @@ def _stop_locked():
 
 
 def stop(*, host=None, port=None, force_port=True):
+    global _EXTERNAL_REUSE_KEY
     h = host or _LAST_HOST
     p = port or _LAST_PORT
     with _LOCK:
+        _EXTERNAL_REUSE_KEY = None
         _stop_locked()
         if force_port and p and probe_alive(h, p, timeout=0.6):
             _kill_orphan_llama_on_port(h, p)
+
+
+def confirm_use_external(root=None, host=None, port=None):
+    """標記本工作階段直接使用目前埠上外部啟動的 llama-server，不自動關閉切換。"""
+    global _EXTERNAL_REUSE_KEY
+    cfg = load_config(root) if root else _deep_merge_cfg({})
+    h = host or cfg["host"]
+    p = int(port or cfg["port"] or 8080)
+    if not probe_alive(h, p, timeout=1.0):
+        raise LlamaHubError("埠 %d 目前沒有執行中的 llama-server" % p)
+    loaded_raw = probe_loaded_model(h, p, timeout=1.0)
+    loaded_name = Path(loaded_raw).name if loaded_raw else ""
+    with _LOCK:
+        _EXTERNAL_REUSE_KEY = (h, p, loaded_name)
+    touch(cfg["idle_unload_minutes"])
+    return status(root)
 
 
 _TRANSLATION_ONLY_HINTS = ("hy-mt", "hunyuan-mt", "sakura-")
@@ -575,6 +624,8 @@ def status(root=None, models_dir=None):
     idle_sec = int(max(0, time.time() - _LAST_USED)) if (managed and _LAST_USED > 0) else 0
     idle_limit = int(cfg["idle_unload_minutes"]) * 60
     rem = max(0, idle_limit - idle_sec) if (managed and idle_limit > 0) else None
+    external = bool(alive and not managed)
+    reused = bool(external and (cfg["reuse_external"] == "always" or _EXTERNAL_REUSE_KEY == (host, port, loaded_name)))
     return {
         "host": host,
         "port": port,
@@ -584,6 +635,9 @@ def status(root=None, models_dir=None):
         "running": alive or managed,
         "ready": alive,
         "managed": managed,
+        "external": external,
+        "external_reused": reused,
+        "reuse_external": cfg["reuse_external"],
         "pid": _PROC.pid if managed else None,
         "active_role": active_role,
         "active_role_label": ROLE_LABELS.get(active_role, ""),
@@ -591,6 +645,7 @@ def status(root=None, models_dir=None):
         "active_mmproj": active_mmproj,
         "vision_active": bool(active_mmproj),
         "loaded_model": loaded_name,
+        "loaded_model_id": loaded_raw,
         "idle_unload_minutes": cfg["idle_unload_minutes"],
         "idle_seconds": idle_sec,
         "idle_remaining_seconds": rem,
@@ -609,8 +664,10 @@ def start(
     port_override=None,
     models_dir=None,
     wait_seconds=60,
+    ask_external=None,
+    force_replace=False,
 ):
-    global _PROC, _META, _LAST_HOST, _LAST_PORT
+    global _PROC, _META, _LAST_HOST, _LAST_PORT, _EXTERNAL_REUSE_KEY
     cfg = load_config(root)
     host = str(host_override or cfg["host"]).strip() or "127.0.0.1"
     port = int(port_override or cfg["port"] or 8080)
@@ -632,6 +689,45 @@ def start(
     )
     use_args = rcfg["args"] if args_override is None else str(args_override).strip()
 
+    # 若埠上已有外部啟動的 llama-server 且模型與設定不同，先在鎖外詢問使用者（避免阻塞其他狀態查詢）
+    need_ask = None
+    with _LOCK:
+        alive = probe_alive(host, port, timeout=1.0)
+        if alive and not _proc_running():
+            loaded_raw = probe_loaded_model(host, port, timeout=1.0)
+            loaded_name = Path(loaded_raw).name if loaded_raw else ""
+            same_model = _same_name(loaded_raw, target_model)
+            mmproj_ok = not target_mmproj
+            if (not target_model) or (same_model and mmproj_ok):
+                touch(cfg["idle_unload_minutes"])
+                return status(root, models_dir)
+            policy = cfg.get("reuse_external", "ask")
+            if not force_replace:
+                if policy == "always" or _EXTERNAL_REUSE_KEY == (host, port, loaded_name):
+                    touch(cfg["idle_unload_minutes"])
+                    return status(root, models_dir)
+                if policy == "ask":
+                    need_ask = (loaded_name, Path(target_model).name if target_model else "")
+
+    if need_ask is not None:
+        loaded_name, target_name = need_ask
+        cb = ask_external if callable(ask_external) else _ASK_EXTERNAL_CTX.get()
+        if not callable(cb):
+            raise ExternalModelPrompt(port, loaded_name, target_name)
+        choice = cb(port=port, loaded_model=loaded_name, target_model=target_name)
+        if choice == "always":
+            save_config(root, {"reuse_external": "always"})
+            with _LOCK:
+                _EXTERNAL_REUSE_KEY = (host, port, loaded_name)
+            touch(cfg["idle_unload_minutes"])
+            return status(root, models_dir)
+        if choice != "replace":
+            with _LOCK:
+                _EXTERNAL_REUSE_KEY = (host, port, loaded_name)
+            touch(cfg["idle_unload_minutes"])
+            return status(root, models_dir)
+        force_replace = True
+
     with _LOCK:
         alive = probe_alive(host, port, timeout=1.0)
         if alive:
@@ -646,7 +742,7 @@ def start(
             if _proc_running():
                 _stop_locked()
             elif _kill_orphan_llama_on_port(host, port):
-                pass
+                _EXTERNAL_REUSE_KEY = None
             else:
                 raise LlamaHubError(
                     "埠 %d 已被外部非 llama-server 程序佔用，無法自動切換為 %s"
@@ -935,13 +1031,18 @@ def build_router(root, get_ns_config_fn=None):
     def api_runtime_llama_start(body: dict = Body(default={})):
         b = body or {}
         try:
+            if b.get("use_external"):
+                return confirm_use_external(root_path)
             return start(
                 root_path,
                 role=str(b.get("role") or "writing"),
                 model_path_override=b.get("model_path"),
                 mmproj_path_override=b.get("mmproj_path"),
                 models_dir=models_dir,
+                force_replace=bool(b.get("force_replace")),
             )
+        except ExternalModelPrompt as err:
+            raise ApiError(409, str(err), "external_running")
         except LlamaHubError as err:
             raise ApiError(400, str(err), "llama_error")
 

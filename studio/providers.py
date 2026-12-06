@@ -24,7 +24,7 @@ DEFAULT_PROVIDERS = [
      "base_url": "http://127.0.0.1:8080/v1", "model": "", "key_env": "",
      "context_tokens": 32768, "max_output": 4096, "temperature": 0.8,
      "json_mode": True, "price_in": 0.0, "price_out": 0.0, "extra": {},
-     "reasoning": {"adapter": "none", "draft": "off", "plan": "low", "review": "low", "structured": "off"}},
+     "reasoning": {"adapter": "qwen_template", "draft": "off", "plan": "low", "review": "low", "structured": "off"}},
     {"id": "gemini", "type": "gemini", "name": "Google Gemini API",
      "base_url": "https://generativelanguage.googleapis.com/v1beta",
      "model": "gemini-3.8-flash", "key_env": "GEMINI_API_KEY",
@@ -145,6 +145,36 @@ def reasoning_for(prov, stage):
     return (r.get("adapter") or "none"), ((r.get(stage) or "off") if stage else None)
 
 
+_LOCAL_THINK_BUDGET = {"off": 0, "low": 1024, "medium": 3072, "high": 8192, "max": 16384}
+_LOCAL_THINK_KEYS = ("chat_template_kwargs", "reasoning_budget", "reasoning_effort")
+_DEFAULT_LOCAL_MAX_REASONING_CHARS = 12000
+
+
+def _is_local_prov(prov):
+    if (prov or {}).get("id") == "llamacpp":
+        return True
+    url = str((prov or {}).get("base_url") or "").lower()
+    return "://127.0.0.1" in url or "://localhost" in url or "://[::1]" in url
+
+
+def is_reasoning_loop(text):
+    """偵測思考過程尾端是否出現連續 3 次以上的重複段落或連續 4 行鬼打牆。"""
+    if not text or len(text) < 120:
+        return False
+    tail = text[-1000:]
+    tlen = len(tail)
+    for size in range(20, min(220, tlen // 3 + 1)):
+        seg = tail[-size:]
+        if len(set(seg.strip())) <= 2:
+            continue
+        if tail.endswith(seg * 3):
+            return True
+    lines = [ln.strip() for ln in tail.splitlines() if len(ln.strip()) >= 14]
+    if len(lines) >= 4 and len(set(lines[-4:])) == 1:
+        return True
+    return False
+
+
 def apply_reasoning(body, prov, stage):
     """依階段把思考控制參數加進請求。回傳說明文字，沒有控制時回傳空字串。"""
     adapter, effort = reasoning_for(prov, stage)
@@ -161,6 +191,7 @@ def apply_reasoning(body, prov, stage):
             body["reasoning_effort"] = {"max": "high"}.get(effort, effort)
     elif adapter == "qwen_template":
         body["chat_template_kwargs"] = {"enable_thinking": effort != "off"}
+        body["reasoning_budget"] = _LOCAL_THINK_BUDGET.get(effort, 2048)
     return "思考：%s" % ("關閉" if effort == "off" else effort)
 
 
@@ -681,16 +712,24 @@ def chat(home, prov, messages, on_delta=None, on_thinking=None, json_mode=False,
         return _gemini_chat(home, prov, messages, on_delta=on_delta, on_thinking=on_thinking,
                             json_mode=json_mode, max_tokens=max_tokens, should_stop=should_stop,
                             timeout=timeout, stage=stage)
+    model_name = prov.get("model") or "default"
     if prov.get("id") == "llamacpp":
+        hub_st = None
         try:
             from . import llama_hub
             hcfg = llama_hub.load_config(home)
-            if hcfg.get("auto_start", True) and hcfg.get("server_bin"):
-                llama_hub.start(home, role="writing", models_dir=os.path.join(home, "models"))
+            if hcfg.get("auto_start", True) and (hcfg.get("server_bin") or llama_hub.probe_alive(hcfg["host"], hcfg["port"], timeout=0.8)):
+                hub_st = llama_hub.start(home, role="writing", models_dir=os.path.join(home, "models"))
+            else:
+                live_id = llama_hub.probe_loaded_model(hcfg["host"], hcfg["port"], timeout=0.8)
+                if live_id:
+                    model_name = live_id
         except Exception as err:
             raise ProviderError("自動啟動本機 llama-server 失敗：%s" % err)
+        if isinstance(hub_st, dict) and hub_st.get("loaded_model_id"):
+            model_name = hub_st["loaded_model_id"]
     body = {
-        "model": prov.get("model") or "default",
+        "model": model_name,
         "messages": messages,
         "stream": True,
         "stream_options": {"include_usage": True},
@@ -705,81 +744,148 @@ def chat(home, prov, messages, on_delta=None, on_thinking=None, json_mode=False,
     if isinstance(extra, dict):
         body.update(extra)   # 使用者的額外參數優先
 
-    req = urllib.request.Request(_endpoint(prov, "/chat/completions"),
-                                 data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                                 headers=_headers(home, prov), method="POST")
-    text_parts, usage = [], {}
-    finish = None
-    saw_done = False
-    try:
-        resp = _opener(req.full_url).open(req, timeout=timeout)
-    except urllib.error.HTTPError as e:
-        raise _http_error(e)
-    except (urllib.error.URLError, socket.timeout, ConnectionError) as e:
-        raise ProviderError("連不上 %s：%s" % (req.full_url, getattr(e, "reason", e)))
-    try:
-        ctype = resp.headers.get("Content-Type", "")
-        if "text/event-stream" not in ctype:
-            # 不支援串流的伺服器：一次回傳
-            data = json.loads(resp.read().decode("utf-8"))
-            msg = (data.get("choices") or [{}])[0].get("message") or {}
-            if msg.get("reasoning_content") and on_thinking:
-                on_thinking(msg["reasoning_content"])
-            content = msg.get("content") or ""
-            if on_delta:
-                on_delta(content)
-            return content, data.get("usage") or {}
-        try:
-            lines = iter(resp)
-        except Exception as e:
-            raise ProviderError("讀取回應失敗：%s" % e)
-        while True:
+    is_local = _is_local_prov(prov)
+    max_r_chars = int(prov.get("max_reasoning_chars") or (_DEFAULT_LOCAL_MAX_REASONING_CHARS if is_local else 0))
+
+    def _open_with_fallback(req_body):
+        cur = dict(req_body)
+        for attempt in range(3):
+            req = urllib.request.Request(_endpoint(prov, "/chat/completions"),
+                                         data=json.dumps(cur, ensure_ascii=False).encode("utf-8"),
+                                         headers=_headers(home, prov), method="POST")
             try:
-                raw = next(lines)
-            except StopIteration:
-                break
-            except Exception as e:  # 連線中途斷掉
-                raise ProviderError("串流中斷：%s" % e)
-            if should_stop and should_stop():
-                raise Cancelled()
-            line = raw.decode("utf-8", "replace").strip()
-            if not line or line.startswith(":") or not line.startswith("data:"):
-                continue
-            payload = line[5:].strip()
-            if payload == "[DONE]":
-                saw_done = True
-                break
-            try:
-                ev = json.loads(payload)
-            except ValueError:
-                continue
-            if ev.get("error"):
-                raise ProviderError(str(ev["error"])[:400])
-            if ev.get("usage"):
-                usage = ev["usage"]
-            for ch in ev.get("choices") or []:
-                d = ch.get("delta") or {}
-                r = d.get("reasoning_content") or d.get("reasoning")
-                if r and on_thinking:
-                    on_thinking(r)
-                c = d.get("content")
-                if c:
-                    text_parts.append(c)
-                    if on_delta:
-                        on_delta(c)
-                if ch.get("finish_reason"):
-                    finish = ch["finish_reason"]
-        if not saw_done and not finish:
-            raise ProviderError("串流中斷：伺服器在輸出完成前就斷線了")
-    finally:
+                return _opener(req.full_url).open(req, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 422) and any(k in cur for k in _LOCAL_THINK_KEYS):
+                    if attempt == 0 and "reasoning_budget" in cur:
+                        cur.pop("reasoning_budget", None)
+                        continue
+                    if attempt <= 1:
+                        for k in _LOCAL_THINK_KEYS:
+                            cur.pop(k, None)
+                        continue
+                raise _http_error(e)
+            except (urllib.error.URLError, socket.timeout, ConnectionError) as e:
+                raise ProviderError("連不上 %s：%s" % (req.full_url, getattr(e, "reason", e)))
+        raise ProviderError("無法送出請求")
+
+    def _send_once(req_body, guard_local):
+        resp = _open_with_fallback(req_body)
+        text_parts, thinking_parts, usage = [], [], {}
+        thinking_len = 0
+        last_loop_check = 0
+        finish = None
+        saw_done = False
+        aborted_reason = None
         try:
-            resp.close()
-        except Exception:
-            pass
-    usage = dict(usage or {})
-    if finish:
-        usage["finish_reason"] = finish
-    return "".join(text_parts), usage
+            ctype = resp.headers.get("Content-Type", "")
+            if "text/event-stream" not in ctype:
+                # 不支援串流的伺服器：一次回傳
+                data = json.loads(resp.read().decode("utf-8"))
+                msg = (data.get("choices") or [{}])[0].get("message") or {}
+                if msg.get("reasoning_content") and on_thinking:
+                    on_thinking(msg["reasoning_content"])
+                content = msg.get("content") or ""
+                if on_delta:
+                    on_delta(content)
+                return content, data.get("usage") or {}, None
+            try:
+                lines = iter(resp)
+            except Exception as e:
+                raise ProviderError("讀取回應失敗：%s" % e)
+            while True:
+                try:
+                    raw = next(lines)
+                except StopIteration:
+                    break
+                except Exception as e:  # 連線中途斷掉
+                    raise ProviderError("串流中斷：%s" % e)
+                if should_stop and should_stop():
+                    raise Cancelled()
+                line = raw.decode("utf-8", "replace").strip()
+                if not line or line.startswith(":") or not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    saw_done = True
+                    break
+                try:
+                    ev = json.loads(payload)
+                except ValueError:
+                    continue
+                if ev.get("error"):
+                    raise ProviderError(str(ev["error"])[:400])
+                if ev.get("usage"):
+                    usage = ev["usage"]
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    r = d.get("reasoning_content") or d.get("reasoning")
+                    if r:
+                        thinking_parts.append(r)
+                        thinking_len += len(r)
+                        if on_thinking:
+                            on_thinking(r)
+                        if guard_local and not text_parts:
+                            if max_r_chars and thinking_len >= max_r_chars:
+                                aborted_reason = "reasoning_limit"
+                                break
+                            if thinking_len >= 160 and thinking_len - last_loop_check >= 80:
+                                last_loop_check = thinking_len
+                                if is_reasoning_loop("".join(thinking_parts)):
+                                    aborted_reason = "reasoning_loop"
+                                    break
+                    c = d.get("content")
+                    if c:
+                        text_parts.append(c)
+                        if on_delta:
+                            on_delta(c)
+                        if guard_local:
+                            joined = "".join(text_parts)
+                            if joined.lstrip().startswith("<think>") and "</think>" not in joined:
+                                cur_len = len(joined)
+                                if max_r_chars and cur_len >= max_r_chars:
+                                    text_parts.clear()
+                                    aborted_reason = "reasoning_limit"
+                                    break
+                                if cur_len >= 160 and cur_len - last_loop_check >= 80:
+                                    last_loop_check = cur_len
+                                    if is_reasoning_loop(joined):
+                                        text_parts.clear()
+                                        aborted_reason = "reasoning_loop"
+                                        break
+                    if ch.get("finish_reason"):
+                        finish = ch["finish_reason"]
+                if aborted_reason:
+                    break
+            if not aborted_reason and not saw_done and not finish:
+                raise ProviderError("串流中斷：伺服器在輸出完成前就斷線了")
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        usage = dict(usage or {})
+        if finish:
+            usage["finish_reason"] = finish
+        elif aborted_reason:
+            usage["finish_reason"] = aborted_reason
+        return "".join(text_parts), usage, aborted_reason
+
+    text, usage, aborted = _send_once(body, guard_local=is_local)
+    if aborted in ("reasoning_loop", "reasoning_limit") and not text.strip():
+        if on_thinking:
+            notice = (
+                "\n\n[偵測到本機模型陷入思考迴圈，已自動煞車並改為關閉思考重試…]\n"
+                if aborted == "reasoning_loop"
+                else "\n\n[本機模型思考過長且尚未輸出正文，已自動煞車並改為關閉思考重試…]\n"
+            )
+            on_thinking(notice)
+        rescue_body = dict(body)
+        rescue_body["chat_template_kwargs"] = {"enable_thinking": False}
+        rescue_body["reasoning_budget"] = 0
+        rescue_body.pop("reasoning_effort", None)
+        text, usage, _ = _send_once(rescue_body, guard_local=False)
+    return text, usage
 
 
 def cost_of(prov, usage):

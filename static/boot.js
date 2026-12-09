@@ -73,6 +73,7 @@ function navItems() {
       { label: "伏筆與時間線", icon: "⟲", href: base + "/tracking", page: "b/:book/tracking" },
       { group: "產出與工具" },
       { label: "插圖", icon: "✎", href: base + "/illust", page: "b/:book/illust" },
+      { label: "搜尋與取代", icon: "⇋", href: base + "/replace", page: "b/:book/replace" },
       { label: "本書看圖寫稿", icon: "畫", href: base + "/picwrite", page: "b/:book/picwrite" },
       { label: "翻譯本書", icon: "文", href: base + "/translate", page: "b/:book/translate" },
       { label: "匯出", icon: "⇩", href: base + "/export", page: "b/:book/export" },

@@ -59,7 +59,7 @@ class FrontmatterTest(unittest.TestCase):
         with open(os.path.join(self.book, *rel.split("/")), encoding="utf-8") as f:
             raw = f.read()
         fm, _ = project.split_frontmatter(raw)
-        self.assertEqual(fm["type"], "角色")
+        self.assertEqual(fm["type"], "character")
         self.assertEqual(fm["role"], project.DEFAULT_ROLE)
         self.assertIn("他說： 走吧。", raw)
 

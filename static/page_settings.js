@@ -52,6 +52,16 @@
     // ── 寫稿品質 ──
     const reconBox = h("input", { type: "checkbox", id: "c-recon", checked: c.reconcile_before_write !== false });
     const goalBox = h("input", { type: "checkbox", id: "c-goal", checked: c.goal_check_after_write !== false });
+    const styleRetryBox = h("input", { type: "checkbox", id: "c-styleretry", checked: c.style_retry !== false });
+    const styleRetryChunkedBox = h("input", { type: "checkbox", id: "c-styleretry-chunked", checked: !!c.style_retry_chunked });
+    const wppcSel = h("select", { id: "c-wppc", style: "max-width:260px" },
+      [
+        ["0", "一次寫整章（預設）"],
+        ["1", "每次 1 個情節點"],
+        ["2", "每次 2 個情節點"],
+        ["4", "每次 4 個情節點"],
+        ["8", "每次 8 個情節點"],
+      ].map(([v, lbl]) => h("option", { value: v, selected: String(c.write_points_per_call || 0) === v }, lbl)));
 
     // ── 整章自動流程 ──
     const psevBoxes = ["必須修", "建議修", "提醒"].map((x) => h("label", { class: "cb" },
@@ -75,7 +85,7 @@
           provOptions((c.pipeline_providers || {})[k])))));
 
     // ── 插圖設定 ──
-    const illCard = h("div", { class: "card", id: "ill-settings" });
+    const illCard = h("div", { id: "ill-settings" });
 
     // ── 警示 ──
     const sfInput = h("input", { type: "number", id: "c-sf", value: String(c.stale_foreshadow) });
@@ -95,8 +105,7 @@
     if (!TABS.some(([id]) => id === curTab)) curTab = "general";
 
     const tabGeneral = h("div", { class: "tab-pane" + (curTab === "general" ? "" : " hidden"), "data-tp": "general" },
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "服務"),
+      FE.section("服務", { color: "ok", id: "ns-set-service", sub: location.origin },
         h("div", { class: "row", style: "align-items:flex-end" },
           h("label", { class: "f", style: "margin:0;width:160px" }, h("span", {}, "連接埠"), portInput),
           h("span", { class: "grow muted small" },
@@ -108,28 +117,24 @@
         h("div", { class: "muted small", style: "margin-top:8px" },
           "改了連接埠、更新了工作台的程式檔，或服務怪怪的時候用。有任務在執行時無法重新啟動。",
           r.can_restart ? null : [h("br"), "目前的啟動方式不支援自動重新啟動，請關閉黑色視窗後重新執行 start.bat。"])),
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "書庫"),
+      FE.section("書庫", { color: "accent", id: "ns-set-library", sub: c.library || "" },
         h("label", { class: "f" }, h("span", {}, "書庫資料夾（每本書是裡面的一個子資料夾）"), libInput),
         h("div", { class: "muted small" }, r.library_exists ? "✓ 資料夾存在" : "✗ 資料夾不存在，儲存時會自動建立")),
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "警示"),
+      FE.section("警示", { color: "warn", id: "ns-set-alerts", collapsed: true },
         h("div", { class: "grid g2" },
           h("label", { class: "f" }, h("span", {}, "伏筆幾章沒出現就提醒"), sfInput),
           h("label", { class: "f" }, h("span", {}, "角色幾章沒登場就提醒"), scInput))));
 
     const tabAi = h("div", { class: "tab-pane" + (curTab === "ai" ? "" : " hidden"), "data-tp": "ai" },
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:4px" }, "AI 執行者"),
-        h("div", { class: "muted small", style: "margin-bottom:12px" },
+      FE.section("AI 執行者", { color: "accent", id: "ns-set-ai-provs" },
+        h("div", { class: "muted small", style: "margin-bottom:4px" },
           "Claude Code 用你的訂閱，會自己讀寫檔案，所有功能都能用。其他模型（Google Gemini、DeepSeek、本機 llama.cpp 等）由工作台組裝資料再送出，所有按鈕都能用，結果由工作台檢查後寫檔。"),
         h("label", { class: "f" }, h("span", {}, "預設執行者"), defProvSel),
         keyStoreBox,
         provList,
-        provAddBtn),
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "Claude Code 執行者"),
-        h("div", { class: "kv", style: "margin-bottom:12px" },
+        h("div", {}, provAddBtn)),
+      FE.section("Claude Code 執行者", { color: "info", id: "ns-set-claude", collapsed: !r.claude_found },
+        h("div", { class: "kv", style: "margin-bottom:4px" },
           h("span", { class: "k" }, "偵測結果"),
           h("span", {}, r.claude_found
             ? [h("span", { class: "badge b-ok" }, "找到"), " ", h("code", {}, r.claude_found)]
@@ -138,41 +143,42 @@
         h("label", { class: "f" }, h("span", {}, "模型（留空＝Claude Code 預設）"), modelInput),
         h("label", { class: "f" }, h("span", {}, "權限模式"), permSel),
         h("label", { class: "f" }, h("span", {}, "額外允許讀取的資料夾（一行一個）"), dirsArea),
-        h("div", { class: "muted small", style: "margin:-6px 0 12px" },
+        h("div", { class: "muted small", style: "margin:-6px 0 4px" },
           "novel-* skills 已內建在工作台的 ", h("code", {}, "plugin"), " 資料夾，會自動載入，不用填。這裡只放你想讓 Claude 額外讀取的資料夾（例如參考資料）。"),
         h("label", { class: "f" }, h("span", {}, "額外允許的工具（一行一個）"), toolsArea),
         h("div", { class: "muted small" }, "預設允許 skill、python 檢查腳本與 git。Claude 會在書目錄裡執行，看不到書目錄以外的東西。")));
 
     const tabWriting = h("div", { class: "tab-pane" + (curTab === "writing" ? "" : " hidden"), "data-tp": "writing" },
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "寫稿品質（非 Claude 模型）"),
-        h("label", { class: "cb" }, reconBox, " 寫章節前先做定稿對帳（多一次小呼叫，比對章綱事件和已定稿事實）"),
-        h("label", { class: "cb" }, goalBox, " 寫完候選稿後自動核對章綱（逐項附原文引句，由程式驗證）"),
+      FE.section("寫稿品質（非 Claude 模型）", { color: "ok", id: "ns-set-quality" },
+        h("label", { class: "cb" }, reconBox, " 寫章節前先做定稿對帳（多一次小呼叫，比對章綱事件和已定稿事實）", FE.helpTip("reconcile_before_write")),
+        h("label", { class: "cb" }, goalBox, " 寫完候選稿後自動核對章綱（逐項附原文引句，由程式驗證）", FE.helpTip("goal_check_after_write")),
+        h("label", { class: "cb" }, styleRetryBox, " 寫稿／去 AI 味後文風偏離門檻時自動重寫一次（重寫縮水逾兩成會自動保留原稿）", FE.helpTip("style_retry")),
+        h("label", { class: "cb" }, styleRetryChunkedBox, " 分段寫作時也啟用文風重寫（預設略過，避免單次重寫壓縮篇幅）", FE.helpTip("style_retry_chunked")),
+        h("label", { class: "f" }, h("span", {}, "每次寫幾個情節點（僅產候選稿）", FE.helpTip("write_points_per_call")), wppcSel),
         h("div", { class: "muted small" }, "用 Claude Code 寫稿時，對帳與核對寫在 novel-write skill 的流程裡；章節頁的「核對章綱」按鈕兩種執行者都能用。")),
-      h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:12px" }, "整章自動流程"),
-        h("div", { class: "muted small", style: "margin-bottom:8px" },
+      FE.section("整章自動流程", { color: "accent", id: "ns-set-pipeline" },
+        h("div", { class: "muted small" },
           "章綱 → 寫章節（候選稿）→ 章綱核對 → 去 AI 味 → 文風檢查 → 審查意見 → 自動勾選 → 依勾選意見修訂 → 全部套用 → 定稿並回寫追蹤。7 個步驟各呼叫一次 AI；文風檢查、自動勾選、全部套用是本機計算，不呼叫模型。"),
         h("div", { class: "f" }, h("span", {}, "自動勾選哪些等級的審查意見")),
         h("div", { class: "row", id: "c-psev" }, psevBoxes),
-        h("div", { class: "f", style: "margin-top:8px" }, h("span", {}, "預設跑法")),
+        h("div", { class: "f" }, h("span", {}, "預設跑法")),
         h("div", { class: "seg compact", id: "c-pmode" }, pmodeRadios),
-        h("div", { class: "muted small", style: "margin-top:6px" }, "章綱核對發現沒寫到的情節點，會一併交給修訂。開始時也可以臨時改這兩項。"),
-        h("label", { class: "cb", style: "margin-top:10px" }, pscheckBox, " 文風檢查（本機計算，不花錢；關掉就跳過這一步）"),
-        h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "自動駕駛：每幾章停下來檢查一次（0＝不檢查）")),
+        h("div", { class: "muted small" }, "章綱核對發現沒寫到的情節點，會一併交給修訂。開始時也可以臨時改這兩項。"),
+        h("label", { class: "cb" }, pscheckBox, " 文風檢查（本機計算，不花錢；關掉就跳過這一步）"),
+        h("div", { class: "f" }, h("span", {}, "自動駕駛：每幾章停下來檢查一次（0＝不檢查）", FE.helpTip("autopilot"))),
         h("div", { class: "grid g3" },
           h("label", { class: "f" }, h("span", {}, "每幾章檢查"), apeInput),
           h("label", { class: "f" }, h("span", {}, "必須修幾項就停"), apsmInput),
           h("label", { class: "f" }, h("span", {}, "文風偏離幾倍就停"), apssInput)),
-        h("div", { class: "muted small" }, "連續寫才有效。檢查點會看這幾章有沒有「必須修」與文風偏離，不及格就停在那一章等人（漂移線索只記錄、不停）。成本：每次檢查都是本機計算，不花錢。"),
-        h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "各步驟的執行者（面板上對應的按鈕也預設用這裡的分配）")),
+        h("div", { class: "muted small" }, "連續寫才有效。檢查點會看這幾章有沒有「必須修」與文風偏離，不及格就停在那一章等人（漂移線索只記錄、不停）。成本：每次檢查都是本機計算，不花錢。")),
+      FE.section(h("span", {}, "各步驟的執行者（面板上對應的按鈕也預設用這裡的分配）", FE.helpTip("pipeline_providers")), { color: "warn", id: "ns-set-step-provs", collapsed: true },
         pprovGrid,
         h("div", { class: "muted small" }, "建議：寫章節、去 AI 味、修訂用寫作品質最好的模型；審查可以換另一個模型交叉檢查；定稿回寫追蹤會改寫時間線與伏筆，不建議交給小型本機模型。指定的執行者連不上時，流程會停在那一步。")));
 
-    const runtimeHost = h("div", { id: "runtime-settings", style: "display:flex;flex-direction:column;gap:14px" });
+    const runtimeHost = h("div", { id: "runtime-settings" });
     const tabRuntime = h("div", { class: "tab-pane" + (curTab === "runtime" ? "" : " hidden"), "data-tp": "runtime" }, runtimeHost);
     const tabIllust = h("div", { class: "tab-pane" + (curTab === "illust" ? "" : " hidden"), "data-tp": "illust" }, illCard);
-    const transCard = h("div", { class: "card", id: "ntrans-settings" });
+    const transCard = h("div", { id: "ntrans-settings" });
     const tabTranslate = h("div", { class: "tab-pane" + (curTab === "translate" ? "" : " hidden"), "data-tp": "translate" }, transCard);
     const panes = [tabGeneral, tabAi, tabRuntime, tabWriting, tabIllust, tabTranslate];
     const tabBtns = TABS.map(([id, label]) => {
@@ -241,12 +247,15 @@
           field(isLocalLlama ? "模型別名（選填；實際 .gguf 由本機模型庫決定）" : "模型名稱", h("div", {}, modelInput2, h("datalist", { id: "ml-" + i }))),
           h("label", { class: "f" }, h("span", {}, "API 金鑰 ", keyHint), keyInput),
           field("或用環境變數名稱", h("input", { type: "text", "data-k": "key_env", value: p.key_env || "", placeholder: "例如 DEEPSEEK_API_KEY" })),
-          field("上下文長度（tokens）", h("input", { type: "number", "data-k": "context_tokens", value: p.context_tokens == null ? "" : String(p.context_tokens) })),
-          field("最大輸出（tokens）", h("input", { type: "number", "data-k": "max_output", value: p.max_output == null ? "" : String(p.max_output) })),
-          field("每個中文字約幾 token（估算上下文用；空白＝自動：DeepSeek 0.6、其他 1.2）", h("div", { class: "row" }, cjkInput, p.type === "gemini" ? null : calibBtn)),
+          field(["上下文長度（tokens）", FE.helpTip("context_tokens")], h("input", { type: "number", "data-k": "context_tokens", value: p.context_tokens == null ? "" : String(p.context_tokens) })),
+          field(["最大輸出（tokens）", FE.helpTip("max_output")], h("input", { type: "number", "data-k": "max_output", value: p.max_output == null ? "" : String(p.max_output) })),
+          field(["每個中文字約幾 token（估算上下文用；空白＝自動：DeepSeek 0.6、其他 1.2）", FE.helpTip("cjk_token_ratio")], h("div", { class: "row" }, cjkInput, p.type === "gemini" ? null : calibBtn)),
           field("溫度", h("input", { type: "number", step: "0.1", "data-k": "temperature", value: p.temperature == null ? "" : String(p.temperature) })),
           field("輸入價格（每百萬 tokens，美元，選填）", h("input", { type: "number", step: "0.01", "data-k": "price_in", value: String(p.price_in || 0) })),
-          field("輸出價格（每百萬 tokens，美元，選填）", h("input", { type: "number", step: "0.01", "data-k": "price_out", value: String(p.price_out || 0) }))));
+          field("輸出價格（每百萬 tokens，美元，選填）", h("input", { type: "number", step: "0.01", "data-k": "price_out", value: String(p.price_out || 0) })),
+          field(["上下文模式", FE.helpTip("context_mode")], h("select", { "data-k": "context_mode" },
+            h("option", { value: "standard", selected: (p.context_mode || "standard") !== "compact" }, "標準（雲端預設）"),
+            h("option", { value: "compact", selected: p.context_mode === "compact" }, "精簡（本機推薦：提早過濾追蹤表、略過寫作技法）")))));
 
       if (p.id !== "llamacpp") {
         const modelsBox = h("div", { "data-mchips": "", class: "small", style: "margin-top:6px" });
@@ -283,15 +292,17 @@
       }
 
       body.append(
-        h("label", { class: "cb" }, h("input", { type: "checkbox", "data-k": "json_mode", checked: p.json_mode !== false }), " 支援 JSON 模式（response_format）"),
-        p.type === "gemini"
-          ? h("label", { class: "cb" }, h("input", { type: "checkbox", "data-k": "safety_relax", checked: p.safety_relax !== false }), " 安全過濾調至最寬鬆（BLOCK_NONE，減少小說情節被誤擋）")
-          : null,
+        h("label", { class: "cb" }, h("input", { type: "checkbox", "data-k": "json_mode", checked: p.json_mode !== false }), " 支援 JSON 模式（response_format）"));
+      if (p.type === "gemini") {
+        body.append(
+          h("label", { class: "cb" }, h("input", { type: "checkbox", "data-k": "safety_relax", checked: p.safety_relax !== false }), " 安全過濾調至最寬鬆（BLOCK_NONE，減少小說情節被誤擋）"));
+      }
+      body.append(
         h("div", { class: "reason-box" },
           h("div", { class: "row", style: "margin-bottom:6px" },
-            h("b", { class: "small" }, "思考強度"),
+            h("b", { class: "small" }, "思考強度", FE.helpTip("reasoning_stages")),
             h("span", { class: "muted small" }, "推理模型的思考也算在輸出 token 裡；整理 JSON 這類格式任務通常可以關閉。")),
-          h("label", { class: "f" }, h("span", {}, "控制方式"), h("select", { "data-r": "adapter" },
+          h("label", { class: "f" }, h("span", {}, "控制方式", FE.helpTip("reasoning_adapter")), h("select", { "data-r": "adapter" },
             Object.entries(RM.adapters || {}).map(([k, v]) => h("option", { value: k, selected: ((p.reasoning || {}).adapter || "none") === k }, v)))),
           h("div", { class: "grid g4" },
             Object.entries(RM.stages || {}).map(([st, lbl]) => h("label", { class: "f" },
@@ -496,6 +507,8 @@
             allowed_tools: toolsArea.value.split(String.fromCharCode(10)).map((s) => s.trim()).filter(Boolean),
             add_dirs: dirsArea.value.split(String.fromCharCode(10)).map((s) => s.trim()).filter(Boolean),
             reconcile_before_write: reconBox.checked, goal_check_after_write: goalBox.checked,
+            style_retry: styleRetryBox.checked, style_retry_chunked: styleRetryChunkedBox.checked,
+            write_points_per_call: parseInt(wppcSel.value, 10) || 0,
             pipeline_severities: Array.from(document.querySelectorAll("#c-psev input:checked")).map((x) => x.value),
             pipeline_mode: document.querySelector('input[name="c-pmode"]:checked').value,
             pipeline_style_check: pscheckBox.checked,

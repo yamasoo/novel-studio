@@ -156,6 +156,59 @@ class TestLlamaExternalReuse(unittest.TestCase):
         self.assertEqual(bodies[1].get("reasoning_budget"), 0)
         self.assertTrue(any("思考迴圈" in t for t in thinking_log))
 
+    def test_basalt_launch_spec_uses_matching_config_and_scans_models(self):
+        import json
+
+        broot = self.root / "basalt_app"
+        bbin = broot / "bin" / "basalt.exe"
+        bmod = broot / "models" / "sample-qwen.basalt"
+        bmod_other = broot / "models" / "other-model.basalt"
+        bbin.parent.mkdir(parents=True, exist_ok=True)
+        bmod.parent.mkdir(parents=True, exist_ok=True)
+        bbin.write_bytes(b"exe")
+        bmod.write_bytes(b"0" * 1024)
+        bmod_other.write_bytes(b"0" * 1024)
+        (broot / "basalt_config.json").write_text(
+            json.dumps({"version": 2, "models": [{"model": "models/sample-qwen.basalt"}], "server": {"port": 8080}}),
+            encoding="utf-8",
+        )
+        cfg = llama_hub.save_config(self.root, {"basalt_bin": str(bbin)})
+
+        # 有對應 basalt_config.json 時使用 serve --config
+        spec1 = llama_hub._build_launch_spec(
+            cfg,
+            target_model=str(bmod),
+            use_args="-ngl 99 -c 16384 -fa on",
+            host="127.0.0.1",
+            port=8080,
+        )
+        self.assertEqual(spec1["engine"], "basalt")
+        self.assertEqual(spec1["cwd"], str(broot.resolve()))
+        self.assertEqual(spec1["cmd"][:3], [str(bbin), "serve", "--config"])
+        self.assertNotIn("-ngl", spec1["cmd"])
+
+        # 無對應設定時改用 serve <model> 並過濾 llama.cpp 專用參數
+        spec2 = llama_hub._build_launch_spec(
+            cfg,
+            target_model=str(bmod_other),
+            use_args="-ngl 99 -c 16384 -fa on -ctk q8_0 --vision dynamic",
+            host="127.0.0.1",
+            port=8080,
+        )
+        self.assertEqual(spec2["engine"], "basalt")
+        self.assertEqual(spec2["cmd"][:3], [str(bbin), "serve", str(bmod_other)])
+        self.assertNotIn("-ngl", spec2["cmd"])
+        self.assertNotIn("-fa", spec2["cmd"])
+        self.assertIn("--vision", spec2["cmd"])
+
+        # models_status 應掃描到 Basalt models/ 中的 .basalt 模型
+        ms = llama_hub.models_status(self.root / "models", root=self.root)
+        bnames = {m["filename"]: m for m in ms["basalt_models"]}
+        self.assertIn("sample-qwen.basalt", bnames)
+        self.assertTrue(bnames["sample-qwen.basalt"]["has_config"])
+        self.assertIn("other-model.basalt", bnames)
+        self.assertFalse(bnames["other-model.basalt"]["has_config"])
+
 
 if __name__ == "__main__":
     unittest.main()

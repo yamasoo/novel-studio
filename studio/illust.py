@@ -13,6 +13,7 @@
 組裝 Anima 提示詞。只有「把中文場景寫成英文描述」這一步需要 AI（另外的任務）。
 """
 import base64
+import copy
 import json
 import os
 import random
@@ -24,6 +25,7 @@ from xml.etree import ElementTree as ET
 
 from . import project, prompts, visual_card
 from . import layout, sections
+from . import base_styles
 
 ROOT = layout.ILLUST
 INDEX = layout.ILLUST_INDEX
@@ -435,15 +437,50 @@ def _strip_clothing_tags(tags):
     return ", ".join(out)
 
 
+_ENT_CACHE = {}          # 書資料夾 → (檔案簽章, 結果)；設定檔或視覺卡一改，簽章就不同
+
+
+def _entity_signature(book_dir):
+    """角色／勢力／世界觀與視覺卡資料夾裡每個 .md 的（名稱、修改時間、大小）。只 stat，不讀內容。"""
+    sig = []
+    dirs = [(rel, project.safe_path(book_dir, rel)) for rel, _ in ENTITY_DIRS]
+    dirs.append((layout.VISUAL_CARDS, layout.path(book_dir, layout.VISUAL_CARDS)))
+    for rel, d in dirs:
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    if e.name.endswith(".md") and e.is_file():
+                        st = e.stat()
+                        sig.append((rel, e.name, st.st_mtime_ns, st.st_size))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    sig.sort()
+    return tuple(sig)
+
+
 def entity_cards(book_dir):
-    """所有角色、勢力、世界觀項目的名稱、別名與視覺卡。"""
+    """所有角色、勢力、世界觀項目的名稱、別名與視覺卡。
+
+    角色、地點一多時很慢（每個檔案都要讀、每個角色都要找視覺卡），所以：
+    視覺卡只讀一次建索引；整個結果依檔案簽章快取，檔案沒變就直接回傳上次的結果（複本）。"""
+    key = os.path.abspath(book_dir)
+    sig = _entity_signature(book_dir)
+    hit = _ENT_CACHE.get(key)
+    if hit and hit[0] == sig:
+        return copy.deepcopy(hit[1])
+    by_source = {}
+    vcards = None
     out = []
     for rel_dir, sub in ENTITY_DIRS:
         for e in project.list_entries(book_dir, rel_dir):
             text = project.read_text(os.path.join(book_dir, e["file"]))
             card = read_card(text)
             if sub == "角色":
-                vc = visual_card.find_by_source(book_dir, e["file"])
+                if vcards is None:                # 和 visual_card.find_by_source 同樣的比對：source 相同的第一張
+                    vcards = visual_card.list_cards(book_dir)
+                    for item in vcards:
+                        by_source.setdefault(item["card"].get("source"), item)
+                vc = by_source.get((e["file"] or "").replace("\\", "/"))
                 if vc:
                     parts = _card_parts_from_vcard(vc)
                     if not card:
@@ -457,7 +494,8 @@ def entity_cards(book_dir):
             out.append({"kind": sub, "name": e["name"], "file": e["file"],
                         "aliases": [str(a) for a in (e.get("aliases") or [])],
                         "card": card, "appearance": _appearance(text)})
-    return out
+    _ENT_CACHE[key] = (sig, out)
+    return copy.deepcopy(out)
 
 
 def _appearance(text):
@@ -920,9 +958,18 @@ def _is_nsfw(st):
 
 
 def sheet_index(path, show_nsfw=False):
-    """給介面用：分類樹與每個樣式的簡短資訊。"""
-    styles = load_sheet(path)
+    """給介面用：分類樹與每個樣式的簡短資訊。內建的「基本畫風」排在最前面（沒有樣式表也有）。"""
+    try:
+        styles = load_sheet(path)
+    except IllustError:
+        styles = []
     out, cats = [], {}
+    for st in base_styles.styles():
+        out.append({"name": st["name"], "zh": st["zh"], "en": st["en"], "categories": st["categories"],
+                    "prompt": st["prompt"].replace("\\", ""), "natural": "", "base": True, "group": st["group"],
+                    "multi": st["multi"], "note": st["note"]})
+        for c in st["categories"]:
+            cats[c] = cats.get(c, 0) + 1
     for st in styles:
         if not show_nsfw and _is_nsfw(st):
             continue
@@ -1307,7 +1354,7 @@ def assemble(spec, cfg, sheet_path=None):
                                                NO_HUMANS_NEG if no_humans else ""] if x))
     if texts:   # 負面提示詞裡和文字有關的詞會跟要放的字互相抵消
         neg = ", ".join(t for t in neg.split(", ") if t and not TEXT_NEG.match(t.strip("() ").split(":")[0]))
-    styles = spec.get("styles") or []
+    base_names, styles = base_styles.split(spec.get("styles") or [])
     if styles and sheet_path:
         core, sneg, used = apply_styles(core, "", styles, sheet_path, spec.get("style_source") or cfg.get("style_source", "prompt"),
                                         int(spec.get("seed") or 0) if str(spec.get("seed") or "").lstrip("-").isdigit() else 0)
@@ -1315,6 +1362,11 @@ def assemble(spec, cfg, sheet_path=None):
             neg = normalize_tags(neg + ", " + sneg)
     else:
         used = []
+    # 基本畫風（短標籤）一律放在整段提示詞的最前面，力道最大
+    front = base_styles.tags(base_names)
+    if front:
+        core = (front + ", " + core) if fmt == "tags" else ((front + ".\n" + core) if core else front + ".")
+        used = base_names + used
     return {"positive": core, "negative": neg, "styles_used": used}
 
 

@@ -383,3 +383,53 @@
 
 /* ── 關係圖容器 .graph（graph.js） ── */
 .graph { position: relative; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-elev); overflow: hidden; }
+
+/* ── 可摺疊色塊區塊（FE.section） ── */
+.fe-sec { border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: var(--radius); background: var(--bg-elev); box-shadow: var(--shadow-1); }
+.fe-sec-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 14px; border-radius: var(--radius) var(--radius) 0 0; background: var(--bg-sunken); cursor: pointer; text-align: left; user-select: none; box-sizing: border-box; }
+.fe-sec-head:hover { filter: brightness(.985); }
+.fe-sec-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.fe-sec-caret { flex: none; font-size: .78em; color: var(--fg-muted); transition: transform var(--t-fast); }
+.fe-sec.is-collapsed .fe-sec-caret { transform: rotate(-90deg); }
+.fe-sec-title { font-weight: 700; font-size: .95rem; }
+.fe-sec-sub { color: var(--fg-muted); font-size: .82rem; font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-sec-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.fe-sec-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+.fe-sec.is-collapsed .fe-sec-body { display: none; }
+.fe-sec.is-collapsed .fe-sec-head { border-radius: var(--radius); }
+.fe-sec--accent { border-left-color: var(--accent); }
+.fe-sec--accent > .fe-sec-head { background: var(--accent-soft); }
+.fe-sec--accent > .fe-sec-head .fe-sec-title { color: var(--accent); }
+.fe-sec--ok { border-left-color: var(--ok); }
+.fe-sec--ok > .fe-sec-head { background: var(--ok-soft); }
+.fe-sec--ok > .fe-sec-head .fe-sec-title { color: var(--ok); }
+.fe-sec--info { border-left-color: var(--info); }
+.fe-sec--info > .fe-sec-head { background: var(--info-soft); }
+.fe-sec--info > .fe-sec-head .fe-sec-title { color: var(--info); }
+.fe-sec--warn { border-left-color: var(--warn); }
+.fe-sec--warn > .fe-sec-head { background: var(--warn-soft); }
+.fe-sec--warn > .fe-sec-head .fe-sec-title { color: var(--warn); }
+.fe-sec--err { border-left-color: var(--err); }
+.fe-sec--err > .fe-sec-head { background: var(--err-soft); }
+.fe-sec--err > .fe-sec-head .fe-sec-title { color: var(--err); }
+
+/* ── 設定說明小鈕（FE.helpTip） ── */
+.fe-help-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; padding: 0; margin-left: 5px;
+  border-radius: 50%; border: 1px solid var(--line-strong);
+  background: var(--bg-sunken); color: var(--fg-muted);
+  font-size: 11px; font-weight: 700; line-height: 1;
+  cursor: pointer; vertical-align: middle; flex: none;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+.fe-help-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.fe-help-body { display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-sm); line-height: 1.65; }
+.fe-help-blk { padding: 8px 10px; border-radius: var(--radius); background: var(--bg-sunken); border-left: 3px solid var(--line-strong); }
+.fe-help-blk.is-rec { background: var(--ok-soft); border-left-color: var(--ok); }
+.fe-help-blk.is-warn { background: var(--warn-soft); border-left-color: var(--warn); }
+.fe-help-lbl { font-weight: 700; font-size: var(--fs-xs); color: var(--fg-muted); margin-bottom: 3px; }
+.fe-help-blk.is-rec .fe-help-lbl { color: var(--ok); }
+.fe-help-blk.is-warn .fe-help-lbl { color: var(--warn); }
+.fe-help-p { margin: 0 0 4px; color: var(--fg); }
+.fe-help-p:last-child { margin-bottom: 0; }

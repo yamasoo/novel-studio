@@ -40,6 +40,7 @@ ROLE_LABELS = {
 
 DEFAULT_CONFIG = {
     "server_bin": "",
+    "basalt_bin": "",
     "host": "127.0.0.1",
     "port": 8080,
     "auto_start": True,
@@ -71,6 +72,57 @@ DEFAULT_CONFIG = {
 
 UNIFIED_MODELS = [
     # ── 小說寫作 / 看圖創作（依顯卡分級標示） ──
+    {
+        "id": "gemma4_26b_a4b_uncensored_basalt",
+        "kind": "writing",
+        "name": "Gemma-4-26B-A4B-Uncensored（Basalt NVFP4-F8，16GB 寫作旗艦）",
+        "tag": "長篇敘事旗艦・無審查・Basalt 專用",
+        "gpu_tier": "推薦顯卡：16GB VRAM（RTX 5060 Ti 16G / 5070 Ti+，需 Basalt 0.6.0+）",
+        "vram": "約 14–16 GB（含自動動態分流）",
+        "size_mb": 17600,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "TrevorJS_gemma-4-26B-A4B-it-uncensored-NVFP4-F8.basalt",
+                "url": "https://huggingface.co/geoffsym/TrevorJS_gemma-4-26B-A4B-it-uncensored-basalt/resolve/main/TrevorJS_gemma-4-26B-A4B-it-uncensored-NVFP4-F8.basalt",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "gemma4_26b_a4b_heretic_iq4xs",
+        "kind": "writing",
+        "name": "Gemma-4-26B-A4B-Heretic（IQ4_XS GGUF，llama.cpp 旗艦）",
+        "tag": "Heretic 去拒絕・MoE 3.8B 激活・無審查",
+        "gpu_tier": "推薦顯卡：16GB VRAM（可搭 --n-cpu-moe 分流）或 24GB VRAM 全載入",
+        "vram": "約 15–17 GB（含 KV Cache）",
+        "size_mb": 14440,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "gemma-4-26B-A4B-it-ultra-uncensored-heretic.IQ4_XS.gguf",
+                "url": "https://huggingface.co/mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF/resolve/main/gemma-4-26B-A4B-it-ultra-uncensored-heretic.IQ4_XS.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
+    {
+        "id": "gemma4_12b_abl_q6k",
+        "kind": "writing",
+        "name": "Gemma-4-12B-Abliterated（Q6_K GGUF，16GB 全 VRAM 長文）",
+        "tag": "全 VRAM 零分流・可開 32K+ 上下文・無審查",
+        "gpu_tier": "推薦顯卡：12–16GB VRAM（RTX 4060 Ti 16G / 5070 Ti / 4080+）",
+        "vram": "約 10–12 GB",
+        "size_mb": 10025,
+        "files": [
+            {
+                "role": "model",
+                "relpath": "gemma-4-12B-it-abliterated-uncensored.Q6_K.gguf",
+                "url": "https://huggingface.co/mradermacher/gemma-4-12B-it-abliterated-uncensored-GGUF/resolve/main/gemma-4-12B-it-abliterated-uncensored.Q6_K.gguf",
+                "min_bytes": 1000 * 1024 * 1024,
+            }
+        ],
+    },
     {
         "id": "qwen3_14b_abl_q5km",
         "kind": "writing",
@@ -335,6 +387,7 @@ def _deep_merge_cfg(raw):
     reuse_raw = str((raw or {}).get("reuse_external") or "ask").strip().lower()
     out = {
         "server_bin": str((raw or {}).get("server_bin") or "").strip(),
+        "basalt_bin": str((raw or {}).get("basalt_bin") or "").strip(),
         "host": str((raw or {}).get("host") or "127.0.0.1").strip() or "127.0.0.1",
         "port": int((raw or {}).get("port") or 8080),
         "auto_start": (raw or {}).get("auto_start", True) is not False,
@@ -383,7 +436,7 @@ def load_config(root):
 def save_config(root, patch):
     cur = load_config(root)
     if isinstance(patch, dict):
-        for k in ("server_bin", "host", "port", "auto_start", "reuse_external", "idle_unload_minutes"):
+        for k in ("server_bin", "basalt_bin", "host", "port", "auto_start", "reuse_external", "idle_unload_minutes"):
             if k in patch:
                 cur[k] = patch[k]
         if isinstance(patch.get("roles"), dict):
@@ -434,6 +487,13 @@ def _start_watchdog_once():
 
 
 def probe_alive(host, port, timeout=1.2):
+    # Windows 本機未開埠時 urllib 逐一試兩個路徑會疊加連線逾時；先用短逾時 TCP 探測快速判定。
+    import socket
+    try:
+        with socket.create_connection((host, int(port)), timeout=min(float(timeout), 0.25)):
+            pass
+    except OSError:
+        return False
     opener = _no_proxy_opener()
     for path in ("/health", "/v1/models"):
         url = "http://%s:%d%s" % (host, int(port), path)
@@ -509,7 +569,7 @@ def _find_llama_pids_on_port(port):
                 timeout=5,
             )
             first_col = info.strip().split(",")[0].strip('"').lower()
-            if "llama-server" in first_col or first_col.startswith("llama"):
+            if "llama-server" in first_col or first_col.startswith("llama") or first_col.startswith("basalt"):
                 verified.append(pid)
         except Exception:
             continue
@@ -587,6 +647,142 @@ def confirm_use_external(root=None, host=None, port=None):
 
 _TRANSLATION_ONLY_HINTS = ("hy-mt", "hunyuan-mt", "sakura-")
 _VLM_ONLY_HINTS = ("joycaption", "mmproj")
+_LLAMA_ONLY_VAL_FLAGS = {"-ngl", "--n-gpu-layers", "-c", "--ctx-size", "-fa", "--flash-attn", "-ctk", "--cache-type-k", "-ctv", "--cache-type-v", "-np", "--parallel", "--mmproj", "-m", "--model", "--host", "--port"}
+
+
+def _is_basalt_model(path):
+    return str(path or "").strip().lower().endswith(".basalt")
+
+
+def _is_basalt_bin(path):
+    s = str(path or "").strip()
+    return bool(s) and Path(s).stem.lower().startswith("basalt")
+
+
+def _basalt_root(basalt_bin):
+    s = str(basalt_bin or "").strip()
+    if not s:
+        return None
+    p = Path(s).resolve()
+    return p.parent.parent if p.parent.name.lower() == "bin" else p.parent
+
+
+def _find_matching_basalt_config(basalt_bin, target_model):
+    broot = _basalt_root(basalt_bin)
+    if not broot:
+        return None
+    cfg_file = broot / "basalt_config.json"
+    if not cfg_file.is_file():
+        return None
+    target_name = Path(str(target_model or "")).name.lower()
+    if not target_name:
+        return None
+    try:
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    models = data.get("models") if isinstance(data, dict) else None
+    if isinstance(models, list):
+        for item in models:
+            m = item.get("model") if isinstance(item, dict) else ""
+            if m and Path(str(m)).name.lower() == target_name:
+                return cfg_file
+    return None
+
+
+def _filter_basalt_args(use_args):
+    if not use_args:
+        return []
+    tokens = shlex.split(use_args, posix=(os.name != "nt"))
+    out = []
+    skip_next = False
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        i += 1
+        if skip_next:
+            skip_next = False
+            continue
+        low = tok.lower()
+        if low in ("-c", "--ctx-size"):
+            if i < len(tokens):
+                out.extend(["--max-context", tokens[i]])
+                i += 1
+            continue
+        if low.startswith(("-c=", "--ctx-size=")):
+            val = tok.split("=", 1)[1]
+            if val:
+                out.extend(["--max-context", val])
+            continue
+        if low in _LLAMA_ONLY_VAL_FLAGS:
+            skip_next = True
+            continue
+        if any(low.startswith(flag + "=") for flag in _LLAMA_ONLY_VAL_FLAGS):
+            continue
+        if tok.startswith("--"):
+            out.append(tok)
+            if "=" not in tok and i < len(tokens) and not tokens[i].startswith("-"):
+                out.append(tokens[i])
+                i += 1
+    return out
+
+
+def _build_launch_spec(
+    cfg,
+    *,
+    target_model,
+    target_mmproj="",
+    use_args="",
+    host="127.0.0.1",
+    port=8080,
+    server_bin_override=None,
+    basalt_bin_override=None,
+):
+    use_basalt = _is_basalt_model(target_model) or _is_basalt_bin(server_bin_override or "")
+    if use_basalt:
+        exe = (
+            str(basalt_bin_override or "").strip()
+            or (str(server_bin_override or "").strip() if _is_basalt_bin(server_bin_override) else "")
+            or str(cfg.get("basalt_bin") or "").strip()
+        )
+        if not exe or not Path(exe).is_file():
+            raise LlamaHubError("找不到 basalt.exe 執行檔：請至設定頁「本機引擎與模型中心」填入 Basalt 路徑")
+        broot = _basalt_root(exe) or Path(exe).resolve().parent
+        matched_cfg = _find_matching_basalt_config(exe, target_model)
+        if matched_cfg:
+            cmd = [exe, "serve", "--config", str(matched_cfg), "--host", host, "--port", str(port), "--fit-max-tokens"]
+        else:
+            extra = _filter_basalt_args(use_args)
+            extra_low = {t.split("=", 1)[0].lower() for t in extra}
+            cmd = [exe, "serve", target_model, "--host", host, "--port", str(port)]
+            if "--max-context" not in extra_low:
+                cmd.extend(["--max-context", "32768"])
+            if "--fit-max-tokens" not in extra_low:
+                cmd.append("--fit-max-tokens")
+            cmd.extend(extra)
+        return {
+            "engine": "basalt",
+            "exe": exe,
+            "cmd": cmd,
+            "cwd": str(broot),
+            "config_file": str(matched_cfg) if matched_cfg else "",
+        }
+
+    exe = str(server_bin_override or cfg.get("server_bin") or "").strip()
+    if not exe or not Path(exe).is_file():
+        raise LlamaHubError("找不到 llama-server 執行檔：請至設定頁「本機引擎與模型中心」填入路徑")
+    cmd = [exe, "-m", target_model, "--host", host, "--port", str(port)]
+    if target_mmproj:
+        cmd.extend(["--mmproj", target_mmproj])
+    if use_args:
+        cmd.extend(shlex.split(use_args, posix=(os.name != "nt")))
+    return {
+        "engine": "llama.cpp",
+        "exe": exe,
+        "cmd": cmd,
+        "cwd": str(Path(exe).resolve().parent),
+        "config_file": "",
+    }
 
 
 def _find_default_gguf(models_dir, role="writing"):
@@ -632,6 +828,9 @@ def status(root=None, models_dir=None):
         "base_url": "http://%s:%d/v1" % (host, port),
         "server_bin": cfg["server_bin"],
         "bin_exists": bool(cfg["server_bin"] and Path(cfg["server_bin"]).is_file()),
+        "basalt_bin": cfg["basalt_bin"],
+        "basalt_exists": bool(cfg["basalt_bin"] and Path(cfg["basalt_bin"]).is_file()),
+        "engine": _META.get("engine", "") if managed else "",
         "running": alive or managed,
         "ready": alive,
         "managed": managed,
@@ -660,6 +859,7 @@ def start(
     mmproj_path_override=None,
     args_override=None,
     server_bin_override=None,
+    basalt_bin_override=None,
     host_override=None,
     port_override=None,
     models_dir=None,
@@ -749,41 +949,51 @@ def start(
                     % (port, Path(target_model).name)
                 )
 
-        if not server_bin or not Path(server_bin).is_file():
-            raise LlamaHubError("找不到 llama-server 執行檔：請至設定頁「本機引擎與模型中心」填入路徑")
         if not target_model or not Path(target_model).is_file():
             if role_key in ("writing", "picwrite_llm"):
                 raise LlamaHubError(
-                    "尚未指定「%s」的 .gguf 模型（系統已自動避開翻譯專用模型）。請至「設定 → 本機引擎與模型庫 → 小說寫作 LLM」下載或套用寫作模型！"
+                    "尚未指定「%s」的模型檔（.gguf / .basalt）。請至「設定 → 本機引擎與模型庫」下載或套用寫作模型！"
                     % ROLE_LABELS.get(role_key, role_key)
                 )
-            raise LlamaHubError("找不到 .gguf 模型檔：%s" % (target_model or "（尚未指定）"))
-        if target_mmproj and not Path(target_mmproj).is_file():
+            raise LlamaHubError("找不到模型檔（.gguf / .basalt）：%s" % (target_model or "（尚未指定）"))
+        if target_mmproj and not _is_basalt_model(target_model) and not Path(target_mmproj).is_file():
             raise LlamaHubError("找不到視覺投影檔（mmproj）：%s" % target_mmproj)
+
+        spec = _build_launch_spec(
+            cfg,
+            target_model=target_model,
+            target_mmproj="" if _is_basalt_model(target_model) else target_mmproj,
+            use_args=use_args,
+            host=host,
+            port=port,
+            server_bin_override=server_bin_override,
+            basalt_bin_override=basalt_bin_override,
+        )
+        engine_label = "Basalt" if spec["engine"] == "basalt" else "llama-server"
 
         if _proc_running():
             _stop_locked()
 
-        cmd = [server_bin, "-m", target_model, "--host", host, "--port", str(port)]
-        if target_mmproj:
-            cmd.extend(["--mmproj", target_mmproj])
-        if use_args:
-            cmd.extend(shlex.split(use_args, posix=(os.name != "nt")))
-
         kwargs = {
             "stdout": subprocess.DEVNULL,
             "stderr": subprocess.DEVNULL,
-            "cwd": str(Path(server_bin).resolve().parent),
+            "cwd": spec["cwd"],
         }
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
         try:
-            _PROC = subprocess.Popen(cmd, **kwargs)
+            _PROC = subprocess.Popen(spec["cmd"], **kwargs)
         except OSError as err:
             _PROC = None
-            raise LlamaHubError("啟動 llama-server 失敗：%s" % err)
-        _META = {"role": role_key, "model_path": target_model, "mmproj_path": target_mmproj, "port": port}
+            raise LlamaHubError("啟動 %s 失敗：%s" % (engine_label, err))
+        _META = {
+            "engine": spec["engine"],
+            "role": role_key,
+            "model_path": target_model,
+            "mmproj_path": "" if spec["engine"] == "basalt" else target_mmproj,
+            "port": port,
+        }
         touch(cfg["idle_unload_minutes"])
         _start_watchdog_once()
 
@@ -791,15 +1001,21 @@ def start(
     while time.time() < deadline:
         if not _proc_running():
             code = _PROC.returncode if _PROC else -1
-            raise LlamaHubError("llama-server 啟動後異常結束（退出碼 %s），請檢查啟動參數與顯存" % code)
+            raise LlamaHubError("%s 啟動後異常結束（退出碼 %s），請檢查啟動參數與顯存" % (engine_label, code))
         if probe_alive(host, port, timeout=1.0):
             return status(root, models_dir)
         time.sleep(0.5)
-    raise LlamaHubError("等待 llama-server 就緒逾時（%d 秒）" % int(wait_seconds))
+    raise LlamaHubError("等待 %s 就緒逾時（%d 秒）" % (engine_label, int(wait_seconds)))
 
 
-def gpu_status():
-    """透過 nvidia-smi 讀取即時 GPU VRAM、負載與溫度（純標準庫，無 NVIDIA 顯卡時安全退回）。"""
+_GPU_CACHE = {"ts": 0.0, "data": None}
+
+
+def gpu_status(ttl=3.0):
+    """透過 nvidia-smi 讀取即時 GPU VRAM、負載與溫度（純標準庫，無 NVIDIA 顯卡時安全退回；附短 TTL 快取減少重複子行程）。"""
+    now = time.time()
+    if ttl > 0 and _GPU_CACHE["data"] is not None and (now - _GPU_CACHE["ts"]) < ttl:
+        return _GPU_CACHE["data"]
     try:
         kwargs = {"text": True, "errors": "replace", "timeout": 3}
         if os.name == "nt":
@@ -813,7 +1029,10 @@ def gpu_status():
             **kwargs,
         )
     except Exception:
-        return {"available": False, "gpus": []}
+        res = {"available": False, "gpus": []}
+        _GPU_CACHE["ts"] = now
+        _GPU_CACHE["data"] = res
+        return res
 
     gpus = []
     for line in out.splitlines():
@@ -837,11 +1056,17 @@ def gpu_status():
             "util_pct": round(util),
             "temp_c": round(temp),
         })
-    return {"available": bool(gpus), "gpus": gpus}
+    res = {"available": bool(gpus), "gpus": gpus}
+    _GPU_CACHE["ts"] = now
+    _GPU_CACHE["data"] = res
+    return res
 
 
-def models_status(models_dir):
+def models_status(models_dir, root=None):
     mdir = Path(models_dir)
+    cfg = load_config(root) if root else _deep_merge_cfg({})
+    basalt_bin = cfg.get("basalt_bin", "")
+    broot = _basalt_root(basalt_bin) if basalt_bin else None
     items = []
     known_ggufs = set()
     for info in UNIFIED_MODELS:
@@ -877,21 +1102,53 @@ def models_status(models_dir):
 
     custom_ggufs = []
     custom_mmprojs = []
+    basalt_models = []
+    seen_basalt = set()
     if mdir.is_dir():
         for f in sorted(mdir.glob("*.gguf")):
             if f.name in known_ggufs:
                 continue
-            entry = {"filename": f.name, "path": str(f), "size_mb": round(f.stat().st_size / 1048576.0, 1)}
+            entry = {
+                "filename": f.name,
+                "path": str(f),
+                "size_mb": round(f.stat().st_size / 1048576.0, 1),
+                "engine": "llama.cpp",
+            }
             if "mmproj" in f.name.lower():
                 custom_mmprojs.append(entry)
             else:
                 custom_ggufs.append(entry)
+
+    basalt_dirs = [mdir]
+    if broot:
+        for cand_dir in (broot / "models", broot):
+            if cand_dir.is_dir() and cand_dir not in basalt_dirs:
+                basalt_dirs.append(cand_dir)
+    for bdir in basalt_dirs:
+        if not bdir.is_dir():
+            continue
+        for f in sorted(bdir.glob("*.basalt")):
+            key = str(f.resolve()).lower()
+            if key in seen_basalt:
+                continue
+            seen_basalt.add(key)
+            has_cfg = bool(basalt_bin and _find_matching_basalt_config(basalt_bin, str(f)))
+            entry = {
+                "filename": f.name,
+                "path": str(f),
+                "size_mb": round(f.stat().st_size / 1048576.0, 1),
+                "engine": "basalt",
+                "has_config": has_cfg,
+            }
+            basalt_models.append(entry)
+            custom_ggufs.append(entry)
 
     return {
         "models_dir": str(mdir),
         "recommended": items,
         "custom_ggufs": custom_ggufs,
         "custom_mmprojs": custom_mmprojs,
+        "basalt_models": basalt_models,
     }
 
 
@@ -1054,7 +1311,7 @@ def build_router(root, get_ns_config_fn=None):
 
     @router.get("/models")
     def api_runtime_models():
-        return models_status(models_dir)
+        return models_status(models_dir, root=root_path)
 
     @router.post("/models/download")
     def api_runtime_download(body: dict = Body(...)):

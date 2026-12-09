@@ -180,8 +180,8 @@ def samples(book_dir, n=2):
     return out[:n]
 
 
-def feedback(book_dir, ev, n=0, lang=None):
-    """重寫用的指示：偏差的指標（目標／實際）、作者原句、輸出要求。"""
+def feedback(book_dir, ev, n=0, lang=None, min_chars=0):
+    """重寫用的指示：偏差的指標（目標／實際）、作者原句、篇幅保底、輸出要求。"""
     lang = lang or lang_mod.book_lang(book_dir)
     rows = deviating(ev)[:6]
     lines = [prompts.t(lang, "style_retry_head").strip(), ""]
@@ -192,6 +192,8 @@ def feedback(book_dir, ev, n=0, lang=None):
     ss = samples(book_dir)
     if ss:
         lines += ["", prompts.t(lang, "style_retry_samples", s1=ss[0], s2=ss[1] if len(ss) > 1 else ss[0])]
+    if min_chars and min_chars >= 400:
+        lines += ["", prompts.t(lang, "style_retry_keep_len", chars=min_chars)]
     lines += ["", prompts.t(lang, "style_retry_tail", n=n)]
     return "\n".join(lines)
 

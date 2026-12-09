@@ -562,6 +562,8 @@ mark { background: #f6d98b; color: inherit; border-radius: 2px; padding: 0 1px; 
 }
 
 /* ---------- 設定 → 插畫：色塊分區與可折疊 ComfyUI Profile 卡片 ---------- */
+.fe-sec { margin-bottom: 14px; }
+.fe-sec-body .f:last-child { margin-bottom: 0; }
 .ill-sec {
   margin-bottom: 14px;
   padding: 12px 14px;
@@ -624,3 +626,28 @@ details[open] > .ill-sec-summary::before { content: "▾"; }
   max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ill-prof-body { padding: 10px 12px; }
+
+/* 閱讀模式上方列：一行就好（全域 select 是 width:100%，在這裡會把列撐成好幾行）；版面設定可以收起來 */
+.br-topbar { flex-wrap: nowrap; padding: 6px 14px; }
+.br-topbar select.br-sel { width: auto; }
+.br-bar-main { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.br-bar-main .br-head-title { min-width: 0; }
+.br-controls { flex: 0 1 auto; justify-content: flex-end; }
+.br-controls[hidden] { display: none; }
+.br-bar-actions { flex: none; flex-wrap: nowrap; }
+.br-bar-toggle.active { background: var(--br-ink); color: var(--br-paper); }
+@media (max-width: 900px) {
+  .br-topbar { flex-wrap: wrap; }
+  .br-controls { order: 3; flex-basis: 100%; justify-content: flex-start; }
+}
+
+/* 進階搜尋與取代 */
+.rp-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.rp-match { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 3px 4px; border-radius: 6px; font-size: 13.5px; line-height: 1.7; cursor: pointer; }
+.rp-match:hover { background: var(--hover, rgba(0,0,0,.04)); }
+.rp-match input { margin-top: 5px; flex: none; }
+.rp-ctx del { color: #a33; background: rgba(200, 60, 60, .12); text-decoration: line-through; }
+.rp-ctx ins { color: #1f6f3a; background: rgba(40, 160, 80, .15); text-decoration: none; font-weight: 600; }
+.rp-adv > summary { cursor: pointer; font-size: 13px; color: var(--ink-2, #555); }
+.rp-hist { gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line, #ddd); }
+.rp-hist:last-child { border-bottom: 0; }

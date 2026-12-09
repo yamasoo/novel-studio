@@ -4,7 +4,8 @@ chapter:
 title:
 volume:
 unit:
-target_length:        # 空でもよい。空なら CLAUDE.md の既定値
+target_length:        # この章の目標文字数（空なら story-core.md の chapter_length）
+structure:            # 任意：bible/structure/ から適した章構成名を指定
 status: draft        # draft / approved / written
 ---
 
@@ -21,10 +22,12 @@ status: draft        # draft / approved / written
 - 読者に起こしたい主な感情： <!-- 満足／緊張／好奇心／切なさ／甘さ／もどかしさ（次章の爆発に向けて）… -->
 
 ## プロットポイント
-<!-- 起こるべきことを順に挙げる。一行に一点、「何が起こるか」を書き、本文の文にはしない。 -->
+<!-- 目標文字数に応じて 4〜8 個の場面ビートを順に挙げる（短章 3〜4、標準 5〜6、長章 7〜8）。抽象的な結果だけでなく「場所＋具体的な行動・対立・会話の焦点」を書く。 -->
 1.
 2.
 3.
+4.
+5.
 
 ## 登場人物
 -

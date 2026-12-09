@@ -1,6 +1,7 @@
 ---
 type: story-core
 title:
+chapter_length:
 status: draft
 ---
 

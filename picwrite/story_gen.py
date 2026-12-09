@@ -218,6 +218,21 @@ def _postprocess(text, lang, cfg):
     return out.strip()
 
 
+def _apply_custom_system_prompt(base_sys_prompt, opts, cfg, prov):
+    """套用作者自訂 System Prompt（支援僅本機模型或全部模型，以及附加或完全取代預設）。"""
+    wcfg = (cfg or {}).get("writing") or {}
+    custom_sys = str((opts or {}).get("system_prompt") or "").strip() or str(wcfg.get("system_prompt") or "").strip()
+    if not custom_sys:
+        return base_sys_prompt
+    scope = str((opts or {}).get("system_prompt_scope") or wcfg.get("system_prompt_scope") or "local").strip().lower()
+    if scope == "local" and not llm.is_local_url((prov or {}).get("base_url")):
+        return base_sys_prompt
+    mode = str((opts or {}).get("system_prompt_mode") or wcfg.get("system_prompt_mode") or "append").strip().lower()
+    if mode == "replace":
+        return custom_sys
+    return "%s\n\n【作者自訂系統指令（最高優先）】\n%s" % (base_sys_prompt, custom_sys)
+
+
 def generate_beat_sheet(
     project,
     cfg,
@@ -248,6 +263,7 @@ def generate_beat_sheet(
         "確保後續寫作時，前後張圖出現的相同外貌特徵會被鎖定為同一角色，且時間線與情緒自然連貫。\n\n"
         + _rating_instruction(eff_rating)
     )
+    sys_prompt = _apply_custom_system_prompt(sys_prompt, opts, cfg, prov)
     char_block = ("\n【作者指定角色與專名小卡（務必沿用）】\n%s\n" % char_sheet) if char_sheet else ""
     user_prompt = (
         "請根據以下 %d 張圖片的順序與視覺線索，規劃故事骨架：\n"
@@ -334,6 +350,7 @@ def generate_story(
         "%s"
         % (lang_rule, style["label"], style["guide"], pov_desc, _partner_instruction(opts), _rating_instruction(eff_rating))
     )
+    sys_prompt = _apply_custom_system_prompt(sys_prompt, opts, cfg, prov)
 
     if mode == "revise" and str(project.get("story_draft") or "").strip():
         existing = str(project.get("story_draft") or "").strip()
@@ -350,11 +367,13 @@ def generate_story(
     elif mode == "continue" and str(project.get("story_draft") or "").strip():
         existing = str(project.get("story_draft") or "").strip()
         char_part = ("\n\n【角色與專名對照（請保持一致）】\n%s" % char_sheet) if char_sheet else ""
+        inst = str(revise_instruction or "").strip()
+        inst_part = ("\n\n【作者指定的下一步續寫方向（務必依此推進）】\n%s" % inst) if inst else ""
         user_prompt = (
-            "以下是目前的故事草稿，請承接最後一段的語氣、人稱與劇情，繼續往下寫約 %d 字，讓故事有更完整的推進或收束：\n\n"
+            "以下是目前的故事草稿，請承接最後一段的語氣、人稱與劇情，繼續往下寫約 %d 字，讓故事有更完整的推進或收束：%s\n\n"
             "【參考畫面線索】\n%s%s\n\n"
             "【已有草稿（請接續往下寫，勿重複已寫內容）】\n%s"
-            % (words, scenes_block, char_part, existing[-6000:])
+            % (words, inst_part, scenes_block, char_part, existing[-6000:])
         )
     elif mode == "polish" and str(project.get("story_draft") or "").strip():
         existing = str(project.get("story_draft") or "").strip()

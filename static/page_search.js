@@ -67,6 +67,7 @@
     const form = h("form", { id: "search-form", class: "row", style: "flex-wrap:wrap;gap:10px" },
       input,
       h("button", { class: "primary" }, "搜尋"),
+      h("a", { class: "btn ghost", href: bookPath("/replace" + (q ? "?q=" + enc(q) : "")), title: "可以取代、可以選範圍與比對方式" }, "進階搜尋與取代"),
       h("div", { class: "row", style: "gap:12px;width:100%" },
         SEARCH_SCOPES.map(([k, l]) => h("label", { class: "cb", style: "margin:0" },
           h("input", { type: "checkbox", name: "sc", value: k, checked: scopes.includes(k) }),

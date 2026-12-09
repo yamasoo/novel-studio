@@ -27,12 +27,13 @@
       const g0 = gpus[0] || null;
       const vramTxt = g0 ? ` · ${g0.vram_used_gb}/${g0.vram_total_gb}G` : "";
       if (ll.ready) {
-        const name = (ll.loaded_model || "已連線").replace(/\.gguf$/i, "");
+        const name = (ll.loaded_model || "已連線").replace(/\.(gguf|basalt)$/i, "");
         const shortName = name.length > 22 ? name.slice(0, 22) + "…" : name;
+        const engName = ll.engine === "basalt" ? "Basalt" : "llama-server";
         pillEl.textContent = `● ${shortName}${vramTxt}`;
         pillEl.className = "btn sm";
         pillEl.style.borderColor = "var(--ok, #34c759)";
-        pillEl.title = `本機 llama-server 執行中（${ll.loaded_model || ""}），點擊開啟硬體與模型現況`;
+        pillEl.title = `本機 ${engName} 執行中（${ll.loaded_model || ""}），點擊開啟硬體與模型現況`;
         if (unloadBtn) unloadBtn.hidden = false;
       } else {
         pillEl.textContent = g0 ? `○ 本機待機${vramTxt}` : "○ 本機引擎";
@@ -124,21 +125,26 @@
   }
 
   async function renderRuntimeView(host, mode) {
-    let [st, cfg, models, jobsData] = await Promise.all([
-      FE.api(`${API}/status`),
-      FE.api(`${API}/config`),
-      FE.api(`${API}/models`),
-      FE.api(`${API}/jobs`),
-    ]);
+    let st = {};
+    let cfg = {};
+    let models = {};
+    let jobsData = { jobs: [] };
+    async function loadData() {
+      if (mode === "monitor") {
+        st = await FE.api(`${API}/status`);
+      } else {
+        [cfg, models, jobsData] = await Promise.all([
+          FE.api(`${API}/config`),
+          FE.api(`${API}/models`),
+          FE.api(`${API}/jobs`),
+        ]);
+      }
+    }
+    await loadData();
     let modelTab = "writing";
 
     async function reload() {
-      [st, cfg, models, jobsData] = await Promise.all([
-        FE.api(`${API}/status`),
-        FE.api(`${API}/config`),
-        FE.api(`${API}/models`),
-        FE.api(`${API}/jobs`),
-      ]);
+      await loadData();
       refreshTopbar();
       draw();
     }
@@ -180,24 +186,23 @@
       const runningJob = ((jobsData && jobsData.jobs) || []).find((j) => j.status === "running" || j.status === "queued");
 
       // 1. GPU / VRAM 即時遙測
-      const gpuCard = h("div", { class: "card" },
-        h("div", { class: "row", style: "justify-content:space-between;margin-bottom:8px" },
-          h("h2", {}, "GPU 與本機資源即時狀態"),
-          h("div", { class: "row", style: "gap:6px" },
-            h("button", { class: "btn sm", type: "button", onclick: () => reload().catch(fail) }, "重新整理"),
-            ll.ready
-              ? h("button", {
-                  class: "btn sm",
-                  type: "button",
-                  onclick: async () => {
-                    await FE.api(`${API}/llama/stop`, { method: "POST", body: {} });
-                    toast("已釋放本機 VRAM", "ok");
-                    await reload();
-                  },
-                }, "立即釋放 VRAM")
-              : null
-          )
+      const gpuCard = FE.section("GPU 與本機資源即時狀態", {
+        color: "accent", id: "ns-rt-gpu",
+        badge: h("div", { class: "row", style: "gap:6px" },
+          h("button", { class: "btn sm", type: "button", onclick: () => reload().catch(fail) }, "重新整理"),
+          ll.ready
+            ? h("button", {
+                class: "btn sm",
+                type: "button",
+                onclick: async () => {
+                  await FE.api(`${API}/llama/stop`, { method: "POST", body: {} });
+                  toast("已釋放本機 VRAM", "ok");
+                  await reload();
+                },
+              }, "立即釋放 VRAM")
+            : null
         ),
+      },
         gpus.length
           ? h("div", { style: "display:flex;flex-direction:column;gap:10px" },
               gpus.map((g) =>
@@ -218,7 +223,7 @@
             )
           : h("div", { class: "muted small" }, "未偵測到 nvidia-smi，無法顯示 NVIDIA GPU 遙測（不影響本機模型執行）。"),
         h("div", { class: "row", style: "margin-top:10px;gap:8px;flex-wrap:wrap" },
-          h("span", { class: "badge" }, ll.ready ? `llama-server 執行中：${ll.loaded_model || "已連線"}` : "llama-server 未啟動"),
+          h("span", { class: "badge" }, ll.ready ? `${ll.engine === "basalt" ? "Basalt" : "llama-server"} 執行中：${ll.loaded_model || "已連線"}` : "本機推論引擎未啟動"),
           ll.external ? h("span", { class: "badge" }, ll.external_reused ? "外部開啟（已確認直接使用）" : "外部開啟") : null,
           ll.active_role_label ? h("span", { class: "badge" }, `目前槽位：${ll.active_role_label}`) : null,
           ll.vision_active ? h("span", { class: "badge" }, "VLM 視覺投影已載入") : null,
@@ -279,14 +284,16 @@
       );
 
       // 2. 統一引擎與四槽位設定
-      const cfgCard = h("div", { class: "card" },
-        h("div", { class: "row", style: "justify-content:space-between;margin-bottom:8px" },
-          h("h2", {}, "全站唯一 llama-server 設定與槽位指派"),
-          h("button", { class: "primary", type: "button", onclick: () => saveCfg().catch(fail) }, "儲存本機引擎設定")
-        ),
+      const cfgCard = FE.section("全站本機引擎（llama-server / Basalt）設定與槽位指派", {
+        color: "accent", id: "ns-rt-engine", sub: ":" + (cfg.port || 8080),
+        badge: h("button", { class: "primary sm", type: "button", onclick: () => saveCfg().catch(fail) }, "儲存本機引擎設定"),
+      },
         h("div", { class: "grid g2" },
-          h("label", { class: "f" }, h("span", {}, "llama-server.exe 路徑（全站共用）"),
+          h("label", { class: "f" }, h("span", {}, "llama-server.exe 路徑（執行 .gguf 模型）"),
             h("input", { type: "text", value: cfg.server_bin || "", placeholder: "例如：D:\\llama.cpp\\llama-server.exe", oninput: (e) => { cfg.server_bin = e.target.value; } })
+          ),
+          h("label", { class: "f" }, h("span", {}, "basalt.exe 路徑（選填，執行 .basalt 模型）"),
+            h("input", { type: "text", value: cfg.basalt_bin || "", placeholder: "例如：D:\\Basalt\\bin\\basalt.exe（留空則僅用 llama.cpp）", oninput: (e) => { cfg.basalt_bin = e.target.value; } })
           ),
           h("label", { class: "f" }, h("span", {}, "連接埠（預設 8080）"),
             h("input", { type: "number", value: String(cfg.port || 8080), oninput: (e) => { cfg.port = Number(e.target.value) || 8080; } })
@@ -310,13 +317,13 @@
         ),
         Object.entries(roleLabels).map(([rk, rlbl]) => {
           const rc = roles[rk] || (roles[rk] = { model_path: "", mmproj_path: "", args: "" });
-          return h("div", { style: "margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px" },
-            h("strong", {}, rlbl),
-            h("div", { class: "grid g2", style: "margin-top:6px" },
-              h("label", { class: "f" }, h("span", {}, "模型檔（.gguf）"),
-                h("input", { type: "text", value: rc.model_path || "", placeholder: rk === "picwrite_llm" ? "留空自動共用「長篇寫作 LLM」" : "填入 .gguf 路徑或從下方一鍵套用", oninput: (e) => { rc.model_path = e.target.value; } })
+          const modelName = rc.model_path ? rc.model_path.split(/[\\/]/).pop() : "";
+          return FE.section(rlbl, { color: "info", id: "ns-rt-role-" + rk, collapsed: rk !== "writing", sub: modelName },
+            h("div", { class: "grid g2" },
+              h("label", { class: "f" }, h("span", {}, "模型檔（.gguf / .basalt）"),
+                h("input", { type: "text", value: rc.model_path || "", placeholder: rk === "picwrite_llm" ? "留空自動共用「長篇寫作 LLM」" : "填入 .gguf 或 .basalt 路徑，或從下方一鍵套用", oninput: (e) => { rc.model_path = e.target.value; } })
               ),
-              h("label", { class: "f" }, h("span", {}, "啟動參數"),
+              h("label", { class: "f" }, h("span", {}, "啟動參數（.basalt 自動優先使用 basalt_config.json）"),
                 h("input", { type: "text", value: rc.args || "", oninput: (e) => { rc.args = e.target.value; } })
               ),
               (rk === "vision_vlm" || rk === "writing" || rk === "picwrite_llm")
@@ -330,17 +337,52 @@
       );
 
       // 3. 全站統一模型下載中心
+      const basaltList = models.basalt_models || [];
       const modelTabs = [
         ["writing", "小說寫作 LLM"],
         ["translation", "翻譯 LLM"],
         ["vlm", "看圖反推 VLM"],
         ["wd14", "WD14 ONNX"],
+        ["basalt", basaltList.length ? `Basalt (${basaltList.length})` : "Basalt 本地"],
         ["custom", "自訂掃描"],
       ];
       const filteredModels = (models.recommended || []).filter((m) => m.kind === modelTab);
-      const modelsCard = h("div", { class: "card" },
-        h("h2", { style: "margin-bottom:8px" }, `全站統一模型庫（${models.models_dir || "models/"}）`),
-        h("div", { class: "tabs", style: "margin-bottom:10px" },
+      const renderLocalModelRow = (f) => {
+        const isBasalt = f.engine === "basalt" || /\.basalt$/i.test(f.filename || "");
+        const sizeLabel = f.size_mb >= 1024 ? `${(f.size_mb / 1024).toFixed(2)} GB` : `${f.size_mb} MB`;
+        return h("div", { class: "row", style: "justify-content:space-between;padding:8px;border:1px solid var(--line);border-radius:8px;flex-wrap:wrap;gap:6px" },
+          h("div", {},
+            h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+              h("strong", {}, f.filename),
+              isBasalt ? h("span", { class: "badge b-ok" }, "Basalt") : h("span", { class: "badge" }, "GGUF"),
+              f.has_config ? h("span", { class: "badge" }, "✓ basalt_config.json") : null
+            ),
+            h("div", { class: "muted small" }, `${sizeLabel} · ${f.path}`)
+          ),
+          h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+            h("button", { class: "btn sm", type: "button", onclick: () => { roles.writing.model_path = f.path; saveCfg(); } }, "設為寫作"),
+            h("button", { class: "btn sm", type: "button", onclick: () => { roles.picwrite_llm.model_path = f.path; saveCfg(); } }, "設為看圖寫作"),
+            h("button", { class: "btn sm", type: "button", onclick: () => { roles.translation.model_path = f.path; saveCfg(); } }, "設為翻譯"),
+            h("button", { class: "btn sm", type: "button", onclick: () => { roles.vision_vlm.model_path = f.path; saveCfg(); } }, "設為 VLM"),
+            h("button", {
+              class: "primary sm",
+              type: "button",
+              onclick: async () => {
+                try {
+                  toast(`啟動「${f.filename}」中…`, "info");
+                  await FE.api(`${API}/llama/start`, { method: "POST", body: { role: "writing", model_path: f.path, force_replace: true } });
+                  toast(`已啟動：${f.filename}`, "ok");
+                  await reload();
+                } catch (err) {
+                  fail(err);
+                }
+              },
+            }, "立即啟動")
+          )
+        );
+      };
+      const modelsCard = FE.section(`全站統一模型庫（${models.models_dir || "models/"}）`, { color: "ok", id: "ns-rt-models" },
+        h("div", { class: "tabs" },
           modelTabs.map(([id, lbl]) =>
             h("button", {
               class: "tab" + (modelTab === id ? " active" : ""),
@@ -349,21 +391,18 @@
             }, lbl)
           )
         ),
-        modelTab === "custom"
+        modelTab === "basalt"
+          ? h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+              basaltList.length === 0
+                ? h("div", { class: "muted small" }, "尚未掃描到 .basalt 模型檔。請於上方填入 basalt.exe 路徑並儲存，系統會自動掃描 Basalt 的 models/ 與本站 models/ 目錄。")
+                : basaltList.map(renderLocalModelRow)
+            )
+          : modelTab === "custom"
           ? h("div", { style: "display:flex;flex-direction:column;gap:8px" },
               ((models.custom_ggufs || []).length === 0 && (models.custom_mmprojs || []).length === 0)
-                ? h("div", { class: "muted small" }, "models/ 目錄內目前沒有其他自訂 .gguf 檔案。")
+                ? h("div", { class: "muted small" }, "models/ 與 Basalt 目錄內目前沒有其他自訂 .gguf / .basalt 檔案。")
                 : null,
-              (models.custom_ggufs || []).map((f) =>
-                h("div", { class: "row", style: "justify-content:space-between;padding:8px;border:1px solid var(--line);border-radius:8px;flex-wrap:wrap" },
-                  h("div", {}, h("strong", {}, f.filename), h("div", { class: "muted small" }, `${f.size_mb} MB`)),
-                  h("div", { class: "row", style: "gap:6px" },
-                    h("button", { class: "btn sm", type: "button", onclick: () => { roles.writing.model_path = f.path; saveCfg(); } }, "設為寫作"),
-                    h("button", { class: "btn sm", type: "button", onclick: () => { roles.translation.model_path = f.path; saveCfg(); } }, "設為翻譯"),
-                    h("button", { class: "btn sm", type: "button", onclick: () => { roles.vision_vlm.model_path = f.path; saveCfg(); } }, "設為 VLM")
-                  )
-                )
-              ),
+              (models.custom_ggufs || []).map(renderLocalModelRow),
               (models.custom_mmprojs || []).map((f) =>
                 h("div", { class: "row", style: "justify-content:space-between;padding:8px;border:1px solid var(--line);border-radius:8px" },
                   h("div", {}, h("strong", {}, f.filename), h("div", { class: "muted small" }, `mmproj · ${f.size_mb} MB`)),
@@ -446,15 +485,14 @@
       );
 
       // 4. 遠端與本機供應商總覽（唯讀彙整主 config.json）
-      const provsCard = h("div", { class: "card" },
-        h("div", { class: "row", style: "justify-content:space-between;margin-bottom:8px" },
-          h("h2", {}, "全站 AI 供應商現況（共用主設定與金鑰）"),
-          h("button", {
-            class: "btn sm",
-            type: "button",
-            onclick: () => { FE.store.set("settings.tab", "ai"); FE.go("#/settings"); },
-          }, "前往編輯供應商與金鑰")
-        ),
+      const provsCard = FE.section("全站 AI 供應商現況（共用主設定與金鑰）", {
+        color: "info", id: "ns-rt-provs", sub: String((st.providers || []).length),
+        badge: h("button", {
+          class: "btn sm",
+          type: "button",
+          onclick: () => { FE.store.set("settings.tab", "ai"); FE.go("#/settings"); },
+        }, "前往編輯供應商與金鑰"),
+      },
         h("div", { style: "display:flex;flex-direction:column;gap:6px" },
           (st.providers || []).map((p) =>
             h("div", { class: "row", style: "justify-content:space-between;padding:8px;border:1px solid var(--line);border-radius:8px;flex-wrap:wrap" },

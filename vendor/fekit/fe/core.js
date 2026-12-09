@@ -765,11 +765,126 @@
     return render(normHash(location.hash));
   }
 
+  /* ──────────────── 可摺疊色塊區塊 ──────────────── */
+
+  const SEC_COLORS = new Set(["accent", "ok", "info", "warn", "err"]);
+
+  function section(title, opts, ...children) {
+    const o = opts || {};
+    const color = SEC_COLORS.has(o.color) ? o.color : "neutral";
+    const prefix = o.storagePrefix !== undefined ? o.storagePrefix : "fe-sec:";
+    const key = o.id ? prefix + o.id : null;
+    let collapsed = !!o.collapsed;
+    if (key) {
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved === "1" || saved === "0") collapsed = saved === "1";
+      } catch { /* 儲存空間不可用就用預設 */ }
+    }
+    const setCollapsed = (next) => {
+      const want = !!next;
+      sec.classList.toggle("is-collapsed", want);
+      head.setAttribute("aria-expanded", String(!want));
+      if (key) {
+        try { localStorage.setItem(key, want ? "1" : "0"); } catch { /* 忽略 */ }
+      }
+      if (typeof o.onToggle === "function") o.onToggle(want);
+    };
+    const isInteractive = (t) => t && t.closest && t.closest("button,a,input,select,label");
+    const toggle = (ev) => {
+      if (ev && isInteractive(ev.target)) return;
+      setCollapsed(!sec.classList.contains("is-collapsed"));
+    };
+    const head = h("div", {
+      class: "fe-sec-head",
+      role: "button",
+      tabindex: "0",
+      "aria-expanded": String(!collapsed),
+      onclick: toggle,
+      onkeydown: (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          if (isInteractive(ev.target)) return;
+          ev.preventDefault();
+          setCollapsed(!sec.classList.contains("is-collapsed"));
+        }
+      },
+    },
+    h("span", { class: "fe-sec-caret", "aria-hidden": "true", "data-i18n-skip": "" }, "▾"),
+    h("span", { class: "fe-sec-title" }, title),
+    o.sub ? h("span", { class: "fe-sec-sub" }, o.sub) : null,
+    o.badge ? h("span", { class: "fe-sec-badge" }, o.badge) : null);
+
+    const extraClass = o.class || o.className || "";
+    const bodyClass = o.bodyClass ? "fe-sec-body " + o.bodyClass : "fe-sec-body";
+    const secProps = Object.assign({}, o.attrs || {}, {
+      class: ["fe-sec", "fe-sec--" + color, collapsed ? "is-collapsed" : "", extraClass].filter(Boolean).join(" "),
+    });
+    const sec = h("section", secProps, head, h("div", { class: bodyClass }, ...children));
+    sec._feSetCollapsed = setCollapsed;
+    return sec;
+  }
+
+  function setAllSections(root, collapsed) {
+    const el = resolveEl(root || document);
+    if (!el) return;
+    for (const sec of el.querySelectorAll(".fe-sec")) {
+      if (typeof sec._feSetCollapsed === "function") sec._feSetCollapsed(!!collapsed);
+    }
+  }
+
+  /* ──────────────── 設定說明小鈕（FE.helpTip） ──────────────── */
+
+  const helpRegistry = Object.create(null);
+
+  function registerHelpTips(map) {
+    if (map && typeof map === "object") Object.assign(helpRegistry, map);
+  }
+
+  function helpTip(keyOrInfo) {
+    const resolveInfo = () => {
+      const raw = typeof keyOrInfo === "function" ? keyOrInfo()
+        : (typeof keyOrInfo === "string" ? helpRegistry[keyOrInfo] : keyOrInfo);
+      return raw || null;
+    };
+    const renderBlock = (label, text, cls) => {
+      if (!text) return null;
+      const lines = Array.isArray(text) ? text : String(text).split("\n");
+      return h("div", { class: ["fe-help-blk", cls].filter(Boolean).join(" ") },
+        h("div", { class: "fe-help-lbl" }, label),
+        lines.map((ln) => h("p", { class: "fe-help-p" }, ln)));
+    };
+    return h("button", {
+      type: "button",
+      class: "fe-help-btn",
+      title: "點此查看說明與建議",
+      "aria-label": "說明與建議",
+      "data-i18n-skip": "",
+      onclick: (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const info = resolveInfo();
+        if (!info) return;
+        modal({
+          title: info.title || "設定說明",
+          body: h("div", { class: "fe-help-body" },
+            renderBlock("這是什麼", info.what),
+            renderBlock("為什麼要這樣設", info.why),
+            renderBlock("建議設定", info.recommend, "is-rec"),
+            renderBlock("常見異常", info.trouble, "is-warn")),
+          foot: (close) => [
+            h("button", { class: "btn btn-primary", type: "button", onclick: () => close(true) }, "知道了"),
+          ],
+        });
+      },
+    }, "?");
+  }
+
   /* ──────────────── 匯出 ──────────────── */
 
   window.FE = {
     version: "0.0.1",
     $, $$, h, svg,
+    section, setAllSections, helpTip, registerHelpTips,
     api, upload, ApiError,
     toast, fail, modal, confirm: confirmDialog,
     store, dirty,

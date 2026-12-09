@@ -406,8 +406,8 @@ class WorkbenchGateTest(unittest.TestCase):
         except (ImportError, RuntimeError):
             self.skipTest("TestClient 需要 httpx")
         import app as app_mod
-        with mock.patch.dict(app_mod.CONFIG, {"library": self.lib}):
-            c = TestClient(app_mod.app, base_url="http://127.0.0.1:8765")
+        with mock.patch.dict(app_mod.CONFIG, {"library": self.lib}), \
+                TestClient(app_mod.app, base_url="http://127.0.0.1:8765") as c:
             h = {"x-fe-token": app_mod.fe.token}
             r = c.get("/api/books")
             self.assertTrue(r.json()["shared_needs_migration"])
@@ -761,7 +761,7 @@ class TemplateStepTest(unittest.TestCase):
     def test_presets_by_display_name(self):
         from studio import shared
         names = [s["name"] for s in shared.list_structures(self.tmp) if s["origin"] == "preset"]
-        self.assertEqual(sorted(["三幕式", "起承轉合", "懸疑揭露", "壓抑爆發", "日常感情"]), names)
+        self.assertEqual(sorted(["三幕式", "起承轉合", "懸疑揭露", "壓抑爆發", "日常感情", "短章快節奏", "長章多線大高潮", "交鋒對決"]), names)
         self.assertTrue(shared.structure_path(self.tmp, "三幕式", "preset").endswith("three-act.md"))
         self.assertTrue(shared.structure_path(self.tmp, "three-act", "preset").endswith("three-act.md"))
         rel = shared.apply_structure(self.tmp, "三幕式", "preset", self.book)

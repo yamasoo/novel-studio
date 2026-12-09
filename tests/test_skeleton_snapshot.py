@@ -70,8 +70,11 @@ class SkeletonSnapshotTest(unittest.TestCase):
             }
         target = os.path.join(self.lib, "spawned")
         res = spawn.create(target, "示範新書", cards=2)
+        norm_res = {k: sorted(v) if isinstance(v, list) else v for k, v in res.items()}
+        if isinstance(norm_res.get("target"), str):
+            norm_res["target"] = norm_res["target"].replace(self.lib, "<LIB>").replace("\\", "/")
         got["spawn.create"] = {
-            "result": {k: sorted(v) if isinstance(v, list) else v for k, v in res.items()},
+            "result": norm_res,
             "tree": _tree(target),
         }
         return json.loads(json.dumps(got, ensure_ascii=False, default=str).replace(self.lib, "<LIB>"))

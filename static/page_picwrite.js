@@ -367,8 +367,22 @@
     let readerFontSize = FE.store.get("pw.fontSize", 17) || 17;
     let reviseInstruction = "";
     let selectedVersionId = "";
+    const globalWriting = (cfg && cfg.writing) || {};
     const opts = Object.assign(
-      { style: "light_novel", pov: "third", rating: "auto", words: 1500, use_beat_sheet: true, pacing_mode: "free", partner_mode: "pov_me", partner_desc: "", custom_instruction: "" },
+      {
+        style: "light_novel",
+        pov: "third",
+        rating: "auto",
+        words: 1500,
+        use_beat_sheet: true,
+        pacing_mode: "free",
+        partner_mode: "pov_me",
+        partner_desc: "",
+        custom_instruction: "",
+        system_prompt: "",
+        system_prompt_scope: globalWriting.system_prompt_scope || "local",
+        system_prompt_mode: globalWriting.system_prompt_mode || "append",
+      },
       proj.options || {}
     );
 
@@ -594,13 +608,13 @@
         h("div", { class: "row pw-tight" },
           h("button", { class: "primary", type: "button", disabled: imgs.length === 0, onclick: () => runGenerate("write").catch(fail) }, draftLen > 0 ? "✨ 從頭重新生成" : "✨ 生成小說"),
           h("button", { class: "btn", type: "button", disabled: imgs.length === 0, onclick: () => runGenerate("beat_only").catch(fail) }, "規劃角色與節拍表"),
-          h("button", { class: "btn", type: "button", disabled: draftLen === 0, onclick: () => runGenerate("continue").catch(fail) }, "續寫"),
+          h("button", { class: "btn", type: "button", disabled: draftLen === 0, onclick: () => runGenerate("continue", { revise_instruction: reviseInstruction }).catch(fail) }, "續寫"),
           h("button", { class: "btn", type: "button", disabled: draftLen === 0, onclick: () => runGenerate("polish").catch(fail) }, "潤飾去 AI 味")
         ),
         draftLen > 0
           ? h("div", { class: "pw-section", style: "padding:10px;gap:8px;background:var(--bg)" },
               h("div", { class: "row pw-tight", style: "justify-content:space-between" },
-                h("strong", { style: "font-size:13px" }, "依現有草稿定向改寫"),
+                h("strong", { style: "font-size:13px" }, "依現有草稿定向改寫／指定方向續寫"),
                 (proj.draft_versions && proj.draft_versions.length)
                   ? h("div", { class: "row pw-tight" },
                       h("select", {
@@ -632,58 +646,156 @@
               h("div", { class: "row pw-tight" },
                 h("input", {
                   type: "text", style: "flex:1;min-width:180px",
-                  placeholder: "依現有草稿定向改寫指令（例：加深動作細節、補男主台詞）",
+                  placeholder: "輸入改寫指令或下一步續寫方向（例：加深動作細節、照方向 B 推進劇情…）",
                   value: reviseInstruction,
                   oninput: (e) => { reviseInstruction = e.target.value; },
                 }),
-                h("button", { class: "primary sm", type: "button", onclick: () => runGenerate("revise", { revise_instruction: reviseInstruction }).catch(fail) }, "✏️ 依指令改寫")
+                h("button", { class: "primary sm", type: "button", onclick: () => runGenerate("revise", { revise_instruction: reviseInstruction }).catch(fail) }, "✏️ 依指令改寫"),
+                h("button", { class: "btn sm", type: "button", onclick: () => runGenerate("continue", { revise_instruction: reviseInstruction }).catch(fail) }, "✍️ 依指令續寫")
               )
             )
           : null,
-        h("details", { open: Boolean((proj.character_sheet || "").trim()) },
-          h("summary", { class: "row pw-tight", style: "cursor:pointer;list-style:none" },
-            h("span", { class: "pw-muted" }, "角色與專名小卡"),
-            curBook
-              ? h("button", {
-                  class: "btn sm", type: "button",
-                  onclick: async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    try {
-                      const r = await FE.api(`${API}/projects/${encodeURIComponent(pid)}/import-ns-chars/${encodeURIComponent(curBook)}`, { method: "POST", body: {} });
-                      toast(`已從《${curBook}》載入 ${r.count} 位角色`, "ok");
-                      FE.route();
-                    } catch (err) {
-                      fail(err);
-                    }
-                  },
-                }, `從《${curBook}》載入角色`)
-              : null
-          ),
+        FE.section("角色與專名小卡", {
+          color: "info", id: "ns-pw-chars", collapsed: !(proj.character_sheet || "").trim(),
+          badge: curBook
+            ? h("button", {
+                class: "btn sm", type: "button",
+                onclick: async () => {
+                  try {
+                    const r = await FE.api(`${API}/projects/${encodeURIComponent(pid)}/import-ns-chars/${encodeURIComponent(curBook)}`, { method: "POST", body: {} });
+                    toast(`已從《${curBook}》載入 ${r.count} 位角色`, "ok");
+                    FE.route();
+                  } catch (err) {
+                    fail(err);
+                  }
+                },
+              }, `從《${curBook}》載入角色`)
+            : null,
+        },
           h("textarea", {
-            style: "width:100%;min-height:76px;margin-top:6px",
+            style: "width:100%;min-height:76px",
             value: proj.character_sheet || "",
             onblur: (e) => { proj.character_sheet = e.target.value; patchProject({ character_sheet: e.target.value }); },
           })
         ),
-        proj.beat_sheet
-          ? h("details", { open: true },
-              h("summary", { class: "row pw-tight", style: "cursor:pointer;list-style:none" },
-                h("span", { class: "badge" }, `角色統一表與分鏡節拍（已產生・${proj.beat_sheet.trim().length} 字）`),
-                h("button", {
-                  class: "btn sm", type: "button",
-                  onclick: async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    proj.character_sheet = proj.beat_sheet;
-                    await patchProject({ character_sheet: proj.beat_sheet });
-                    toast("已同步到角色小卡", "ok");
-                    draw();
-                  },
-                }, "同步到角色小卡")
+        (() => {
+          const projSys = String(opts.system_prompt || "").trim();
+          const globSys = String(globalWriting.system_prompt || "").trim();
+          const activeSys = projSys || globSys;
+          const scopeLbl = (opts.system_prompt_scope || "local") === "all" ? "全部模型" : "僅本機";
+          const modeLbl = (opts.system_prompt_mode || "append") === "replace" ? "取代預設" : "附加預設";
+          const statusTxt = projSys
+            ? `已啟用・${scopeLbl}・${modeLbl}（${projSys.length} 字）`
+            : globSys
+              ? `沿用全域預設・${scopeLbl}・${modeLbl}（${globSys.length} 字）`
+              : "未設定";
+          return FE.section("自訂 System Prompt（本機／通用）", {
+            color: "warn", id: "ns-pw-sys", collapsed: !projSys,
+            badge: h("span", { class: "badge" + (activeSys ? " b-ok" : "") }, statusTxt),
+          },
+            h("div", { class: "row pw-tight", style: "flex-wrap:wrap" },
+              h("select", {
+                title: "套用對象",
+                onchange: (e) => {
+                  opts.system_prompt_scope = e.target.value;
+                  patchProject({ options: opts });
+                  draw();
+                },
+              },
+                h("option", { value: "local", selected: (opts.system_prompt_scope || "local") === "local" }, "僅套用於本機模型（Basalt / llama.cpp）"),
+                h("option", { value: "all", selected: opts.system_prompt_scope === "all" }, "套用於全部模型（含雲端 API）")
               ),
+              h("select", {
+                title: "套用方式",
+                onchange: (e) => {
+                  opts.system_prompt_mode = e.target.value;
+                  patchProject({ options: opts });
+                  draw();
+                },
+              },
+                h("option", { value: "append", selected: (opts.system_prompt_mode || "append") === "append" }, "附加在系統預設之後（推薦）"),
+                h("option", { value: "replace", selected: opts.system_prompt_mode === "replace" }, "完全取代系統預設 System Prompt")
+              ),
+              globSys && !projSys
+                ? h("button", {
+                    class: "btn sm",
+                    type: "button",
+                    title: "將目前的全域預設帶入下方編輯框，方便檢視、修改或另存",
+                    onclick: () => {
+                      opts.system_prompt = globSys;
+                      patchProject({ options: opts });
+                      toast("已帶入全域預設內容到編輯框", "ok");
+                      draw();
+                    },
+                  }, "帶入全域預設檢視／編輯")
+                : null,
+              h("button", {
+                class: "btn sm",
+                type: "button",
+                title: "存成看圖寫作的全域預設，之後新開專案留空時也會自動套用",
+                onclick: async () => {
+                  try {
+                    const nextVal = opts.system_prompt || "";
+                    if (!nextVal.trim() && globSys) {
+                      if (!(await feConfirm("目前編輯框為空，確定要清除原本的全域預設 System Prompt（" + globSys.length + " 字）嗎？"))) return;
+                    }
+                    const saved = await FE.api(`${API}/settings`, {
+                      method: "PUT",
+                      body: {
+                        writing: {
+                          system_prompt: nextVal,
+                          system_prompt_scope: opts.system_prompt_scope || "local",
+                          system_prompt_mode: opts.system_prompt_mode || "append",
+                        },
+                      },
+                    });
+                    Object.assign(globalWriting, (saved && saved.writing) || {});
+                    toast(nextVal.trim() ? "已將目前 System Prompt 設為看圖寫作全域預設" : "已清除全域預設 System Prompt", "ok");
+                    draw();
+                  } catch (err) {
+                    fail(err);
+                  }
+                },
+              }, "設為全域預設")
+            ),
+            h("textarea", {
+              style: "width:100%;min-height:92px",
+              placeholder: globSys
+                ? `留空將自動沿用全域預設（${globSys.length} 字）；在此輸入可覆寫本專案專用 System Prompt…`
+                : "填寫送入 role: system 的自訂指令（例如本機模型文風規範、禁用詞、人設與無審查寫作規則；新寫／改寫／續寫／潤飾全程生效）",
+              value: opts.system_prompt || "",
+              oninput: (e) => { opts.system_prompt = e.target.value; },
+              onblur: (e) => {
+                opts.system_prompt = e.target.value;
+                patchProject({ options: opts });
+                draw();
+              },
+            }),
+            (!projSys && globSys)
+              ? h("details", {},
+                  h("summary", { class: "pw-muted", style: "cursor:pointer;font-size:12px" }, `檢視目前生效中的全域預設內容（${globSys.length} 字）`),
+                  h("pre", {
+                    style: "white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto;padding:8px;margin-top:4px;border:1px solid var(--line);border-radius:6px;font-size:12px;background:var(--bg-soft, rgba(0,0,0,.03))",
+                  }, globSys)
+                )
+              : null
+          );
+        })(),
+        proj.beat_sheet
+          ? FE.section(`角色統一表與分鏡節拍（已產生・${proj.beat_sheet.trim().length} 字）`, {
+              color: "ok", id: "ns-pw-beats", collapsed: true,
+              badge: h("button", {
+                class: "btn sm", type: "button",
+                onclick: async () => {
+                  proj.character_sheet = proj.beat_sheet;
+                  await patchProject({ character_sheet: proj.beat_sheet });
+                  toast("已同步到角色小卡", "ok");
+                  draw();
+                },
+              }, "同步到角色小卡"),
+            },
               h("textarea", {
-                style: "width:100%;min-height:130px;margin-top:6px",
+                style: "width:100%;min-height:130px",
                 value: proj.beat_sheet || "",
                 onblur: (e) => { proj.beat_sheet = e.target.value; patchProject({ beat_sheet: e.target.value }); },
               })

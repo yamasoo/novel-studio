@@ -59,6 +59,7 @@ T = {
     "style_retry_head": "This chapter drifts from the book's style. Rewrite it once following the numbers below and the author's own sentences. Adjust only what can be measured (sentence length, paragraph rhythm, dialogue ratio, punctuation density); do not change the plot, names, events or facts already established.",
     "style_retry_line": "· {name}: target {target}, actual {actual} ({level})",
     "style_retry_samples": "The author's own sentences (match this voice):\n- {s1}\n- {s2}",
+    "style_retry_keep_len": "Keep roughly the original length (~{chars} words, at least 80%); adjust only sentence length, paragraphing, and cadence without cutting scenes or summarizing.",
     "style_retry_tail": "Output only the rewritten chapter (the first line is \"# 第{n}章 <title>\"), with no explanation.",
     "style_target_note": "These numbers are measured from this book. Keep them near the targets as you write (within about twenty percent); do not go by feel.",
     "json_no_files_tail": "You do not need to read or write any file. Your last message must contain only the JSON, with no explanation or code fence.",

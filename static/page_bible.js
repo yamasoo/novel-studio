@@ -677,6 +677,7 @@
           h("div", { class: "row" },
             h("span", { class: "nm" }, s.name),
             h("span", { class: "grow" }),
+            s.length_range ? h("span", { class: "badge", "data-i18n-skip": "" }, s.length_range) : null,
             s.default ? h("span", { class: "badge b-ok" }, "全書預設") : null),
           s.summary ? h("div", { class: "ds" }, s.summary) : null))
         : h("div", { class: "muted" },
@@ -727,7 +728,22 @@
       h("button", { onclick: () => Panel.openForm("preference") }, "記錄偏好"),
     ]);
     if (t === "drafts") btns.push(h("button", { class: "primary", onclick: () => Panel.openForm("promote_drafts") }, "草稿轉正式"));
-    if (t === "structure") btns.push(h("button", { onclick: () => FE.go("#/shared?t=structures") }, "到共用庫選結構"));
+    if (t === "structure") btns.push(
+      h("button", {
+        onclick: async () => {
+          try {
+            const res = await FE.api(B("/structures/apply-presets"), { method: "POST", signal });
+            const added = (res && res.added) || [];
+            FE.toast(added.length ? `已套用 ${added.length} 套預設結構` : "預設結構都已在本書中", "ok");
+            FE.route();
+          } catch (e) { FE.fail(e); }
+        },
+      }, "套用全部預設結構"),
+      h("button", { onclick: () => FE.go("#/shared?t=structures") }, "到共用庫選結構"));
+    if (t === "world" || t === "factions" || t === "core") btns.push(h("button", {
+      onclick: () => Panel.run("glossary_org", {}),
+      title: "把名詞表裡的地名、船艦、武器、組織等歸納成世界觀主題檔（出場 ≥ 5 章獨立成檔）並合併重複勢力；結果先存草稿，到「從正文建立設定」核對採用",
+    }, "從名詞表整理進設定集"));
     if (canDel) btns.push(h("button", { class: "danger", id: "bible-del" }, FE.t("刪除這份")));
     if (isEnt) btns.push(h("button", { onclick: () => rebuildBibleIndex(), title: "重新產生 bible/_index.md，給 novel-bible 先讀" }, "重建索引"));
     btns.push(h("button", { class: "primary", onclick: () => bibleGenDialog() }, "生成設定"));

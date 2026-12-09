@@ -205,11 +205,11 @@
         ? h("div", { class: "alert warn", style: "margin-bottom:12px" },
           h("span", { class: "t" }, "這本書已經有角色或伏筆資料。採用「設定」組時同名檔案會先備份，選「併入缺的段落」只補空白欄位與新段落（有衝突的收在檔尾「從正文反推（未併入，請核對）」），選「用反推版」才整份取代；大綱／追蹤預設保留現有，逐檔選了才動；章綱一律另存 outline/chapters/_reverse/，正式章綱不動。任何覆蓋都會先備份。"))
         : null,
-      h("div", { class: "card", style: "margin-bottom:14px" },
-        h("div", { class: "card-title" },
-          h("h2", {}, "1. 估算"),
-          h("span", { class: "muted small" }, `執行者：${Panel.provName()}（右側面板上方可以切換）`)),
-        h("div", { class: "grid g3", style: "margin-bottom:10px" },
+      FE.section("1. 估算", {
+        color: "info", id: "ns-rv-est", collapsed: nDraft > 0,
+        sub: `執行者：${Panel.provName()}（右側面板上方可以切換）`,
+      },
+        h("div", { class: "grid g3" },
           h("div", {},
             h("div", { class: "muted small" }, "要讀的章節"),
             h("div", { class: "big" }, `${est.chapters || 0} 章`),
@@ -230,12 +230,11 @@
             class: "ghost", id: "rv-est",
             onclick: () => FE.go(bookPath("/reverse" + (uptoInput.value ? "?upto=" + enc(uptoInput.value) : ""))),
           }, "重新估算"))),
-      h("div", { class: "card", style: "margin-bottom:14px" },
-        h("div", { class: "card-title" },
-          h("h2", {}, "2. 執行"),
-          h("span", { class: "muted small" },
-            (processed ? `已抽取 ${processed} 章（到第 ${Math.max(...st.processed)} 章）` : "還沒開始") + (st.done ? "，已產生草稿" : ""))),
-        h("div", { class: "muted small", style: "margin-bottom:10px" },
+      FE.section("2. 執行", {
+        color: "accent", id: "ns-rv-run", collapsed: nDraft > 0 && !!st.done,
+        sub: (processed ? `已抽取 ${processed} 章（到第 ${Math.max(...st.processed)} 章）` : "還沒開始") + (st.done ? "，已產生草稿" : ""),
+      },
+        h("div", { class: "muted small" },
           "中途停止或失敗都沒關係，下次按「繼續」會從斷的地方接著跑，已完成的章節不會重跑。想換範圍或正文改過很多，按「重新開始」（暫存會先備份）。"),
         h("div", { class: "row", style: "gap:8px" },
           h("button", {
@@ -245,10 +244,10 @@
           processed
             ? h("button", { class: "ghost danger", id: "rv-reset", disabled: busy, onclick: () => resetRun(signal) }, "重新開始")
             : null)),
-      h("div", { class: "card" },
-        h("div", { class: "card-title" },
-          h("h2", {}, "3. 核對草稿"),
-          h("span", { class: "muted small" }, nDraft ? `${nDraft} 份草稿` : "跑完之後草稿會出現在這裡")),
+      FE.section("3. 核對草稿", {
+        color: nDraft ? "warn" : "neutral", id: "ns-rv-drafts",
+        sub: nDraft ? `${nDraft} 份草稿` : "跑完之後草稿會出現在這裡",
+      },
         groups.map(([g, desc]) => {
           const items = dr[g] || [];
           return items.length ? groupCard([g, desc], items, docEl, signal) : null;

@@ -15,12 +15,18 @@ import shutil
 import time
 import urllib.request
 
-from . import contract, context, kb, lang as lang_mod, project, prompts, setup_flow, shared, textguard, tracking, volume
+from . import contract, context, kb, lang as lang_mod, migrate, project, prompts, setup_flow, shared, textguard, tracking, volume
 from . import fmkeys, layout, sections
 
-FILE_RE = re.compile(r"<<<\s*檔案\s+(.+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*結束\s*>>>", re.S)
-DEL_RE = re.compile(r"<<<\s*刪除\s+(.+?)\s*>>>")
-APPEND_RE = re.compile(r"<<<\s*追加\s+(.+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*結束\s*>>>", re.S)
+# 相容模型偶爾漏寫「檔案」（例如直接寫 <<<CLAUDE.md>>> 或 <<<bible/story-core.md>>>）、
+# 或使用簡體／英文標記（文件／档案／file、结束、删除）；省略前綴時僅接受 .md 路徑並排除保留指令字，
+# 避免誤吃 <<<追加 ...>>>、<<<刪除 ...>>> 或其他非檔案區塊。
+FILE_RE = re.compile(
+    r"<<<\s*(?:(?:檔案|档案|文件|file)\s+|(?!(?:追加|刪除|删除|結束|结束)(?:\s|>>>))(?=[^\r\n>]*?\.md[`'\"」]?\s*>>>))([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>",
+    re.S | re.I,
+)
+DEL_RE = re.compile(r"<<<\s*(?:刪除|删除)\s+([^\r\n>]+?)\s*>>>")
+APPEND_RE = re.compile(r"<<<\s*追加\s+([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>", re.S)
 APPEND_TARGETS = (layout.GLOSSARY,)   # 名詞表太大，只能用追加，不讓模型整份重寫
 GLOSSARY_REL = layout.GLOSSARY
 CLAIM_RE = re.compile(r"已(?:登錄|寫入|入庫|建立|新增|存入|更新|登記)")
@@ -105,9 +111,10 @@ def _norm(path):
 
 def parse_blocks(text):
     t = text.strip()
-    files = [(_norm(m.group(1)), m.group(2)) for m in FILE_RE.finditer(t)]
-    dels = [_norm(m.group(1)) for m in DEL_RE.finditer(t)]
-    report = DEL_RE.sub("", FILE_RE.sub("", APPEND_RE.sub("", t))).strip()
+    t_no_append = APPEND_RE.sub("", t)
+    files = [(_norm(m.group(1)), m.group(2)) for m in FILE_RE.finditer(t_no_append)]
+    dels = [_norm(m.group(1)) for m in DEL_RE.finditer(t_no_append)]
+    report = DEL_RE.sub("", FILE_RE.sub("", t_no_append)).strip()
     report = re.sub(r"\n{3,}", "\n\n", report)
     return files, dels, report
 
@@ -194,6 +201,7 @@ def apply_blocks(book_dir, files, dels, appends=None):
             verb = "新增"
         text, note = textguard.guard_text(book_dir, content.strip() + "\n")
         text = project.normalize_frontmatter(text)   # 舊檔的「欄名：」寫回半形
+        text = migrate.fm_rewrite(text)              # 模型寫出中文 frontmatter 鍵或固定值（如 status: 已確認）時轉成 v3 英文 ID
         text = project.ensure_role(text)             # 模型漏寫「定位」時補預設，不要留下空白的角色
         project.write_atomic(full, text)
         done.append("%s %s%s" % (verb, rel, ("（%s）" % note) if note else ""))
@@ -444,10 +452,46 @@ def spec_volume_outline(c, p):
     pk.add(1, "目前的 %s" % f, context.body(context.read(c.book, f)))
     pk.add(2, "其他卷綱", outline_files_text(c))
     pk.add(2, "伏筆總表", context.body(context.read(c.book, layout.FORESHADOWING)))
+    cat = shared.book_structure_catalog(c.book)
+    if cat:
+        pk.add(2, "本書可用的章節結構（依每章劇情性質與目標字數填入章綱 frontmatter 的 structure 欄位）", cat)
     add_book_core(pk, c)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_volume_outline"].format(v=v, file=f, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
     return "第%s卷卷綱" % v, task, pk, True
+
+
+def _card_length_guidance(book_dir):
+    """依本書預期每章字數（story-core.md 的 chapter_length 或預設值）計算建議情節點數量與寫法要求。"""
+    from . import native
+    lang = lang_mod.book_lang(book_dir)
+    target = native._core_target(book_dir)
+    if not target:
+        m = re.search(r"每章字數[：:]\s*(\d+)\s*[～~\-－到至]\s*(\d+)", context.read(book_dir, "CLAUDE.md"))
+        target = (int(m.group(1)) + int(m.group(2))) // 2 if m else prompts.pack(lang)["default_target"]
+    if lang == "en":
+        lo, hi, sc = (3, 4, "1-2") if target <= 1500 else ((5, 6, "2-3") if target <= 2500 else (7, 8, "3-4"))
+        return (
+            "Expected chapter length is ~%d words. Fill `target_length:` in each chapter card's frontmatter "
+            "(adjust up for climax chapters, down for bridge chapters), and write %d-%d concrete plot points "
+            "(%s scenes) per chapter — each stating the setting plus specific action, conflict, or dialogue focus "
+            "instead of a vague one-line summary. If an existing chapter card is provided, keep its main arc and "
+            "hook while expanding thin plot points to %d-%d beats."
+        ) % (target, lo, hi, sc, lo, hi)
+    if lang == "ja":
+        lo, hi, sc = (3, 4, "1〜2") if target <= 2000 else ((5, 6, "2〜3") if target <= 3200 else (7, 8, "3〜4"))
+        return (
+            "1章あたりの目標文字数は約 %d 文字です。各章カードの frontmatter に `target_length:` を記入し"
+            "（山場は多め、つなぎは少なめに調整可）、プロットポイントは %d〜%d 点（%s 場面）で具体的に書いてください。"
+            "各点には場所・具体的な行動・対立や会話の焦点を入れ、要約の一文だけで済ませないでください。"
+            "既存の章カードがある場合は大筋と引きを保ったまま %d〜%d 点へ具体化してください。"
+        ) % (target, lo, hi, sc, lo, hi)
+    lo, hi, sc = (3, 4, "1～2") if target <= 2000 else ((5, 6, "2～3") if target <= 3200 else (7, 8, "3～4"))
+    return (
+        "本書預期每章約 %d 字。請在每章章綱的 frontmatter 填入 `target_length:`（高潮章可略高、過渡章可略低），"
+        "並依此字數列出 %d～%d 個具體情節點（涵蓋 %s 個場景）——每點須寫明地點、具體動作、衝突或對話焦點，"
+        "避免只寫一句抽象結果導致正文太短。若上下文已有既有章綱，請保留原本主線與章末鉤子，將單薄的情節點細化至 %d～%d 點。"
+    ) % (target, lo, hi, sc, lo, hi)
 
 
 def spec_chapter_cards(c, p):
@@ -471,14 +515,18 @@ def spec_chapter_cards(c, p):
     _, prev = context.card_text(c.book, a - 1)
     pk.add(1, "前一章（第%d章）章綱" % (a - 1), context.body(prev))
     pk.add(2, "伏筆總表", context.body(context.read(c.book, layout.FORESHADOWING)))
+    cat = shared.book_structure_catalog(c.book)
+    if cat:
+        pk.add(2, "本書可用的章節結構（依每章劇情性質與目標字數填入章綱 frontmatter 的 structure 欄位）", cat)
     add_book_core(pk, c)
     note = (p.get("note") or "").strip()
     rule = prompts.cur()["contract_rule"]
+    len_rule = _card_length_guidance(c.book)
     if p.get("auto"):   # 整章自動流程：直接寫入，不先確認
         task = prompts.cur()["task_cards_auto"].format(a=a, b=b, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-        return "寫章綱 %d～%d" % (a, b), task + "\n\n" + rule, pk, False
+        return "寫章綱 %d～%d" % (a, b), task + "\n\n" + len_rule + "\n\n" + rule, pk, False
     task = prompts.cur()["task_cards"].format(a=a, b=b, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-    return "排章綱 %d～%d" % (a, b), task + "\n\n" + rule, pk, True
+    return "排章綱 %d～%d" % (a, b), task + "\n\n" + len_rule + "\n\n" + rule, pk, True
 
 
 def spec_volume_draft(c, p):
@@ -501,6 +549,9 @@ def spec_volume_draft(c, p):
         pk.add(1, "上一卷的卷末體檢草稿（%s）" % latest["name"],
                context.body(context.read(c.book, latest["rel"])))
     pk.add(2, "伏筆總表", context.body(context.read(c.book, layout.FORESHADOWING)))
+    cat = shared.book_structure_catalog(c.book)
+    if cat:
+        pk.add(2, "本書可用的章節結構（依每章劇情性質與目標字數填入章綱 frontmatter 的 structure 欄位）", cat)
     add_book_core(pk, c)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_volume_draft"].format(
@@ -776,7 +827,11 @@ def run_spec(c, p, spec, system, draft_only=False):
                 rounds += 1
                 instruction = P["gate_adjust"].format(note=(answer or "").strip())
             else:
-                # 作者按確認，但這一輪本來就只提案（confirm_rule）：請模型把檔案吐出來
+                # 若上一輪（提案或調整輪）模型已直接吐出完整檔案區塊，作者既已確認就直接寫入，
+                # 不必多叫一次模型（也避免模型誤以為要進下一階段而寫錯檔名）。
+                if files or dels or appends:
+                    break
+                # 作者按確認，且上一輪確實只給提案沒有檔案區塊：請模型把檔案吐出來
                 instruction = P["gate_write_now"]
             msgs = msgs + [{"role": "assistant", "content": out},
                            {"role": "user", "content": instruction}]

@@ -22,7 +22,7 @@
   ];
 
   function loadPrefs() {
-    const def = { layout: "spread", writing: "horizontal", fontSize: 18, lineHeight: 1.9, font: "serif", theme: "ivory" };
+    const def = { layout: "spread", writing: "horizontal", fontSize: 18, lineHeight: 1.9, font: "serif", theme: "ivory", barOpen: false };
     try {
       const saved = FE.store.get(STORE_KEY);
       return Object.assign(def, saved && typeof saved === "object" ? saved : {});
@@ -149,11 +149,9 @@
 
     sheet.append(viewport, spine, leftZone, rightZone);
 
-    const topBar = h("header", { class: "br-topbar" },
-      h("div", { class: "br-bar-group" },
-        chSel,
-        titleEl),
-      h("div", { class: "br-bar-group br-controls" },
+    // 版面設定預設收起來，上方只留一行（章節、標題、設定、離開）；按「Aa 版面」才展開
+    const barBtn = h("button", { class: "br-close-btn br-bar-toggle", type: "button", title: "顯示／收起版面設定" }, "Aa 版面");
+    const controls = h("div", { class: "br-bar-group br-controls" },
         h("div", { class: "br-seg" }, btnSingle, btnSpread),
         h("div", { class: "br-seg" }, btnHoriz, btnVert),
         fontSel,
@@ -167,8 +165,21 @@
           h("button", { type: "button", onclick: () => adjustLineHeight(-0.1) }, "−"),
           lhVal,
           h("button", { type: "button", onclick: () => adjustLineHeight(0.1) }, "+")),
-        themeSel,
+        themeSel);
+    const topBar = h("header", { class: "br-topbar" },
+      h("div", { class: "br-bar-group br-bar-main" },
+        chSel,
+        titleEl),
+      controls,
+      h("div", { class: "br-bar-group br-bar-actions" },
+        barBtn,
         h("button", { class: "br-close-btn", type: "button", title: "關閉閱讀模式（Esc）", onclick: () => close() }, "✕ 離開")));
+    const syncBar = () => {
+      controls.hidden = !prefs.barOpen;
+      barBtn.classList.toggle("active", Boolean(prefs.barOpen));
+      barBtn.setAttribute("aria-expanded", prefs.barOpen ? "true" : "false");
+    };
+    syncBar();
 
     const footBar = h("footer", { class: "br-footbar" },
       footPrevBtn,
@@ -353,6 +364,7 @@
       reflow(true, false);
     }
 
+    barBtn.onclick = () => { prefs.barOpen = !prefs.barOpen; savePrefs(prefs); syncBar(); reflow(true, false); };
     btnSingle.onclick = () => { prefs.layout = "single"; savePrefs(prefs); reflow(true, false); };
     btnSpread.onclick = () => { prefs.layout = "spread"; savePrefs(prefs); reflow(true, false); };
     btnHoriz.onclick = () => { prefs.writing = "horizontal"; savePrefs(prefs); reflow(true, false); };

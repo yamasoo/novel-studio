@@ -89,6 +89,9 @@ ACTIONS = {
         "group": "寫作", "label": "寫章節（自訂範圍、候選稿）",
         "fields": [{"key": "from", "label": "從第幾章", "type": "number"},
                    {"key": "to", "label": "到第幾章（最多三章）", "type": "number"},
+                   {"key": "points_per_call", "label": "每次寫幾個情節點（僅產候選稿）", "type": "select",
+                    "options": [["", "跟隨設定"], ["0", "一次寫整章"], ["1", "每次 1 個情節點"],
+                                ["2", "每次 2 個情節點"], ["4", "每次 4 個情節點"], ["8", "每次 8 個情節點"]]},
                    {"key": "note", "label": "這次的特別要求（選填）", "type": "textarea"}],
     },
     "revise": {

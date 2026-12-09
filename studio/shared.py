@@ -462,7 +462,8 @@ def _structure_info(path, origin):
     fm, _ = project.split_frontmatter(text)
     stem = os.path.splitext(os.path.basename(path))[0]
     name = str(fm.get("name") or stem) if origin == "preset" else stem       # 內建結構：檔名是 ID，名稱看 frontmatter
-    return {"name": name, "id": stem, "origin": origin, "scope": str(fm.get("scope") or ""), "summary": _summary(text),
+    return {"name": name, "id": stem, "origin": origin, "scope": str(fm.get("scope") or ""),
+            "length_range": str(fm.get("length_range") or ""), "summary": _summary(text),
             "default": fmkeys.value_en("default", fm.get("default")) in ("true", "True", "yes"), "lang": text_lang(text)}
 
 
@@ -609,9 +610,100 @@ def set_chapter_structure(book_dir, no, name):
     project.write_atomic(p, text)
 
 
-def structure_for(book_dir, no=None):
-    """回傳 (名稱, 內容, 來源說明)。章綱指定的優先，其次是全書預設。"""
-    from . import context
+_LEN_RANGE = re.compile(r"(\d[\d,]*)\s*[～~\-－–—到至]\s*(\d[\d,]*)")
+_PCT_CELL = re.compile(r"(\|\s*)(\d{1,3})\s*%(\s*\|)")
+
+
+def _parse_length_range(spec):
+    """解析 length_range（如 '1000-2200'、'<=2000'、'>=3500'），回傳 (lo, hi) 或 None。"""
+    s = str(spec or "").strip().replace("，", ",")
+    if not s:
+        return None
+    m = _LEN_RANGE.search(s)
+    if m:
+        lo, hi = int(m.group(1).replace(",", "")), int(m.group(2).replace(",", ""))
+        return (min(lo, hi), max(lo, hi))
+    m = re.match(r"^(<=|≤)\s*(\d[\d,]*)$", s)
+    if m:
+        return (0, int(m.group(2).replace(",", "")))
+    m = re.match(r"^(>=|≥)\s*(\d[\d,]*)$", s)
+    if m:
+        return (int(m.group(2).replace(",", "")), 10**9)
+    return None
+
+
+def annotate_structure_chars(text, target_length, lang="zh-TW"):
+    """把節拍表裡的百分比欄位補上對應字數估算（如 35% → 35%（約 1050 字））。"""
+    if not text or not target_length or target_length <= 0:
+        return text
+
+    def _repl(m):
+        pct = int(m.group(2))
+        approx = max(50, int(round(target_length * pct / 100.0 / 50.0) * 50))
+        if lang == "en":
+            note = " (approx. %d words)" % approx
+        elif lang == "ja":
+            note = "（約 %d 文字）" % approx
+        else:
+            note = "（約 %d 字）" % approx
+        return "%s%d%%%s%s" % (m.group(1), pct, note, m.group(3))
+
+    return _PCT_CELL.sub(_repl, text)
+
+
+def apply_all_presets(library, book_dir, default_name="起承轉合"):
+    """把內建的單章預設結構全部套用到這本書（已存在的略過；若原本沒有預設結構則將 default_name 設為預設）。"""
+    existing = {s["name"] for s in book_structures(book_dir)}
+    has_def = any(s["default"] for s in book_structures(book_dir))
+    added, skipped = [], []
+    if os.path.isdir(PRESET_DIR):
+        for f in sorted(os.listdir(PRESET_DIR)):
+            if not f.endswith(".md"):
+                continue
+            info = _structure_info(os.path.join(PRESET_DIR, f), "preset")
+            if "卷" in info["scope"] or "單元" in info["scope"]:
+                continue
+            name = info["name"]
+            if name in existing:
+                skipped.append(name)
+                continue
+            apply_structure(library, name, "preset", book_dir, make_default=False)
+            added.append(name)
+    if not has_def:
+        names = {s["name"] for s in book_structures(book_dir)}
+        if default_name in names:
+            set_book_default(book_dir, default_name)
+    return {"added": added, "skipped": skipped}
+
+
+def book_structure_catalog(book_dir):
+    """回傳本書可用章節結構的簡明清單（排章綱時給 AI 依章節性質與字數挑選 structure 欄位）。"""
+    items = [s for s in book_structures(book_dir) if "卷" not in s["scope"] and "單元" not in s["scope"]]
+    if not items:
+        return ""
+    lines = []
+    for s in items:
+        tags = []
+        if s["default"]:
+            tags.append("default")
+        if s.get("length_range"):
+            tags.append(s["length_range"])
+        meta = (" [" + ", ".join(tags) + "]") if tags else ""
+        lines.append("- `%s`%s: %s" % (s["name"], meta, s["summary"] or ""))
+    return "\n".join(lines)
+
+
+def structure_for(book_dir, no=None, target_length=None):
+    """回傳 (名稱, 內容, 來源說明)。優先序：章綱指定 → 依本章目標字數自動匹配 → 全書預設。"""
+    from . import context, lang as lang_mod
+    book_lang = lang_mod.book_lang(book_dir)
+
+    def _finish(name, raw_text, src):
+        body = clean_body(raw_text)
+        if target_length:
+            body = annotate_structure_chars(body, target_length, lang=book_lang)
+        return name, body, src
+
     name = None
     if no:
         card_path, card = context.card_text(book_dir, no)
@@ -621,10 +713,31 @@ def structure_for(book_dir, no=None):
     if name:
         p = os.path.join(book_dir, BOOK_STRUCT_DIR, name + ".md")
         if os.path.isfile(p):
-            return name, clean_body(project.read_text(p)), "章綱指定"
-    for s in book_structures(book_dir):
-        if s["default"]:
-            return s["name"], clean_body(project.read_text(os.path.join(book_dir, s["file"]))), "全書預設"
+            return _finish(name, project.read_text(p), "章綱指定")
+
+    all_s = book_structures(book_dir)
+    default_s = next((s for s in all_s if s["default"]), None)
+
+    if target_length and target_length > 0:
+        # 若全書預設有標字數區間且已涵蓋本章目標字數，優先維持全書預設；否則找最貼合目標字數的結構。
+        def_rng = _parse_length_range(default_s.get("length_range")) if default_s else None
+        if default_s and def_rng and def_rng[0] <= target_length <= def_rng[1]:
+            return _finish(default_s["name"], project.read_text(os.path.join(book_dir, default_s["file"])), "全書預設")
+        matches = []
+        for s in all_s:
+            if "卷" in s["scope"] or "單元" in s["scope"]:
+                continue
+            rng = _parse_length_range(s.get("length_range"))
+            if rng and rng[0] <= target_length <= rng[1]:
+                matches.append((rng[1] - rng[0], s))
+        if matches:
+            matches.sort(key=lambda x: x[0])
+            best = matches[0][1]
+            src = "依字數自動匹配" if book_lang == "zh-TW" else ("auto-matched by length" if book_lang == "en" else "文字数で自動選択")
+            return _finish(best["name"], project.read_text(os.path.join(book_dir, best["file"])), src)
+
+    if default_s:
+        return _finish(default_s["name"], project.read_text(os.path.join(book_dir, default_s["file"])), "全書預設")
     return None, "", ""
 
 

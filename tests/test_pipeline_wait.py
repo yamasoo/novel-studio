@@ -70,7 +70,9 @@ class WaitTimeoutTest(unittest.TestCase):
 
         def launch(action, params, pid):
             job = FakeJob()
-            threading.Timer(0.2, job.finish).start()
+            t = threading.Timer(0.2, job.finish)
+            t.daemon = True
+            t.start()
             return job
 
         p.h["launch"] = launch

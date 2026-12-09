@@ -54,10 +54,13 @@ DEFAULT_CONFIG = {
     "default_provider": "claude_code",
     "reconcile_before_write": True,     # 非 Claude 模型寫稿前先做定稿對帳
     "goal_check_after_write": True,     # 非 Claude 模型寫完候選稿後自動核對章綱
+    "write_points_per_call": 0,         # 產候選稿時每次呼叫寫幾個情節點（0＝一次寫整章；1/2/4/8＝分段接力寫完再組合）
     "pipeline_severities": ["必須修", "建議修"],   # 整章自動流程：自動勾選哪些等級的審查意見
     "pipeline_mode": "stop",            # 整章自動流程：stop＝每章定稿後停下來；continue＝連續寫到最後一章
+    "pipeline_profile": "full",         # 整章自動流程：full＝完整精修；fast＝精簡快速（3～4 次 LLM，本機推薦）
     "pipeline_style_check": True,       # 整章自動流程：跑不跑「文風檢查」（本機計算，不花錢）
     "style_retry": True,                # 寫稿／去 AI 味後，文風偏離太多就帶數字重寫一次
+    "style_retry_chunked": False,       # 分段寫作（points_per_call > 0）時是否仍執行單次整章文風重寫
     "recall": True,                     # 檢索式記憶：把作者寫過的相似段落注入寫稿上下文
     "recall_paragraphs": 6,             # 檢索注入幾個段落
     "autopilot_every": 0,               # 自動駕駛：每幾章停下來檢查一次（0＝不檢查）
@@ -250,8 +253,8 @@ async def set_config(req: Request):
     body = await req.json()
     for k in ("library", "claude_cmd", "model", "permission_mode", "allowed_tools", "add_dirs",
               "stale_foreshadow", "stale_character", "default_provider",
-              "reconcile_before_write", "goal_check_after_write", "pipeline_severities", "pipeline_mode",
-              "pipeline_style_check", "style_retry", "recall", "recall_paragraphs",
+              "reconcile_before_write", "goal_check_after_write", "write_points_per_call", "pipeline_severities", "pipeline_mode",
+              "pipeline_profile", "pipeline_style_check", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
               "autopilot_every", "autopilot_stop_must", "autopilot_stop_style"):
         if k in body:
             CONFIG[k] = body[k]
@@ -306,6 +309,8 @@ async def set_providers(req: Request):
         if r_ > 0:
             clean["cjk_token_ratio"] = round(min(3.0, max(0.2, r_)), 2)   # 0／空白＝自動
         clean["json_mode"] = bool(p.get("json_mode", True))
+        cm = str(p.get("context_mode") or "standard").strip()
+        clean["context_mode"] = cm if cm in ("standard", "compact") else "standard"
         ex = p.get("extra") or {}
         if isinstance(ex, str):
             try:
@@ -837,7 +842,7 @@ def book_structures(book_id: str, chapter: int = None):
     d = book_dir(book_id)
     out = {"list": shared.book_structures(d)}
     if chapter:
-        name, _, src = shared.structure_for(d, chapter)
+        name, _, src = shared.structure_for(d, chapter, target_length=native._target_chars(d, chapter))
         _, card = context.card_text(d, chapter)
         fm = project.split_frontmatter(card)[0] if card else {}
         out["chapter"] = {"assigned": str(fm.get("structure") or ""), "effective": name, "from": src, "has_card": bool(card)}  # literal-ok: frontmatter 鍵，P2 換
@@ -850,6 +855,12 @@ async def book_structure_default(book_id: str, req: Request):
     _guard_book(book_id)
     wrap(lambda: shared.set_book_default(book_dir(book_id), body.get("name") or None))
     return {"ok": True}
+
+
+@app.post("/api/books/{book_id}/structures/apply-presets")
+def book_structure_apply_presets(book_id: str):
+    _guard_book(book_id)
+    return wrap(lambda: shared.apply_all_presets(library(), book_dir(book_id)))
 
 
 @app.post("/api/books/{book_id}/chapters/{no}/structure")
@@ -1167,9 +1178,10 @@ async def illust_forge_params(req: Request):
 def illust_styles(nsfw: bool = False):
     cfg = illust_cfg()
     path = cfg.get("style_sheet") or _sheet_path(cfg)
+    out = wrap(lambda: illust.sheet_index(path or "", nsfw or bool(cfg.get("show_nsfw_styles"))))
     if not path:
-        return {"styles": [], "categories": [], "total": 0, "missing": True}
-    return wrap(lambda: illust.sheet_index(path, nsfw or bool(cfg.get("show_nsfw_styles"))))
+        out["missing"] = True        # 沒有樣式表也照樣列出內建的「基本畫風」
+    return out
 
 
 @app.get("/api/illust/queue")
@@ -1238,6 +1250,85 @@ async def book_illust_upload(book_id: str, req: Request):
     return {"files": wrap(lambda: illust.upload(book_dir(book_id), body.get("target"), body.get("files")))}
 
 
+@app.post("/api/books/{book_id}/illust/ref_search")
+async def book_illust_ref_search(book_id: str, req: Request):
+    """依角色名／關鍵字搜尋公開 Bangumi／Wiki／Fandom／AniList／MyAnimeList 參考圖（免 API Key）。"""
+    from studio import ref_image
+    body = await req.json()
+    d = book_dir(book_id)
+    suggested = ref_image.suggest_wiki_url(d)
+    query = str(body.get("query") or "").strip()
+    if not query:
+        return {"items": [], "suggested_wiki": suggested, "resolved_names": []}
+    wiki_url = str(body.get("wiki_url") or "").strip()
+    sources = body.get("sources") or ("bangumi", "wiki", "anilist", "jikan")
+    try:
+        items, resolved = ref_image.search_ref_images(
+            query, wiki_url=wiki_url, sources=sources, limit=int(body.get("limit") or 12), return_meta=True
+        )
+    except ref_image.RefImageError as e:
+        raise HTTPException(400, str(e))
+    return {"items": items, "suggested_wiki": suggested, "resolved_names": resolved}
+
+
+@app.post("/api/books/{book_id}/illust/ref_import")
+async def book_illust_ref_import(book_id: str, req: Request):
+    """下載選定的參考圖存進插圖資料夾，可選設為主圖並以 WD14／VLM 反推視覺卡。"""
+    import base64
+    from studio import ref_image
+    body = await req.json()
+    d = book_dir(book_id)
+    target = str(body.get("target") or "").strip()
+    url = str(body.get("url") or "").strip()
+    if not target or not url:
+        raise HTTPException(400, "缺少 target 或圖片網址")
+    try:
+        raw, ext = ref_image.download_ref_image(url)
+    except ref_image.RefImageError as e:
+        raise HTTPException(400, str(e))
+    b64 = base64.b64encode(raw).decode("ascii")
+    saved_files = wrap(lambda: illust.upload(d, target, [{"name": "ref" + ext, "data": b64}]))
+    fname = saved_files[0] if saved_files else ""
+    if fname and body.get("set_main", True):
+        wrap(lambda: illust.set_main(d, target, fname))
+    vcard_info = None
+    vcard_err = ""
+    if fname and body.get("reverse_vcard") and target.startswith("entity:"):
+        entry_rel = target.split(":", 1)[1]
+        tdir, _, _ = illust.target_dir(d, target)
+        img_abs = os.path.join(tdir, fname)
+        try:
+            vcard_info = ref_image.reverse_image_to_vcard(
+                HERE, d, entry_rel, img_abs, engine=str(body.get("engine") or "auto")
+            )
+        except ref_image.RefImageError as e:
+            vcard_err = str(e)
+    return {"file": fname, "vcard": vcard_info, "vcard_error": vcard_err}
+
+
+@app.post("/api/books/{book_id}/illust/reverse_vcard")
+async def book_illust_reverse_vcard(book_id: str, req: Request):
+    """從角色／設定已上傳的主圖（或指定圖片）反推結構化視覺卡與繪圖提示。"""
+    from studio import ref_image
+    body = await req.json()
+    d = book_dir(book_id)
+    entry_rel = str(body.get("file") or "").strip()
+    if not entry_rel:
+        raise HTTPException(400, "缺少設定檔路徑")
+    target = "entity:" + entry_rel
+    info = wrap(lambda: illust.list_images(d, target))
+    fname = str(body.get("image_file") or "").strip() or info.get("main") or (info["images"][0]["file"] if info.get("images") else "")
+    if not fname:
+        raise HTTPException(400, "這個角色還沒有任何圖片，請先到「插圖」分頁上傳或搜尋參考圖。")
+    tdir, _, _ = illust.target_dir(d, target)
+    img_abs = os.path.join(tdir, fname)
+    try:
+        res = ref_image.reverse_image_to_vcard(HERE, d, entry_rel, img_abs, engine=str(body.get("engine") or "auto"))
+    except ref_image.RefImageError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "image_file": fname, **res}
+
+
 @app.post("/api/books/{book_id}/illust/main")
 async def book_illust_main(book_id: str, req: Request):
     body = await req.json()
@@ -1288,11 +1379,14 @@ async def book_illust_detect(book_id: str, req: Request):
         f = target.split(":", 1)[1]
         own = [e for e in all_cards if e["file"] == f]
         ents = own + [e for e in ents if e["file"] != f]
-    cfg = illust_cfg()
-    t, z = illust.tag_dict_paths(cfg)
-    return {"entities": ents, "all": [{"name": e["name"], "kind": e["kind"], "file": e["file"], "has_card": bool(e["card"])}
-                                      for e in all_cards],
-            "zh_tags": illust.zh_lookup(text, z, t) if text and z else [], "has_dict": bool(z)}
+    out = {"entities": ents, "all": [{"name": e["name"], "kind": e["kind"], "file": e["file"], "has_card": bool(e["card"])}
+                                     for e in all_cards]}
+    # 中文→標籤查表很慢（要載入整份對照表、逐詞比對），只有明確要求時才做；目前前端都改用 /api/illust/zh
+    if body.get("zh"):
+        cfg = illust_cfg()
+        t, z = illust.tag_dict_paths(cfg)
+        out.update(zh_tags=illust.zh_lookup(text, z, t) if text and z else [], has_dict=bool(z))
+    return out
 
 
 def _backend_cfg(cfg, spec, backend=None, profile=None):
@@ -1794,6 +1888,15 @@ async def new_book(req: Request):
             print("（參考書 seed 失敗：%s）" % e, flush=True)
         finally:
             prompts.set_lang(lang_mod.book_lang(d))
+    mounted_kbs = []
+    cs_kb_ids = [str(x).strip() for x in (body.get("cs_kbs") or []) if str(x).strip()]
+    cs_kb_mode = "clone" if str(body.get("cs_kb_mode") or "mount").strip() == "clone" else "mount"
+    for cs_id in cs_kb_ids:
+        try:
+            item = kb.clone_cs_kb(d, cs_id) if cs_kb_mode == "clone" else kb.mount_cs_kb(d, cs_id)
+            mounted_kbs.append(item.get("name") or cs_id)
+        except Exception as e:
+            print("（參考知識庫掛載失敗 %s：%s）" % (cs_id, e), flush=True)
     job = None
     if mode != "skeleton" and body.get("start_setup", True):
         params = {"idea": body.get("idea", "")}
@@ -1802,7 +1905,14 @@ async def new_book(req: Request):
                                           meta={"action": "setup_new", "params": params,
                                                 "provider_type": prov.get("type")},
                                           provider=prov))
-    return {"id": name, "job": job.to_dict() if job else None, "seeded": seeded, "mode": mode}
+    return {"id": name, "job": job.to_dict() if job else None, "seeded": seeded,
+            "mounted_kbs": mounted_kbs, "mode": mode}
+
+
+@app.get("/api/kb/cs")
+def list_cs_kbs():
+    """列出 Chat Studio 的知識庫（開新書彈窗進階選項用）。"""
+    return {"cs_kbs": kb.list_cs_kbs()}
 
 
 SPINOFF_TASKS = {}
@@ -2265,6 +2375,38 @@ def book_search(book_id: str, q: str = "", scopes: str = ""):
     return search.search(book_dir(book_id), q, [s for s in scopes.split(",") if s] or None)
 
 
+def _replace_args(body):
+    return dict(find=str(body.get("find") or ""), repl=str(body.get("replace") or ""),
+                scopes=[s for s in (body.get("scopes") or []) if s] or None,
+                regex=bool(body.get("regex")), loose=bool(body.get("loose")), case=body.get("case", True) is not False)
+
+
+@app.post("/api/books/{book_id}/replace/preview")
+async def book_replace_preview(book_id: str, req: Request):
+    """進階搜尋與取代：列出每一處會換成什麼（不寫檔）。"""
+    body = await req.json()
+    return wrap(lambda: search.replace_preview(book_dir(book_id), **_replace_args(body)))
+
+
+@app.post("/api/books/{book_id}/replace/apply")
+async def book_replace_apply(book_id: str, req: Request):
+    """只換勾選的位置；預覽之後被改過的檔案會跳過。每次都留一份原檔，可以復原。"""
+    body = await req.json()
+    return wrap(lambda: search.replace_apply(book_dir(book_id), selected=body.get("selected") or {},
+                                             hashes=body.get("hashes") or {}, **_replace_args(body)))
+
+
+@app.get("/api/books/{book_id}/replace/history")
+def book_replace_history(book_id: str):
+    return {"items": search.replace_history(book_dir(book_id))}
+
+
+@app.post("/api/books/{book_id}/replace/undo")
+async def book_replace_undo(book_id: str, req: Request):
+    body = await req.json()
+    return wrap(lambda: search.replace_undo(book_dir(book_id), str(body.get("id") or "")))
+
+
 # ---------------------------------------------------------------------------
 # 本書外部參考知識庫（開同人／考據／掛載或 Clone Chat Studio 知識庫）
 # ---------------------------------------------------------------------------
@@ -2678,9 +2820,12 @@ def _pipe_view(book_id, d):
 def pipeline_get(book_id: str):
     d = book_dir(book_id)
     return {"pipeline": _pipe_view(book_id, d), "steps": [{"key": k, "label": v} for k, v in pipeline.STEPS],
+            "fast_steps": [{"key": k, "label": v} for k, v in pipeline.FAST_STEPS],
             "severities": revision.SEVERITIES,
             "defaults": {"severities": CONFIG.get("pipeline_severities") or pipeline.DEFAULT_SEVERITIES,
                          "mode": CONFIG.get("pipeline_mode") or "stop",
+                         "profile": CONFIG.get("pipeline_profile") or "full",
+                         "write_points_per_call": int(CONFIG.get("write_points_per_call") or 0),
                          "step_providers": CONFIG.get("pipeline_providers") or {}},
             "ai_steps": pipeline.AI_STEPS}
 
@@ -2703,7 +2848,11 @@ async def pipeline_start(book_id: str, req: Request):
         raise HTTPException(400, "章號要從 1 開始")
     if b - a >= 50:
         raise HTTPException(400, "一次最多 50 章")
-    profile = "turbo" if body.get("profile") == "turbo" else "full"
+    raw_prof = body.get("profile")
+    profile = raw_prof if raw_prof in ("full", "fast", "turbo") else "full"
+    if profile in ("full", "fast") and CONFIG.get("pipeline_profile") != profile:
+        CONFIG["pipeline_profile"] = profile
+        save_config()
     texts = project._scan_dir(layout.path(d, layout.MANUSCRIPT))
     cands = project._scan_dir(layout.path(d, layout.CANDIDATES))
     if profile != "turbo":
@@ -2725,9 +2874,16 @@ async def pipeline_start(book_id: str, req: Request):
     missing = [v for v in (sp or {}).values() if v and v not in ids]
     if missing:
         raise HTTPException(400, "步驟指定的執行者不存在：%s，請到設定修改。" % "、".join(missing))
+    raw_ppc = body.get("points_per_call")
+    ppc = None
+    if raw_ppc not in (None, ""):
+        try:
+            ppc = max(0, int(raw_ppc))
+        except (TypeError, ValueError):
+            ppc = None
     try:
         p = pipeline.Pipeline.create(book_id, d, _pipe_hooks(book_id, d, prov["id"]), a, b, mode, sev, prov["id"], body.get("note"),
-                                     pipeline.clean_step_providers(sp, ids), profile=profile)
+                                     pipeline.clean_step_providers(sp, ids), profile=profile, points_per_call=ppc)
         PIPES.put(p)
     except pipeline.PipelineError as e:
         raise HTTPException(409, str(e))
@@ -2964,16 +3120,21 @@ def index():
     html = project.read_text(os.path.join(st, "index.html"))
 
     def stamp(m):
-        # index.html 裡每個 /static/... 的 src／href 都補上 mtime；找不到檔案就原樣放回。
-        # /fekit/ 不加：那邊由 sync_kit.py 換版，靠 fekit.json 的版本與瀏覽器 revalidate。
-        name = m.group(2)[len("/static/"):]
+        # index.html 裡每個 /static/... 與 /fekit/... 的 src／href 都補上 mtime；找不到檔案就原樣放回。
+        url = m.group(2)
+        if url.startswith("/static/"):
+            fp = os.path.join(st, url[len("/static/"):])
+        elif url.startswith("/fekit/"):
+            fp = os.path.join(FEKIT_DIR, url[len("/fekit/"):])
+        else:
+            return m.group(0)
         try:
-            v = int(os.path.getmtime(os.path.join(st, name)))
+            v = int(os.path.getmtime(fp))
         except OSError:
             return m.group(0)
-        return '%s%s?v=%d"' % (m.group(1), m.group(2), v)
+        return '%s%s?v=%d"' % (m.group(1), url, v)
 
-    html = re.sub(r'((?:src|href)=")(/static/[^"?]+)"', stamp, html)
+    html = re.sub(r'((?:src|href)=")(/(?:static|fekit)/[^"?]+)"', stamp, html)
     # 書的資料夾結構給前端用（studio/layout.py 是唯一來源；v3 結構英文化 P1）
     html = html.replace('<script src="/static/', layout_script() + '<script src="/static/', 1)
     # t2x-suite 傳入的預設介面語言（未設定時不注入，維持瀏覽器偏好或 zh-TW）

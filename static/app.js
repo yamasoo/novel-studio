@@ -305,6 +305,7 @@ async function renderCard(el, file, text) {
         FE.h("div", { class: "row" },
           FE.h("select", { id: "vc-prov" }),
           FE.h("button", { class: "sm primary", id: "vc-ai", title: "AI 從設定產生視覺卡／繪圖提示" }, "✨ 生成 Prompt"),
+          FE.h("button", { class: "sm", id: "vc-from-img", title: "用本機 WD14／PNG Info 從角色主圖反推視覺卡" }, "🖼️ 從主圖反推"),
           FE.h("button", { class: "sm", id: "vc-edit" }, editing ? "取消" : "手動編輯"))),
       FE.h("div", { class: "muted small", style: "margin-bottom:8px" },
         "固定不變的外觀（英文 Danbooru 標籤＋一兩句描述）。每張插圖都會自動帶入，是同一角色每次長得一樣的關鍵。"),
@@ -342,6 +343,19 @@ async function renderCard(el, file, text) {
         if (j.status === "done") { toast("視覺卡已寫入"); refresh(); } else toast("產生失敗，詳情看右側面板", true);
       } catch (e) { fail(e); }
     };
+    const btnFromImgLegacy = $("#vc-from-img", el);
+    if (btnFromImgLegacy) {
+      btnFromImgLegacy.onclick = async () => {
+        btnFromImgLegacy.disabled = true;
+        btnFromImgLegacy.textContent = "反推中…";
+        try {
+          const r = await api("POST", B("/illust/reverse_vcard"), { file, engine: "auto" });
+          toast(`已從主圖反推繪圖提示（${r.engine}）`);
+          refresh();
+        } catch (e) { fail(e); }
+        finally { btnFromImgLegacy.disabled = false; btnFromImgLegacy.textContent = "🖼️ 從主圖反推"; }
+      };
+    }
     if (!editing) return;
     if (window.attachTagComplete) attachTagComplete($("#vc-tags", el));
     $("#vc-zh", el).onclick = async () => {
@@ -395,6 +409,7 @@ async function renderCharVisualCard(el, file) {
     const headBtns = [
       FE.h("select", { id: "vc-prov" }),
       FE.h("button", { class: "sm primary", id: "vc-ai", title: "AI 從設定產生結構化視覺卡與繪圖提示" }, "✨ 生成 Prompt"),
+      FE.h("button", { class: "sm", id: "vc-from-img", title: "用本機 WD14／PNG Info 從角色主圖反推外觀與服裝到視覺卡" }, "🖼️ 從主圖反推"),
       FE.h("button", { class: "sm", id: "vc-edit" }, editing ? "取消" : "手動編輯"),
     ];
     if (exists && !editing) {
@@ -528,6 +543,22 @@ async function renderCharVisualCard(el, file) {
         } else toast("產生失敗，詳情看右側面板", true);
       } catch (e) { fail(e); }
     };
+    const btnFromImg = $("#vc-from-img", el);
+    if (btnFromImg) {
+      btnFromImg.onclick = async () => {
+        btnFromImg.disabled = true;
+        btnFromImg.textContent = "反推中…";
+        try {
+          const r = await api("POST", B("/illust/reverse_vcard"), { file, engine: "auto" });
+          toast(`已從主圖反推視覺卡（${r.engine}）`);
+          state = await load(selOutfit);
+          editing = false;
+          render();
+          refresh();
+        } catch (e) { fail(e); }
+        finally { btnFromImg.disabled = false; btnFromImg.textContent = "🖼️ 從主圖反推"; }
+      };
+    }
 
     if (!editing && exists) {
       const btnComic = $("#vc-copy-comic", el);
@@ -652,12 +683,12 @@ async function renderIllSettings(el, prevCst = null) {
   const be = c.backend === "comfy" ? "comfy" : "forge";
   const openProfIds = new Set([c.comfy_profile || (profs[0] && profs[0].id)].filter(Boolean));
   el.replaceChildren(
-    FE.h("div", { class: "ill-sec ill-sec-backend" },
-      FE.h("div", { class: "ill-sec-head" },
-        FE.h("h2", { style: "margin:0" }, "1. 出圖後端與連線"),
-        FE.h("div", { class: "seg compact", id: "il-be" },
-          FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "forge", checked: be === "forge" }), FE.h("span", {}, "Forge Neo")),
-          FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "comfy", checked: be === "comfy" }), FE.h("span", {}, "ComfyUI")))),
+    FE.section("1. 出圖後端與連線", {
+      color: "accent", id: "ns-ill-backend",
+      badge: FE.h("div", { class: "seg compact", id: "il-be" },
+        FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "forge", checked: be === "forge" }), FE.h("span", {}, "Forge Neo")),
+        FE.h("label", {}, FE.h("input", { type: "radio", name: "il-be", value: "comfy", checked: be === "comfy" }), FE.h("span", {}, "ComfyUI"))),
+    },
       FE.h("div", { "data-be": "forge" },
         FE.h("div", { class: "muted small", style: "margin-bottom:10px" },
           "Forge 要用 ", FE.h("code", {}, "--api"),
@@ -693,19 +724,19 @@ async function renderIllSettings(el, prevCst = null) {
         FE.h("label", { class: "cb" },
           FE.h("input", { type: "checkbox", id: "cf-keep", checked: !!c.comfy_keep_output }),
           " 也在 ComfyUI 的 output 資料夾存一份（不勾就只放 ComfyUI 的暫存）"))),
-    FE.h("div", { class: "ill-sec ill-sec-profiles", "data-be": "comfy" },
-      FE.h("div", { class: "ill-sec-head" },
-        FE.h("h3", { style: "margin:0" }, "2. ComfyUI 出圖設定清單"),
-        FE.h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
-          FE.h("label", { class: "f", style: "margin:0;flex-direction:row;align-items:center;gap:6px" },
-            FE.h("span", {}, "預設使用"), FE.h("select", { id: "cf-def" })),
-          FE.h("button", { class: "sm", type: "button", id: "cf-expand-all" }, "全部展開"),
-          FE.h("button", { class: "sm", type: "button", id: "cf-collapse-all" }, "全部收合"),
-          FE.h("button", { class: "sm primary", type: "button", id: "cf-add" }, "＋ 新增出圖設定"))),
-      FE.h("div", { id: "cf-profs" })),
-    FE.h("div", { class: "ill-sec ill-sec-prompt" },
-      FE.h("div", { class: "ill-sec-head" },
-        FE.h("h3", { style: "margin:0" }, "3. 提示詞與尺寸預設")),
+    FE.section("2. ComfyUI 出圖設定清單", {
+      color: "info", id: "ns-ill-profiles", attrs: { "data-be": "comfy" },
+      badge: FE.h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+        FE.h("label", { class: "f", style: "margin:0;flex-direction:row;align-items:center;gap:6px" },
+          FE.h("span", {}, "預設使用"), FE.h("select", { id: "cf-def" })),
+        FE.h("button", { class: "sm", type: "button", id: "cf-expand-all" }, "全部展開"),
+        FE.h("button", { class: "sm", type: "button", id: "cf-collapse-all" }, "全部收合"),
+        FE.h("button", { class: "sm primary", type: "button", id: "cf-add" }, "＋ 新增出圖設定")),
+    }, FE.h("div", { id: "cf-profs" })),
+    FE.section("3. 提示詞與尺寸預設", {
+      color: "ok", id: "ns-ill-prompt", collapsed: true,
+      sub: `${c.width}×${c.height}`,
+    },
       FE.h("div", { class: "grid g4" },
         FE.h("label", { class: "f" }, FE.h("span", {}, "預設寬"), FE.h("input", { type: "number", id: "il-w", value: c.width, step: 8 })),
         FE.h("label", { class: "f" }, FE.h("span", {}, "預設高"), FE.h("input", { type: "number", id: "il-h", value: c.height, step: 8 })),
@@ -721,14 +752,14 @@ async function renderIllSettings(el, prevCst = null) {
         FE.h("label", { class: "f" }, FE.h("span", {}, "品質標籤（放在最前面）"), FE.h("input", { type: "text", id: "il-q", value: c.quality })),
         FE.h("label", { class: "f" }, FE.h("span", {}, "負面提示詞"), FE.h("input", { type: "text", id: "il-neg", value: c.negative }))),
       FE.h("div", { class: "small muted" }, "MOSS-Image 會自動改用自然語言，不加品質、分級與畫師標籤。")),
-    FE.h("details", { class: "ill-sec ill-sec-dict" },
-      FE.h("summary", { class: "ill-sec-summary" },
-        FE.h("b", {}, "4. 畫風樣式表與 Danbooru 標籤對照表"),
-        FE.h("span", { class: "small muted" },
-          r.sheet_count ? `樣式表 ${r.sheet_count} 種` : "未載入樣式表",
-          " · ",
-          r.tag_csv ? "標籤庫已載入" : "標籤庫未載入")),
-      FE.h("div", { class: "grid g2", style: "margin-top:10px" },
+    FE.section("4. 畫風樣式表與 Danbooru 標籤對照表", {
+      color: "warn", id: "ns-ill-dict", collapsed: true,
+      sub: FE.h("span", {},
+        r.sheet_count ? `樣式表 ${r.sheet_count} 種` : "未載入樣式表",
+        " · ",
+        r.tag_csv ? "標籤庫已載入" : "標籤庫未載入"),
+    },
+      FE.h("div", { class: "grid g2" },
         FE.h("label", { class: "f" }, FE.h("span", {}, "畫風樣式表（.xlsx 或 .json，格式同 examples/styles.example.json）"),
           FE.h("input", { type: "text", id: "il-sheet", value: c.style_sheet, placeholder: "留空＝用專案附的 examples/styles.example.json" })),
         FE.h("label", { class: "f" }, FE.h("span", {}, "樣式表用哪個欄位"),
@@ -737,7 +768,7 @@ async function renderIllSettings(el, prevCst = null) {
           FE.h("input", { type: "text", id: "il-tagcsv", value: c.tag_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru.csv" })),
         FE.h("label", { class: "f" }, FE.h("span", {}, "中文標籤對照表 CSV（打中文補全英文用，留空＝自動找）"),
           FE.h("input", { type: "text", id: "il-tagzhcsv", value: c.tag_zh_csv || "", placeholder: "例如 D:\\sd-webui-tagcomplete-neo\\tags\\danbooru-0-zh.csv" }))),
-      FE.h("div", { class: "small", style: "margin-bottom:6px" },
+      FE.h("div", { class: "small" },
         r.sheet_error ? FE.h("div", { class: "err" }, r.sheet_error) : null,
         r.tag_csv ? "✓ " + r.tag_csv : FE.h("span", { class: "muted" }, "尚未載入 danbooru.csv（填上方路徑或 Forge 資料夾會自動找）"),
         FE.h("br"),
@@ -1122,6 +1153,9 @@ const Panel = {
       const v = prefill[f.key] ?? f.default ?? "";
       if (f.type === "textarea") return FE.h("label", { class: "f" }, FE.h("span", {}, f.label),
         FE.h("textarea", { "data-k": f.key, rows: 3, value: v }));
+      if (f.type === "select") return FE.h("label", { class: "f" }, FE.h("span", {}, f.label),
+        FE.h("select", { "data-k": f.key }, (f.options || []).map(([ov, ol]) =>
+          FE.h("option", { value: ov, selected: String(v) === String(ov) }, ol))));
       if (f.type === "checkbox") return FE.h("label", { class: "cb" },
         FE.h("input", { type: "checkbox", "data-k": f.key, checked: !!v }), " " + f.label);
       if (f.type === "drafts") return FE.h("div", { class: "f" }, FE.h("span", {}, f.label),

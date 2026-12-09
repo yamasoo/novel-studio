@@ -16,16 +16,30 @@
   async function pickStyles(selected, onDone) {
     let data;
     try { data = await FE.api("/api/illust/styles"); } catch (e) { return FE.fail(e); }
-    if (data.missing) return FE.toast("找不到畫風樣式表：到「設定 → 插畫」選一個 .xlsx 或 .json", "err");
+    if (data.missing) FE.toast("還沒設定畫風樣式表（設定 → 插畫）；目前只有內建的基本畫風", "warn");
     let sel = [...(selected || [])], cat = "", q = "";
-    const tops = [...new Set(data.categories.map(([c]) => c.split(" > ")[0]))];
+    const BASE_TOP = "基本畫風";
+    // 基本畫風固定排第一個分類
+    const topsOf = (cats) => {
+      const all = [...new Set(cats.map(([c]) => c.split(" > ")[0]))];
+      return all.includes(BASE_TOP) ? [BASE_TOP, ...all.filter((x) => x !== BASE_TOP)] : all;
+    };
+    const tops = topsOf(data.categories);
+    // 基本畫風同一組只能選一個（畫面效果可以疊加）：勾新的就把同組舊的拿掉
+    const pickBase = (s) => {
+      if (!s.base || s.multi) return;
+      const same = new Set(data.styles.filter((x) => x.base && x.group === s.group && x.name !== s.name).map((x) => x.name));
+      sel = sel.filter((n) => !same.has(n));
+      listBox.querySelectorAll("input[data-n]").forEach((b) => { if (same.has(b.dataset.n)) b.checked = false; });
+    };
     const catsBox = h("div", { class: "ps-cats", id: "ps-cats" });
     const listBox = h("div", { class: "ps-list", id: "ps-list" });
     const selBox = h("span", { id: "ps-sel" });
     const qInput = h("input", { type: "text", id: "ps-q", placeholder: "搜尋名稱、中文名、提示詞", style: "flex:1" });
     const nsfwBox = h("input", { type: "checkbox", id: "ps-nsfw" });
 
-    const renderSel = () => { selBox.textContent = sel.length ? sel.join("　＋　") : "（不套用）"; };
+    const label = (n) => { const s = data.styles.find((x) => x.name === n); return s && s.base ? s.zh + "（" + s.prompt + "）" : n; };
+    const renderSel = () => { selBox.textContent = sel.length ? sel.map(label).join("　＋　") : "（不套用）"; };
     const renderCats = () => {
       catsBox.replaceChildren(...[["", "全部"], ...tops.map((x) => [x, x])].map(([v, l]) => h("div", {
         class: "ps-cat" + (v === cat ? " on" : ""), "data-c": v,
@@ -40,14 +54,16 @@
         h("input", {
           type: "checkbox", "data-n": s.name, checked: sel.includes(s.name),
           onchange: (ev) => {
+            if (ev.target.checked) pickBase(s);
             sel = ev.target.checked ? [...sel, s.name] : sel.filter((x) => x !== s.name);
             renderSel();
           },
         }),
         h("span", {},
-          h("b", {}, s.zh || s.name), " ", h("span", { class: "muted small" }, s.name),
+          h("b", {}, s.zh || s.name), " ",
+          s.base ? h("span", { class: "badge", title: "組裝提示詞時放在最前面" }, "基本・最前面") : h("span", { class: "muted small" }, s.name),
           h("br"),
-          h("span", { class: "muted small" }, s.prompt || s.natural)))) : [h("div", { class: "muted small" }, "沒有符合的畫風。")]));
+          h("span", { class: "muted small" }, (s.prompt || s.natural) + (s.note ? "　— " + s.note : ""))))) : [h("div", { class: "muted small" }, "沒有符合的畫風。")]));
     };
 
     const close = FE.modal({
@@ -69,7 +85,7 @@
     nsfwBox.onchange = async (e) => {
       const nsfw = e.target.checked;
       try { data = await FE.api("/api/illust/styles?nsfw=" + nsfw); } catch (er) { return FE.fail(er); }
-      tops.splice(0, tops.length, ...new Set(data.categories.map(([c]) => c.split(" > ")[0])));
+      tops.splice(0, tops.length, ...topsOf(data.categories));
       renderCats(); renderList();
     };
     renderCats(); renderList(); renderSel();
@@ -131,6 +147,209 @@
   // 記住使用者展開中的插圖目標（避免 AI 產生畫面描述結束後頁面重繪把編輯區收起來）
   const OPEN_TARGETS = new Set();
   const thumbUrl = (p) => imgUrl(p) + "&w=420";
+
+  function blobToUploadItem(blob, fallbackName) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const s = String(fr.result || "");
+        const idx = s.indexOf(",");
+        const ext = (blob.type || "").includes("jpeg") ? ".jpg" : (blob.type || "").includes("webp") ? ".webp" : ".png";
+        resolve({ name: (blob.name || fallbackName || ("paste" + ext)), data: idx >= 0 ? s.slice(idx + 1) : s });
+      };
+      fr.onerror = () => reject(new Error("讀取剪貼簿圖片失敗"));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  async function uploadClipboardEvent(ev, target, { isEnt = false, setMain = false, reverseVcard = false, onDone = null } = {}) {
+    const cd = ev.clipboardData || window.clipboardData;
+    if (!cd) return false;
+    const imgFiles = [];
+    for (const item of Array.from(cd.items || [])) {
+      if (item.kind === "file" && item.type && item.type.startsWith("image/")) {
+        const f = item.getAsFile();
+        if (f) imgFiles.push(f);
+      }
+    }
+    if (imgFiles.length) {
+      ev.preventDefault();
+      try {
+        const payload = await Promise.all(imgFiles.map((f, i) => blobToUploadItem(f, `paste_${i + 1}.png`)));
+        const up = await FE.api(B("/illust/upload"), { method: "POST", body: { target, files: payload } });
+        const first = (up.files || [])[0];
+        if (first && setMain) {
+          await FE.api(B("/illust/main"), { method: "POST", body: { target, file: first } });
+        }
+        let vcard = null;
+        if (first && reverseVcard && isEnt && target.startsWith("entity:")) {
+          try {
+            vcard = await FE.api(B("/illust/reverse_vcard"), {
+              method: "POST",
+              body: { file: target.slice(7), image_file: first, engine: "auto" },
+            });
+          } catch (e) { FE.toast("已貼上圖片，但反推視覺卡失敗：" + ((e && e.message) || e), "err"); }
+        }
+        FE.toast(vcard ? `已從剪貼簿貼上圖片並反推視覺卡（${vcard.engine}）` : `已從剪貼簿貼上 ${payload.length} 張圖片`);
+        if (onDone) onDone({ file: first, vcard });
+      } catch (e) { FE.fail(e); }
+      return true;
+    }
+    const txt = (cd.getData("text/plain") || "").trim();
+    if (/^https?:\/\/.+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i.test(txt)) {
+      ev.preventDefault();
+      try {
+        const r = await FE.api(B("/illust/ref_import"), {
+          method: "POST",
+          body: { target, url: txt, set_main: setMain, reverse_vcard: Boolean(reverseVcard && isEnt), engine: "auto" },
+        });
+        FE.toast(r.vcard ? `已下載圖片網址並反推視覺卡（${r.vcard.engine}）` : "已下載剪貼簿圖片網址");
+        if (onDone) onDone(r);
+      } catch (e) { FE.fail(e); }
+      return true;
+    }
+    return false;
+  }
+
+  function openRefImageModal(target, defaultQuery, isEnt, onDone) {
+    const wikiStoreKey = "ref_wiki." + S.book;
+    let savedWiki = "";
+    try { savedWiki = FE.store.get(wikiStoreKey) || ""; } catch (e) { /* ignore */ }
+    const qIn = h("input", { type: "text", value: defaultQuery || "", placeholder: "角色名（中文、英文或日文原名皆可）", style: "flex:1" });
+    const wikiIn = h("input", { type: "text", value: savedWiki, placeholder: "專屬 Wiki 網址（選填，例：https://xxx.fandom.com）", style: "flex:1" });
+    const cbBgm = h("input", { type: "checkbox", checked: true });
+    const cbWiki = h("input", { type: "checkbox", checked: true });
+    const cbAni = h("input", { type: "checkbox", checked: true });
+    const cbMal = h("input", { type: "checkbox", checked: true });
+    const cbMain = h("input", { type: "checkbox", checked: true });
+    const cbRev = h("input", { type: "checkbox", checked: isEnt });
+    const searchBtn = h("button", { class: "sm primary", type: "button" }, "搜尋參考圖");
+    const googleBtn = h("button", {
+      class: "sm", type: "button", title: "開新分頁用 Google 搜尋圖片，右鍵複製圖片後回到這裡按 Ctrl+V 直接貼上",
+      onclick: () => {
+        const q = qIn.value.trim() || defaultQuery || "";
+        window.open("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(q), "_blank", "noopener");
+      },
+    }, "↗ Google 搜圖");
+    const grid = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:12px;max-height:50vh;overflow-y:auto" });
+    const statusEl = h("div", { class: "small muted", style: "margin-top:8px" },
+      "Bangumi 原生支援中文搜角，並會自動橋接日／英原名搜 Wiki／AniList。也可按「↗ Google 搜圖」右鍵複製圖片後，在此視窗直接 Ctrl+V 貼上！");
+
+    let closeFn = null;
+
+    async function doSearch() {
+      const q = qIn.value.trim();
+      if (!q) return FE.toast("請輸入角色名稱或關鍵字", "err");
+      const wikiUrl = wikiIn.value.trim();
+      try { FE.store.set(wikiStoreKey, wikiUrl); } catch (e) { /* ignore */ }
+      const sources = [];
+      if (cbBgm.checked) sources.push("bangumi");
+      if (cbWiki.checked) sources.push("wiki");
+      if (cbAni.checked) sources.push("anilist");
+      if (cbMal.checked) sources.push("jikan");
+      if (!sources.length) return FE.toast("請至少勾選一個圖源", "err");
+      searchBtn.disabled = true;
+      searchBtn.textContent = "搜尋中…";
+      statusEl.textContent = "正在搜尋 Bangumi / Wiki / AniList / MyAnimeList…";
+      grid.replaceChildren();
+      try {
+        const res = await FE.api(B("/illust/ref_search"), {
+          method: "POST",
+          body: { query: q, wiki_url: wikiUrl, sources, limit: 12 },
+        });
+        if (!wikiIn.value.trim() && res.suggested_wiki) wikiIn.value = res.suggested_wiki;
+        const items = res.items || [];
+        const bridgeNote = (res.resolved_names && res.resolved_names.length)
+          ? `（已自動橋接原名：${res.resolved_names.join(" / ")}）`
+          : "";
+        if (!items.length) {
+          statusEl.textContent = `找不到符合的公開圖片${bridgeNote}。可改用英文／日文名，或點「↗ Google 搜圖」複製圖片後直接按 Ctrl+V 貼上。`;
+          return;
+        }
+        statusEl.textContent = `找到 ${items.length} 張候選參考圖${bridgeNote}，點「採用」會下載存進本書插圖${cbRev.checked && isEnt ? "並自動反推視覺卡" : ""}。`;
+        grid.replaceChildren(...items.map((it) => {
+          const pickBtn = h("button", { class: "sm primary", type: "button", style: "width:100%" }, "採用這張");
+          pickBtn.onclick = async () => {
+            pickBtn.disabled = true;
+            pickBtn.textContent = cbRev.checked && isEnt ? "下載與反推中…" : "下載中…";
+            try {
+              const r = await FE.api(B("/illust/ref_import"), {
+                method: "POST",
+                body: {
+                  target,
+                  url: it.image_url,
+                  set_main: cbMain.checked,
+                  reverse_vcard: Boolean(isEnt && cbRev.checked),
+                  engine: "auto",
+                },
+              });
+              if (r.vcard) FE.toast(`已下載參考圖並反推視覺卡（${r.vcard.engine}）`);
+              else if (r.vcard_error) FE.toast(`已下載參考圖，但反推視覺卡失敗：${r.vcard_error}`, "err");
+              else FE.toast("已下載參考圖並存進本書插圖");
+              if (closeFn) closeFn();
+              if (onDone) onDone(r);
+            } catch (err) {
+              FE.fail(err);
+              pickBtn.disabled = false;
+              pickBtn.textContent = "採用這張";
+            }
+          };
+          return h("div", { class: "prov-box", style: "padding:8px;display:flex;flex-direction:column;gap:6px" },
+            h("div", { style: "height:180px;display:flex;align-items:center;justify-content:center;background:var(--side);border-radius:6px;overflow:hidden" },
+              h("img", { src: it.thumb_url || it.image_url, alt: it.title || "", loading: "lazy", referrerpolicy: "no-referrer", style: "max-width:100%;max-height:100%;object-fit:contain" })),
+            h("div", { class: "small", style: "font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: it.title }, it.title),
+            h("div", { class: "small muted", style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: it.subtitle }, `${it.source}${it.subtitle && it.subtitle !== it.source ? " · " + it.subtitle : ""}`),
+            pickBtn);
+        }));
+      } catch (err) {
+        FE.fail(err);
+        statusEl.textContent = "搜尋失敗。";
+      } finally {
+        searchBtn.disabled = false;
+        searchBtn.textContent = "搜尋參考圖";
+      }
+    }
+
+    searchBtn.onclick = doSearch;
+    qIn.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } };
+
+    if (!savedWiki) {
+      FE.api(B("/illust/ref_search"), { method: "POST", body: { query: "" } })
+        .then((r) => { if (r && r.suggested_wiki && !wikiIn.value.trim()) wikiIn.value = r.suggested_wiki; })
+        .catch(() => {});
+    }
+
+    const onModalPaste = (ev) => {
+      uploadClipboardEvent(ev, target, {
+        isEnt,
+        setMain: cbMain.checked,
+        reverseVcard: Boolean(isEnt && cbRev.checked),
+        onDone: (r) => { if (closeFn) closeFn(); if (onDone) onDone(r); },
+      });
+    };
+    window.addEventListener("paste", onModalPaste);
+    const cleanup = () => window.removeEventListener("paste", onModalPaste);
+
+    const rawClose = FE.modal({
+      title: "🔍 依角色名搜尋參考圖（Bangumi / Wiki / AniList / MAL）",
+      body: [
+        h("div", { class: "row", style: "gap:6px;margin-bottom:8px" }, qIn, searchBtn, googleBtn),
+        h("div", { class: "row", style: "gap:6px;margin-bottom:8px" }, wikiIn),
+        h("div", { class: "row small", style: "gap:12px;flex-wrap:wrap" },
+          h("label", { class: "cb" }, cbBgm, " Bangumi（中文）"),
+          h("label", { class: "cb" }, cbWiki, " Wiki / Fandom"),
+          h("label", { class: "cb" }, cbAni, " AniList"),
+          h("label", { class: "cb" }, cbMal, " MyAnimeList"),
+          h("span", { class: "grow" }),
+          h("label", { class: "cb" }, cbMain, " 設為主圖"),
+          isEnt ? h("label", { class: "cb" }, cbRev, " 順便反推視覺卡（WD14）") : null),
+        statusEl,
+        grid,
+      ],
+      foot: (done) => [h("button", { class: "btn", type: "button", onclick: () => { cleanup(); done(false); } }, "關閉")],
+    });
+    closeFn = () => { cleanup(); if (rawClose) rawClose(); };
+  }
 
   // 插圖區塊：target = cover | chapter:N | entity:bible/characters/X.md
   async function renderIllust(el, target, opts = {}) {
@@ -209,14 +428,21 @@
       : h("div", { class: "muted small" },
         `還沒有插圖。${isCh ? "可以挑一段來畫，或直接上傳。" : "可以產生提示詞送 Forge，或直接上傳。"}`));
 
+    let entsLoading = false;
     const charRows = () => {
-      if (!ents) return h("div", { class: "muted small" }, "載入中……");
-      const pool = ents.all.filter((e) => e.kind === "角色");
-      const places = ents.all.filter((e) => e.kind !== "角色");
+      // 角色、地點清單要讀整本書的設定集，數量多時很慢：按了「選擇出場角色與地點」才載入
+      const pool = ents ? ents.all.filter((e) => e.kind === "角色") : [];
+      const places = ents ? ents.all.filter((e) => e.kind !== "角色") : [];
       const onChars = D.chars.map((c) => c.name), onPlaces = (D.places || []).map((p) => p.name);
       const card = (name) => (ents.cards[name] || {});
+      const loader = ents ? null : h("div", { class: "row", style: "margin-bottom:6px" },
+        h("button", { class: "sm", id: "il-load-ents", type: "button", disabled: entsLoading },
+          entsLoading ? "載入中……" : (D.chars.length || (D.places || []).length ? "更換／加入角色與地點" : "選擇出場角色與地點")),
+        h("span", { class: "muted small" }, "角色、地點多的書載入要一點時間，所以按了才讀。"),
+        (D.places || []).length ? h("span", { class: "small" }, "地點：" + D.places.map((p) => p.name).join("、")) : null);
       return [
-        h("div", { class: "ill-chips" }, pool.length
+        loader,
+        !ents ? null : h("div", { class: "ill-chips" }, pool.length
           ? pool.map((e) => h("label", { class: "chip" + (onChars.includes(e.name) ? " on" : ""), title: card(e.name).tags || "沒有視覺卡" },
             h("input", { type: "checkbox", "data-ch": e.name, checked: onChars.includes(e.name) }),
             e.name,
@@ -255,14 +481,15 @@
           h("h2", {}, "插圖 ", h("span", { class: "badge" }, String(info.images.length))),
           h("div", { class: "row" },
             isCh ? h("button", { class: "sm primary", id: "il-auto" }, "⚡ 自動章節插圖") : null,
+            (isEnt || isCover) ? h("button", { class: "sm", id: "il-ref-find" }, "🔍 找參考圖") : null,
+            h("button", { class: "sm", id: "il-paste", type: "button", title: "或直接在此分頁按 Ctrl+V 貼上剪貼簿圖片／截圖" }, "📋 貼上圖片"),
             h("label", { class: "btn sm" }, "上傳圖片",
               h("input", { type: "file", id: "il-up", accept: "image/png,image/jpeg,image/webp", multiple: true, hidden: true })),
             h("button", { class: "sm" + (open || isCh ? "" : " primary"), id: "il-toggle" }, open ? "收起出圖" : "出圖"))),
         gallery(),
         h("div", { id: "il-q", class: "small", style: "margin-top:6px" }),
         open ? h("div", { class: "ill-editor" },
-          isCh ? [
-            h("h3", {}, "1. 要畫哪一段"),
+          isCh ? FE.section("1. 要畫哪一段", { color: "info", id: "ns-ill-ed-passage" },
             h("div", { class: "row" },
               h("button", { class: "sm", id: "il-pick-h" }, "挑精華段落"),
               h("button", { class: "sm", id: "il-pick-a" }, "挑動作最強的段落"),
@@ -272,76 +499,75 @@
                 h("div", { class: "small muted" }, `分數 ${p.score}　${p.reasons}`),
                 p.text.length > 160 ? p.text.slice(0, 160) + "……" : p.text)))
               : null,
-            h("textarea", { id: "il-passage", rows: "4", placeholder: "要畫的片段" }, D.passage),
-          ] : null,
-          h("h3", {}, `${isCh ? "2. " : ""}出場角色與地點`),
-          h("div", { id: "il-chars" }, charRows()),
-          h("h3", {}, `${isCh ? "3. " : ""}畫面描述`),
-          h("div", { class: "row", style: "margin-bottom:8px" },
-            h("select", { id: "il-prov" }, provOptions(cfgR.config.provider || Panel.prov(), { claudeNote: true })),
-            h("button", { class: "sm primary", id: "il-ai" }, "AI 產生畫面描述"),
-            h("button", { class: "sm", id: "il-zh" }, "本機查標籤"),
-            h("span", { class: "muted small" }, "AI 只寫下面幾欄（一小段 JSON）；角色外觀、品質、畫風由程式組裝。")),
-          zh
-            ? [h("div", { class: "ill-chips", style: "margin-bottom:8px" }, zh.length
-              ? zh.map((x) => h("span", { class: "chip add", "data-tag": x.tag, title: x.zh }, x.zh + " → " + x.tag))
-              : h("span", { class: "muted small" }, "對照表裡沒有查到。")),
-              h("div", { class: "muted small", style: "margin:-4px 0 8px" }, "點一下加進「場景標籤」。對照表是 tagcomplete 附的中文翻譯，有些詞不準，請挑著用。")]
-            : null,
-          h("div", { class: "grid g2" },
-            h("label", { class: "f" }, h("span", {}, "動作、互動標籤"), h("input", { type: "text", "data-k": "action_tags", value: D.action_tags || "" })),
-            h("label", { class: "f" }, h("span", {}, "場景標籤（地點、時間、光線）"), h("input", { type: "text", "data-k": "scene_tags", value: D.scene_tags || "" })),
-            h("label", { class: "f" }, h("span", {}, "構圖、鏡頭標籤"), h("input", { type: "text", "data-k": "composition", value: D.composition || "", placeholder: "cowboy shot, from side, close-up" })),
-            h("label", { class: "f" }, h("span", {}, "額外標籤"), h("input", { type: "text", "data-k": "extra", value: D.extra || "" }))),
-          h("label", { class: "f" }, h("span", {}, "英文描述（兩三句）"), h("textarea", { "data-k": "sentences", rows: "3" }, D.sentences || "")),
-          h("h3", {}, `${isCh ? "4. " : ""}畫風與出圖`),
-          h("div", { class: "grid g2" },
-            h("div", { class: "f" }, h("span", {}, "畫風"),
-              h("div", { class: "row" },
-                h("span", { class: "small" }, D.styles.length ? D.styles.join("　＋　") : h("span", { class: "muted" }, "不套用")),
-                h("button", { class: "sm", id: "il-styles" }, "選畫風…"))),
-            h("label", { class: "f" }, h("span", {}, "畫師標籤（會自動加 @）"), h("input", { type: "text", "data-k": "artist", value: D.artist || "" })),
-            isComfy
-              ? h("label", { class: "f" }, h("span", {}, "ComfyUI 出圖設定"),
-                h("select", { "data-k": "profile", id: "il-prof" }, profs.map((p) => h("option", {
-                  value: p.id, selected: p.id === D.profile,
-                }, p.name + (p.upsampler ? "（Upsampler）" : "") + ((p.loras || []).some((x) => x.on !== false && x.name) ? "（LoRA）" : "")))))
+            h("textarea", { id: "il-passage", rows: "4", placeholder: "要畫的片段" }, D.passage)) : null,
+          FE.section(`${isCh ? "2. " : ""}出場角色與地點`, { color: "ok", id: "ns-ill-ed-chars" },
+            h("div", { id: "il-chars" }, charRows())),
+          FE.section(`${isCh ? "3. " : ""}畫面描述`, { color: "accent", id: "ns-ill-ed-desc" },
+            h("div", { class: "row" },
+              h("select", { id: "il-prov" }, provOptions(cfgR.config.provider || Panel.prov(), { claudeNote: true })),
+              h("button", { class: "sm primary", id: "il-ai" }, "AI 產生畫面描述"),
+              h("button", { class: "sm", id: "il-zh" }, "本機查標籤"),
+              h("span", { class: "muted small" }, "AI 只寫下面幾欄（一小段 JSON）；角色外觀、品質、畫風由程式組裝。")),
+            zh
+              ? [h("div", { class: "ill-chips" }, zh.length
+                ? zh.map((x) => h("span", { class: "chip add", "data-tag": x.tag, title: x.zh }, x.zh + " → " + x.tag))
+                : h("span", { class: "muted small" }, "對照表裡沒有查到。")),
+                h("div", { class: "muted small" }, "點一下加進「場景標籤」。對照表是 tagcomplete 附的中文翻譯，有些詞不準，請挑著用。")]
               : null,
-            (isComfy && curProf().kind === "moss")
-              ? h("div", { class: "f" }, h("span", {}, "格式"), h("div", { class: "small muted" }, "MOSS-Image 用英文自然語言，不加品質、分級與畫師標籤"))
-              : [
-                h("label", { class: "f" }, h("span", {}, "格式"),
-                  h("select", { "data-k": "format" },
-                    [["mixed", "標籤＋自然語言（Anima 建議）"], ["tags", "只有標籤"], ["natural", "自然語言為主"]]
-                      .map(([v, l]) => h("option", { value: v, selected: D.format === v }, l)))),
-                h("label", { class: "f" }, h("span", {}, "分級標籤（單張覆寫）"),
-                  h("select", { "data-k": "safety" },
-                    [["", `跟隨全域（${cfg.safety || "無"}）`], ["safe", "safe（全年齡）"], ["sensitive", "sensitive（微露／暗示）"],
-                      ["nsfw", "nsfw（成人）"], ["explicit", "explicit（露骨 NSFW）"], ["none", "不加分級標籤"]]
-                      .map(([v, l]) => h("option", { value: v, selected: (D.safety || "") === v }, l)))),
-              ],
-            h("label", { class: "f" }, h("span", {}, "尺寸"),
-              h("select", { id: "il-size" },
-                cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === +D.width && hh === +D.height }, n + " " + w + "×" + hh)),
-                cfgR.sizes.some(([, w, hh]) => w === +D.width && hh === +D.height)
-                  ? null
-                  : h("option", { value: D.width + "x" + D.height, selected: true }, `目前 ${D.width}×${D.height}`))),
-            h("label", { class: "f" }, h("span", {}, "種子（-1＝隨機）"), h("input", { type: "number", "data-k": "seed", value: String(D.seed) })),
-            h("label", { class: "f" }, h("span", {}, "張數"),
-              h("select", { "data-k": "count" }, [1, 2, 3, 4].map((n) => h("option", { value: String(n), selected: +D.count === n }, String(n)))))),
-          (isComfy && curProf().kind === "moss") ? textSection() : null,
-          h("div", { class: "row" },
-            h("button", { class: "sm", id: "il-asm" }, "組裝提示詞"),
-            h("span", { class: "muted small" }, `組裝後可以直接修改最終提示詞，或複製到 ${genName()} 自己用。`)),
-          final ? [
-            h("label", { class: "f", style: "margin-top:8px" }, h("span", {}, "正向提示詞"), h("textarea", { id: "il-pos", rows: "7" }, final.positive)),
-            h("label", { class: "f" }, h("span", {}, "負面提示詞"), h("textarea", { id: "il-neg", rows: "2" }, final.negative)),
-            (final.notes && final.notes.length) ? h("div", { class: "small muted" }, `標籤檢查：${final.notes.join("；")}`) : null,
-            h("div", { class: "row", style: "margin-top:8px" },
-              h("button", { class: "sm", id: "il-copy" }, "複製正向提示詞"),
-              h("span", { class: "grow" }),
-              h("button", { class: "primary", id: "il-gen" }, `送 ${genName()} 出圖`)),
-          ] : null)
+            h("div", { class: "grid g2" },
+              h("label", { class: "f" }, h("span", {}, "動作、互動標籤"), h("input", { type: "text", "data-k": "action_tags", value: D.action_tags || "" })),
+              h("label", { class: "f" }, h("span", {}, "場景標籤（地點、時間、光線）"), h("input", { type: "text", "data-k": "scene_tags", value: D.scene_tags || "" })),
+              h("label", { class: "f" }, h("span", {}, "構圖、鏡頭標籤"), h("input", { type: "text", "data-k": "composition", value: D.composition || "", placeholder: "cowboy shot, from side, close-up" })),
+              h("label", { class: "f" }, h("span", {}, "額外標籤"), h("input", { type: "text", "data-k": "extra", value: D.extra || "" }))),
+            h("label", { class: "f" }, h("span", {}, "英文描述（兩三句）"), h("textarea", { "data-k": "sentences", rows: "3" }, D.sentences || ""))),
+          FE.section(`${isCh ? "4. " : ""}畫風與出圖`, { color: "warn", id: "ns-ill-ed-gen", sub: `${D.width}×${D.height}` },
+            h("div", { class: "grid g2" },
+              h("div", { class: "f" }, h("span", {}, "畫風"),
+                h("div", { class: "row" },
+                  h("span", { class: "small" }, D.styles.length ? D.styles.join("　＋　") : h("span", { class: "muted" }, "不套用")),
+                  h("button", { class: "sm", id: "il-styles" }, "選畫風…"))),
+              h("label", { class: "f" }, h("span", {}, "畫師標籤（會自動加 @）"), h("input", { type: "text", "data-k": "artist", value: D.artist || "" })),
+              isComfy
+                ? h("label", { class: "f" }, h("span", {}, "ComfyUI 出圖設定"),
+                  h("select", { "data-k": "profile", id: "il-prof" }, profs.map((p) => h("option", {
+                    value: p.id, selected: p.id === D.profile,
+                  }, p.name + (p.upsampler ? "（Upsampler）" : "") + ((p.loras || []).some((x) => x.on !== false && x.name) ? "（LoRA）" : "")))))
+                : null,
+              (isComfy && curProf().kind === "moss")
+                ? h("div", { class: "f" }, h("span", {}, "格式"), h("div", { class: "small muted" }, "MOSS-Image 用英文自然語言，不加品質、分級與畫師標籤"))
+                : [
+                  h("label", { class: "f" }, h("span", {}, "格式"),
+                    h("select", { "data-k": "format" },
+                      [["mixed", "標籤＋自然語言（Anima 建議）"], ["tags", "只有標籤"], ["natural", "自然語言為主"]]
+                        .map(([v, l]) => h("option", { value: v, selected: D.format === v }, l)))),
+                  h("label", { class: "f" }, h("span", {}, "分級標籤（單張覆寫）"),
+                    h("select", { "data-k": "safety" },
+                      [["", `跟隨全域（${cfg.safety || "無"}）`], ["safe", "safe（全年齡）"], ["sensitive", "sensitive（微露／暗示）"],
+                        ["nsfw", "nsfw（成人）"], ["explicit", "explicit（露骨 NSFW）"], ["none", "不加分級標籤"]]
+                        .map(([v, l]) => h("option", { value: v, selected: (D.safety || "") === v }, l)))),
+                ],
+              h("label", { class: "f" }, h("span", {}, "尺寸"),
+                h("select", { id: "il-size" },
+                  cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === +D.width && hh === +D.height }, n + " " + w + "×" + hh)),
+                  cfgR.sizes.some(([, w, hh]) => w === +D.width && hh === +D.height)
+                    ? null
+                    : h("option", { value: D.width + "x" + D.height, selected: true }, `目前 ${D.width}×${D.height}`))),
+              h("label", { class: "f" }, h("span", {}, "種子（-1＝隨機）"), h("input", { type: "number", "data-k": "seed", value: String(D.seed) })),
+              h("label", { class: "f" }, h("span", {}, "張數"),
+                h("select", { "data-k": "count" }, [1, 2, 3, 4].map((n) => h("option", { value: String(n), selected: +D.count === n }, String(n)))))),
+            (isComfy && curProf().kind === "moss") ? textSection() : null,
+            h("div", { class: "row" },
+              h("button", { class: "sm", id: "il-asm" }, "組裝提示詞"),
+              h("span", { class: "muted small" }, `組裝後可以直接修改最終提示詞，或複製到 ${genName()} 自己用。`)),
+            final ? [
+              h("label", { class: "f" }, h("span", {}, "正向提示詞"), h("textarea", { id: "il-pos", rows: "7" }, final.positive)),
+              h("label", { class: "f" }, h("span", {}, "負面提示詞"), h("textarea", { id: "il-neg", rows: "2" }, final.negative)),
+              (final.notes && final.notes.length) ? h("div", { class: "small muted" }, `標籤檢查：${final.notes.join("；")}`) : null,
+              h("div", { class: "row" },
+                h("button", { class: "sm", id: "il-copy" }, "複製正向提示詞"),
+                h("span", { class: "grow" }),
+                h("button", { class: "primary", id: "il-gen" }, `送 ${genName()} 出圖`)),
+            ] : null))
           : null));
       bind();
     };
@@ -386,49 +612,82 @@
       return hit;
     };
 
-    const pollQueue = async () => {
-      for (;;) {
-        let list;
-        try { list = await FE.api("/api/illust/queue?book=" + enc(S.book)); } catch (e) { return; }
-        const mine = list.filter((x) => x.target === target);
-        const active = mine.filter((x) => x.status === "queued" || x.status === "running");
-        const q = el.querySelector("#il-q");
-        if (!q) return;
-        const others = list.filter((x) => x.target !== target && (x.status === "queued" || x.status === "running")).length;
-        const qNodes = [
-          ...active.map((x) => (x.status === "running"
-            ? (x.backend === "comfy"
-              ? h("div", { class: "ill-prog" },
-                h("span", {}, `ComfyUI ${x.phase === "pending" ? "排隊中" : "出圖中"}（${x.profile}，${x.elapsed || 0} 秒）`),
-                h("div", { class: "bar indet" }, h("i", {})),
-                h("button", { class: "sm", "data-cancel": String(x.id) }, "停止"))
-              : h("div", { class: "ill-prog" },
-                h("span", {}, `Forge 出圖中 ${Math.round(x.progress * 100)}%${x.eta ? `（約 ${Math.ceil(x.eta)} 秒）` : ""}`),
-                h("div", { class: "bar" }, h("i", { style: "width:" + Math.round(x.progress * 100) + "%" })),
-                h("button", { class: "sm", "data-cancel": String(x.id) }, "停止")))
-            : h("div", {}, `排隊中（seed ${x.seed}）`, h("button", { class: "sm", "data-cancel": String(x.id) }, "取消")))),
-          ...(others ? [h("div", { class: "muted" }, `另外還有 ${others} 張在排隊`)] : []),
-          ...mine.filter((x) => x.status === "error" && Date.now() / 1000 - x.created < 600).slice(-1)
-            .map((x) => h("div", { class: "err" }, `出圖失敗：${x.error}`)),
-        ];
-        q.replaceChildren(...qNodes);
-        q.querySelectorAll("[data-cancel]").forEach((b) => {
-          b.onclick = () => FE.api("/api/illust/queue/" + b.dataset.cancel + "/cancel", { method: "POST" });
-        });
-        if (!active.length) {
-          const doneNow = mine.some((x) => x.status === "done" && x.files.some((f) => !info.images.find((im) => im.file === f)));
-          if (doneNow) {
-            info = await FE.api(B("/illust?target=" + enc(target)));
-            collect();
-            render();
+    // 出圖進度輪詢：同一個區塊只跑一個；結束時重新讀圖片清單，有新圖就重畫（不用按 F5）
+    let polling = false;
+    const pollQueue = async (justSubmitted) => {
+      if (polling) { if (justSubmitted) pollAgain = true; return; }
+      polling = true;
+      let idleChecks = 0;
+      try {
+        for (;;) {
+          if (!el.isConnected || !el.querySelector(".ill-card")) return;      // 換頁或換分頁了
+          let list;
+          try { list = await FE.api("/api/illust/queue?book=" + enc(S.book)); } catch (e) { return; }
+          const mine = list.filter((x) => x.target === target);
+          const active = mine.filter((x) => x.status === "queued" || x.status === "running");
+          const q = el.querySelector("#il-q");
+          const others = list.filter((x) => x.target !== target && (x.status === "queued" || x.status === "running")).length;
+          if (q) {
+            const qNodes = [
+              ...active.map((x) => (x.status === "running"
+                ? (x.backend === "comfy"
+                  ? h("div", { class: "ill-prog" },
+                    h("span", {}, `ComfyUI ${x.phase === "pending" ? "排隊中" : "出圖中"}（${x.profile}，${x.elapsed || 0} 秒）`),
+                    h("div", { class: "bar indet" }, h("i", {})),
+                    h("button", { class: "sm", "data-cancel": String(x.id) }, "停止"))
+                  : h("div", { class: "ill-prog" },
+                    h("span", {}, `Forge 出圖中 ${Math.round(x.progress * 100)}%${x.eta ? `（約 ${Math.ceil(x.eta)} 秒）` : ""}`),
+                    h("div", { class: "bar" }, h("i", { style: "width:" + Math.round(x.progress * 100) + "%" })),
+                    h("button", { class: "sm", "data-cancel": String(x.id) }, "停止")))
+                : h("div", {}, `排隊中（seed ${x.seed}）`, h("button", { class: "sm", "data-cancel": String(x.id) }, "取消")))),
+              ...(others ? [h("div", { class: "muted" }, `另外還有 ${others} 張在排隊`)] : []),
+              ...mine.filter((x) => x.status === "error" && Date.now() / 1000 - x.created < 600).slice(-1)
+                .map((x) => h("div", { class: "err" }, `出圖失敗：${x.error}`)),
+            ];
+            q.replaceChildren(...qNodes);
+            q.querySelectorAll("[data-cancel]").forEach((b) => {
+              b.onclick = () => FE.api("/api/illust/queue/" + b.dataset.cancel + "/cancel", { method: "POST" });
+            });
           }
-          return;
+          if (!active.length) {
+            const fresh = await FE.api(B("/illust?target=" + enc(target)));
+            const known = new Set(info.images.map((im) => im.file));
+            if (fresh.images.some((im) => !known.has(im.file)) || fresh.images.length !== info.images.length) {
+              collect();
+              info = fresh;
+              render();
+            }
+            // 剛送出時佇列可能還沒反應過來：多看兩次再停
+            if (!(justSubmitted || pollAgain) || ++idleChecks >= 3) return;
+          } else {
+            idleChecks = 0;
+          }
+          pollAgain = false;
+          await new Promise((r) => setTimeout(r, 1200));
         }
-        await new Promise((r) => setTimeout(r, 1200));
+      } finally {
+        polling = false;
       }
     };
+    let pollAgain = false;
 
     const bindChars = () => {
+      const lb = el.querySelector("#il-load-ents");
+      if (lb) lb.onclick = async () => {
+        collect();
+        entsLoading = true;
+        const c0 = el.querySelector("#il-chars");
+        if (c0) { c0.replaceChildren(h("div", {}, charRows())); }
+        try {
+          await loadEnts();
+        } catch (e) {
+          FE.fail(e);
+        } finally {
+          entsLoading = false;
+        }
+        const c = el.querySelector("#il-chars");
+        if (c) { c.replaceChildren(h("div", {}, charRows())); bindChars(); }
+      };
       el.querySelectorAll("[data-ch]").forEach((cb) => {
         cb.onchange = async () => {
           collect();
@@ -484,6 +743,67 @@
           render();
         });
       });
+      const refBtn = q("#il-ref-find");
+      if (refBtn) {
+        refBtn.onclick = () => openRefImageModal(target, info.label || "", isEnt, (r) => {
+          reload();
+          if (r && r.vcard && isEnt) FE.route();
+        });
+      }
+      const pasteBtn = q("#il-paste");
+      if (pasteBtn) {
+        pasteBtn.onclick = async () => {
+          if (!navigator.clipboard || !navigator.clipboard.read) {
+            FE.toast("請直接按 Ctrl+V 貼上剪貼簿圖片或截圖");
+            return;
+          }
+          try {
+            const items = await navigator.clipboard.read();
+            const payload = [];
+            for (const item of items) {
+              const imgType = item.types.find((t) => t.startsWith("image/"));
+              if (imgType) {
+                const blob = await item.getType(imgType);
+                payload.push(await blobToUploadItem(blob, `paste_${payload.length + 1}.png`));
+              }
+            }
+            if (!payload.length) {
+              FE.toast("剪貼簿裡沒有圖片；也可以直接按 Ctrl+V 貼上圖片或圖片網址", "err");
+              return;
+            }
+            await FE.api(B("/illust/upload"), { method: "POST", body: { target, files: payload } });
+            FE.toast(`已從剪貼簿貼上 ${payload.length} 張圖片`);
+            reload();
+          } catch (e) {
+            FE.toast("請直接按 Ctrl+V 貼上剪貼簿圖片或截圖");
+          }
+        };
+      }
+      if (!el._nsPasteBound) {
+        el._nsPasteBound = true;
+        const onPagePaste = (ev) => {
+          if (!document.body.contains(el)) {
+            window.removeEventListener("paste", onPagePaste);
+            return;
+          }
+          if (el.offsetParent === null) return; // 隱藏在未選中子分頁時不攔截
+          if (document.querySelector(".modal-box")) return; // 彈窗開啟時交給彈窗處理
+          const tEl = ev.target;
+          const inText = tEl && ["INPUT", "TEXTAREA"].includes(tEl.tagName);
+          const hasImg = Array.from((ev.clipboardData && ev.clipboardData.items) || []).some((x) => x.kind === "file" && (x.type || "").startsWith("image/"));
+          if (inText && !hasImg) return;
+          uploadClipboardEvent(ev, el._nsPasteTarget, {
+            isEnt: el._nsPasteIsEnt,
+            setMain: false,
+            reverseVcard: false,
+            onDone: () => { if (el._nsPasteReload) el._nsPasteReload(); },
+          });
+        };
+        window.addEventListener("paste", onPagePaste);
+      }
+      el._nsPasteTarget = target;
+      el._nsPasteIsEnt = isEnt;
+      el._nsPasteReload = reload;
       q("#il-up").onchange = async (ev) => {
         try {
           const files = await readFiles(ev.target);
@@ -545,7 +865,7 @@
             });
             render();
             FE.toast(`已自動完成並送到 ${genName()} 出圖（1 張）`);
-            pollQueue();
+            pollQueue(true);
           } catch (e) {
             FE.fail(e);
             render();
@@ -560,12 +880,6 @@
         render();
       };
       if (!open) return;
-      if (!ents) {
-        loadEnts().then(() => {
-          const c = q("#il-chars");
-          if (c) { c.replaceChildren(h("div", {}, charRows())); bindChars(); }
-        }).catch(FE.fail);
-      }
       bindChars();
       const pick = async (mode) => {
         collect();
@@ -654,7 +968,7 @@
             },
           });
           FE.toast(`已送到 ${genName()}`);
-          pollQueue();
+          pollQueue(true);
         } catch (e) { FE.fail(e); }
       };
     };

@@ -30,14 +30,14 @@ class TestLlamaHub(unittest.TestCase):
     def test_gpu_status_parse_and_fallback(self):
         fake_out = "NVIDIA GeForce RTX 5070 Ti, 11264, 16384, 42, 58\n"
         with mock.patch.object(llama_hub.subprocess, "check_output", return_value=fake_out):
-            st = llama_hub.gpu_status()
+            st = llama_hub.gpu_status(ttl=0)
             self.assertTrue(st["available"])
             self.assertEqual(st["gpus"][0]["name"], "NVIDIA GeForce RTX 5070 Ti")
             self.assertEqual(st["gpus"][0]["vram_total_gb"], 16.0)
             self.assertEqual(st["gpus"][0]["temp_c"], 58)
 
         with mock.patch.object(llama_hub.subprocess, "check_output", side_effect=FileNotFoundError()):
-            st2 = llama_hub.gpu_status()
+            st2 = llama_hub.gpu_status(ttl=0)
             self.assertFalse(st2["available"])
             self.assertEqual(st2["gpus"], [])
 

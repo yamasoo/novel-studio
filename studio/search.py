@@ -160,3 +160,223 @@ def search(book_dir, q, scopes=None):
     first = min((r["no"] for r in chap if r.get("no")), default=None)
     return {"query": q, "terms": terms, "scopes": scopes, "results": results, "files": len(results), "hits": hits,
             "chapters": len(chap), "first": first, "truncated": truncated}
+
+
+# ---------------------------------------------------------------------------------------- 進階：搜尋與取代
+# 流程：預覽（列出每一處會變成什麼，附檔案內容的雜湊）→ 勾選要換的 → 套用（檔案在預覽後被改過就跳過）
+# → 每次套用都把原檔存一份到 .studio/replace/<id>/，可以「復原這一次」（只還原取代後沒再被改過的檔案）。
+import hashlib
+import json
+import time
+import uuid
+
+from . import tracking
+
+REPLACE_DIR = (".studio", "replace")
+MAX_MATCHES = 3000
+KEEP_UNDO = 30
+
+
+class ReplaceError(project.ProjectError):
+    pass
+
+
+def _sha(text):
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def _finder(find, regex=False, loose=False, case=True):
+    """回傳 fn(text) → [(start, end, 取代後文字的產生器)]。
+
+    loose：不分繁簡、不分英文大小寫（逐字對照，位置和原文一樣）；regex 模式只支援「不分大小寫」。"""
+    if not find:
+        raise ReplaceError("請輸入要找的文字")
+    if regex:
+        try:
+            rx = re.compile(find, 0 if case else re.IGNORECASE)
+        except re.error as e:
+            raise ReplaceError("正規表示式有誤：%s" % e)
+
+        def run(text):
+            out = []
+            for m in rx.finditer(text):
+                if m.end() == m.start():
+                    continue                      # 空字串比對不取代
+                out.append((m.start(), m.end(), m))
+            return out
+        return run
+    key = norm(find) if loose else (find if case else find.lower())
+
+    def run(text):
+        hay = norm(text) if loose else (text if case else text.lower())
+        out, i = [], hay.find(key)
+        while i >= 0:
+            out.append((i, i + len(find), None))
+            i = hay.find(key, i + len(find))
+        return out
+    return run
+
+
+def _expand(m, repl, regex):
+    if regex and m is not None:
+        try:
+            return m.expand(repl)
+        except (re.error, IndexError) as e:
+            raise ReplaceError("取代文字裡的群組參照有誤（例如 \\1）：%s" % e)
+    return repl
+
+
+def _norm_scopes(scopes):
+    return [s for s in dict.fromkeys(ids.norm("search_scope", x) for x in (scopes or DEFAULT_SCOPES)) if s in SCOPES] \
+        or list(DEFAULT_SCOPES)
+
+
+def replace_preview(book_dir, find, repl, scopes=None, regex=False, loose=False, case=True):
+    run = _finder(find, regex, loose, case)
+    scopes = _norm_scopes(scopes)
+    files, total, truncated = [], 0, False
+    seen = set()
+    for scope in scopes:
+        for info in _files(book_dir, scope):
+            if info["path"] in seen:
+                continue
+            seen.add(info["path"])
+            try:
+                text = project.read_text(os.path.join(book_dir, info["path"]))
+            except OSError:
+                continue
+            hits = run(text)
+            if not hits:
+                continue
+            items = []
+            for k, (a, b, m) in enumerate(hits):
+                new = _expand(m, repl, regex)
+                s, e = max(0, a - CONTEXT), min(len(text), b + CONTEXT)
+                items.append({"i": k, "before": re.sub(r"\s+", " ", text[s:a]), "old": text[a:b], "new": new,
+                              "after": re.sub(r"\s+", " ", text[b:e]), "pre": s > 0, "post": e < len(text)})
+            total += len(items)
+            files.append(dict(info, scope=scope, count=len(items), sha=_sha(text), matches=items))
+            if total >= MAX_MATCHES:
+                truncated = True
+                break
+        if truncated:
+            break
+    return {"find": find, "replace": repl, "scopes": scopes, "files": files, "total": total, "truncated": truncated}
+
+
+def _replace_root(book_dir):
+    return os.path.join(book_dir, *REPLACE_DIR)
+
+
+def replace_apply(book_dir, find, repl, scopes=None, regex=False, loose=False, case=True, selected=None, hashes=None):
+    """selected：{檔案路徑: [要換的第幾處（預覽時的 i）]}；hashes：{檔案路徑: 預覽時的雜湊}（不符就跳過）。"""
+    run = _finder(find, regex, loose, case)
+    allowed = {info["path"] for scope in _norm_scopes(scopes) for info in _files(book_dir, scope)}
+    selected = selected or {}
+    hashes = hashes or {}
+    op_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    op_dir = os.path.join(_replace_root(book_dir), op_id)
+    changed, skipped, count = [], [], 0
+    for rel, picks in selected.items():
+        if rel not in allowed:
+            skipped.append({"path": rel, "reason": "不在搜尋範圍內"})
+            continue
+        picks = {int(x) for x in (picks or [])}
+        if not picks:
+            continue
+        path = project.safe_path(book_dir, rel)
+        try:
+            text = project.read_text(path)
+        except OSError as e:
+            skipped.append({"path": rel, "reason": "讀不到：%s" % e})
+            continue
+        if hashes.get(rel) and hashes[rel] != _sha(text):
+            skipped.append({"path": rel, "reason": "預覽之後檔案被改過，請重新預覽"})
+            continue
+        hits = run(text)
+        parts, pos, n = [], 0, 0
+        for k, (a, b, m) in enumerate(hits):
+            if k not in picks:
+                continue
+            parts.append(text[pos:a])
+            parts.append(_expand(m, repl, regex))
+            pos = b
+            n += 1
+        if not n:
+            continue
+        parts.append(text[pos:])
+        new_text = "".join(parts)
+        os.makedirs(op_dir, exist_ok=True)
+        snap = os.path.join(op_dir, "%03d.orig" % len(changed))
+        with open(snap, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        tracking.backup(book_dir, path, "取代")
+        project.write_atomic(path, new_text)
+        changed.append({"path": rel, "count": n, "orig": os.path.basename(snap), "before_sha": _sha(text),
+                        "after_sha": _sha(project.read_text(path))})
+        count += n
+    if changed:
+        meta = {"id": op_id, "time": time.time(), "find": find, "replace": repl, "regex": bool(regex),
+                "loose": bool(loose), "case": bool(case), "files": changed, "count": count, "undone": False}
+        with open(os.path.join(op_dir, "op.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=1)
+        _prune_ops(book_dir)
+    return {"id": op_id if changed else None, "files": len(changed), "count": count, "changed": changed, "skipped": skipped}
+
+
+def _prune_ops(book_dir):
+    import shutil
+    root = _replace_root(book_dir)
+    ops = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    for d in ops[:-KEEP_UNDO]:
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+
+
+def replace_history(book_dir):
+    root = _replace_root(book_dir)
+    if not os.path.isdir(root):
+        return []
+    out = []
+    for d in sorted(os.listdir(root), reverse=True):
+        p = os.path.join(root, d, "op.json")
+        try:
+            with open(p, encoding="utf-8") as f:
+                m = json.load(f)
+        except (OSError, ValueError):
+            continue
+        out.append({k: m.get(k) for k in ("id", "time", "find", "replace", "regex", "loose", "count", "undone")}
+                   | {"files": len(m.get("files") or [])})
+    return out
+
+
+def replace_undo(book_dir, op_id):
+    if not re.fullmatch(r"[0-9A-Za-z-]+", op_id or ""):
+        raise ReplaceError("復原代號不對")
+    op_dir = os.path.join(_replace_root(book_dir), op_id)
+    try:
+        with open(os.path.join(op_dir, "op.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        raise ReplaceError("找不到這次取代的紀錄")
+    if meta.get("undone"):
+        raise ReplaceError("這次取代已經復原過了")
+    restored, skipped = [], []
+    for item in meta.get("files") or []:
+        path = project.safe_path(book_dir, item["path"])
+        try:
+            cur = project.read_text(path)
+        except OSError:
+            skipped.append({"path": item["path"], "reason": "檔案不見了"})
+            continue
+        if _sha(cur) != item["after_sha"]:
+            skipped.append({"path": item["path"], "reason": "取代之後又被改過，為了不蓋掉新的修改沒有還原"})
+            continue
+        with open(os.path.join(op_dir, item["orig"]), encoding="utf-8", newline="") as f:
+            orig = f.read()
+        tracking.backup(book_dir, path, "取代復原")
+        project.write_atomic(path, orig)
+        restored.append(item["path"])
+    meta["undone"] = True
+    with open(os.path.join(op_dir, "op.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+    return {"restored": restored, "skipped": skipped}

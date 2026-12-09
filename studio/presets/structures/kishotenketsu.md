@@ -2,6 +2,7 @@
 type: chapter-structure
 name: 起承轉合
 scope: 單章
+length_range: 2000-3500
 ---
 
 # 起承轉合

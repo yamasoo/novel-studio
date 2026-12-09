@@ -351,12 +351,22 @@ def text(book_dir):
 
 
 def keep_of(existing):
-    """舊檔裡「作者補充」之後的內容（三種語言的標記都認）；只有預設的「（沒有…）」就當成空的。"""
+    """舊檔裡「作者補充」之後的內容（三種語言的標記都認）；只有預設的「（沒有…）」就當成空的。
+    必須匹配「單獨成行」的標題（避免切到開頭說明裡的 `## 作者補充` 反引號造成無限套娃），
+    若舊檔已被舊版疊出多層，取最後一個標題之後的內容以自動清理重複段落。"""
+    if not existing:
+        return ""
+    last_end = -1
     for mark in KEEP_MARKS.values():
-        if mark in existing:
-            kept = existing.split(mark, 1)[1].strip()
-            return "" if kept in {x["keep_none"] for x in T.values()} else kept
-    return ""
+        for m in re.finditer(r"(?m)^" + re.escape(mark) + r"[ \t]*$", existing):
+            if m.end() > last_end:
+                last_end = m.end()
+    if last_end < 0:
+        return ""
+    kept = existing[last_end:].strip()
+    if kept.startswith("`"):   # 清理舊版切到反引號後殘留的說明句開頭
+        return ""
+    return "" if kept in {x["keep_none"] for x in T.values()} else kept
 
 
 def ensure(book_dir, force=False, notes=None):
@@ -367,8 +377,9 @@ def ensure(book_dir, force=False, notes=None):
     if existing and not force:
         fm = project.split_frontmatter(existing)[0]
         same_lang = KEEP_MARKS[_lang(book_dir)] in existing      # 舊版（一律中文）或書改過語言：重新產生，作者補充照留
-        if fmkeys.ch_int(fm.get("updated_through")) == no and same_lang:
-            return None                     # 章數沒變：作者可能改過，不動它
+        corrupted = sum(len(re.findall(r"(?m)^" + re.escape(m) + r"[ \t]*$", existing)) for m in KEEP_MARKS.values()) > 1
+        if fmkeys.ch_int(fm.get("updated_through")) == no and same_lang and not corrupted:
+            return None                     # 章數沒變且未套娃：作者可能改過，不動它
     content = build(book_dir, keep_of(existing))
     content, note = textguard.guard_text(book_dir, content)
     if note:

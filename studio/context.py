@@ -2,6 +2,7 @@
 """
 為不能自己讀檔的模型組裝上下文：依「寫前必讀」挑檔案，並控制在模型的上下文長度內。
 """
+import contextlib
 import contextvars
 import os
 import re
@@ -242,6 +243,17 @@ def foreshadow_for(book_dir, scope, a, b=None, pk=None):
 # 會一直長大的表：只帶和這一章有關的列
 # ---------------------------------------------------------------------------
 FILTER_MIN_TOKENS = 3000   # 表格小於這個量就整份帶
+COMPACT_FILTER_MIN_TOKENS = 1200   # 精簡上下文模式（本機模型推薦）：提早啟用相關性過濾
+_FILTER_MIN = contextvars.ContextVar("ns_filter_min", default=FILTER_MIN_TOKENS)
+
+
+@contextlib.contextmanager
+def filter_scope(compact=False):
+    tok = _FILTER_MIN.set(COMPACT_FILTER_MIN_TOKENS if compact else FILTER_MIN_TOKENS)
+    try:
+        yield
+    finally:
+        _FILTER_MIN.reset(tok)
 RECENT_CHAPTERS = 10       # 時間線：最近幾章的事件一定帶
 MAIN_SHARE = 0.3           # 出現在超過三成列的角色（主角）不拿來比對
 _PARTIAL = (r"只知道|不知道|未知|尚未|還沒|以為|誤會|誤認|懷疑|不清楚|不確定|猜測|部分"
@@ -279,7 +291,7 @@ def timeline_for(book_dir, scope, a, b=None, pk=None):
     if not rows:
         return body(read(book_dir, layout.TIMELINE))
     full = tables.md("timeline", ks, rows)
-    if est_tokens(full) <= FILTER_MIN_TOKENS:
+    if est_tokens(full) <= _FILTER_MIN.get():
         return full
     names = _entity_names(book_dir, scope)
     joined = ["|".join(str(v) for v in r.values()) for r in rows]
@@ -333,7 +345,7 @@ def reader_for(book_dir, scope, a, b=None, pk=None):
     if not rows:
         return ""
     full = tables.md("reader", ks, rows)
-    if est_tokens(full) <= FILTER_MIN_TOKENS:
+    if est_tokens(full) <= _FILTER_MIN.get():
         return full
     names = _entity_names(book_dir, scope)
     joined = ["|".join(str(v) for v in r.values()) for r in rows]
@@ -422,7 +434,7 @@ def glossary_for(book_dir, scope, pk=None):
     text = read(book_dir, layout.GLOSSARY)
     tbl = tables.read(book_dir, "glossary", layout.GLOSSARY)
     rows, ks = tbl["rows"], tables.file_keys(tbl)
-    if not rows or est_tokens(body(text)) <= FILTER_MIN_TOKENS:
+    if not rows or est_tokens(body(text)) <= _FILTER_MIN.get():
         return body(text)
     key = ks[0] if ks else "term"   # 名詞取第一欄（不論表頭寫什麼）
     names = _entity_names(book_dir, scope)
@@ -497,60 +509,64 @@ def _add_kb(pk, book_dir, query, priority=4, top_k=4, max_chars=3000):
 
 # ---------------------------------------------------------------------------
 def for_chapter(book_dir, plugin_dir, no, budget, include_craft=True, prev_from_candidate=False,
-                recall_on=True, recall_k=6):
-    """寫第 no 章需要的上下文。"""
-    pk = Pack(budget)
-    card_path, card = card_text(book_dir, no)
-    pk.add(0, "本書規則", book_rules(book_dir))
-    # 續寫合約：這本書不能違背的事實（章數、角色、已揭示／未揭曉的秘密、未回收伏筆、卷末承諾、禁區）。
-    # priority 0：預算不夠時最後才被砍，因為它比任何單一資料表都可靠。沒有合約就自動略過。
-    pk.add(0, "續寫合約（不可變事實，不能違背）", body(contract.text(book_dir)))
-    pk.add(0, "第%d章章綱（唯一劇情藍圖）" % no, body(card))
-    pk.add(1, "本書文風（優先於一般寫作技法）", body(read(book_dir, layout.STYLE)))
-    # 文風目標的「數字」：作者填了就用填的，沒填就量他自己的正文。
-    # 光看文風檔的描述不夠——模型會寫成「對白 44%、刪節號幾乎不用」那種樣子，
-    # 把實測數字放在 priority 1，寫稿時就有明確的量可以對。
-    pk.add(1, "文風目標（可量測；寫的時候讓數字落在目標附近）", style_targets(book_dir))
-    pk.add(1, "作者偏好", body(read(book_dir, layout.AUTHOR_PREFS)))
-    pk.add(1, "共用作者偏好（所有書都適用；和本書衝突時以本書為準）", shared.prefs_for_context(book_dir))
-    sname, stext, sfrom = shared.structure_for(book_dir, no)
-    if sname:
-        pk.add(1, prompts.cur()["chapter_structure_title"].format(name=sname, src=sfrom), stext)
-    pk.add(2, "狀態卡（目前局勢）", body(read(book_dir, layout.STATE_CARD)))
-    # 上一章結尾
-    prev_path, prev = chapter_text(book_dir, no - 1, (layout.CANDIDATES, layout.MANUSCRIPT) if prev_from_candidate else (layout.MANUSCRIPT, layout.CANDIDATES))
-    if prev:
-        pk.add(2, "上一章結尾（%s）" % prev_path, body(prev)[-1200:], keep="tail")
-    # 出場角色與相關設定
-    scope = card + "\n" + body(read(book_dir, layout.STATE_CARD))
-    for e in mentioned_entities(book_dir, scope):
-        pk.add(3, "設定：%s" % e["name"], body(read(book_dir, e["file"])))
-        st = read(book_dir, layout.entry(layout.CHARACTER_STATES, e["name"]))
-        if st:
-            pk.add(3, "角色目前狀態：%s" % e["name"], body(st))
-    fs = foreshadow_for(book_dir, card, no, pk=pk)
-    pk.add(3, "相關伏筆", fs)
-    near = card + "\n" + (body(prev)[-1200:] if prev else "")
-    wide = scope + "\n" + near + "\n" + fs + "\n" + "\n".join(
-        body(read(book_dir, e["file"])) for e in mentioned_entities(book_dir, scope))
-    pk.add(3, READER_TITLE, reader_for(book_dir, card + "\n" + fs, no, pk=pk))
-    pk.add(3, RELATION_TITLE, relations_for(book_dir, scope + "\n" + near, pk=pk))
-    # 相似情境（P2 檢索式記憶）：從作者自己寫過的段落裡找最像的幾段。
-    # 查詢＝本章章綱＋上一章結尾＋這章會出場的角色名字。priority 3：預算不夠時可以被丟。
-    if recall_on:
-        who = "、".join(e["name"] for e in mentioned_entities(book_dir, scope)[:8])
-        query = card + "\n" + (body(prev)[-600:] if prev else "") + "\n" + who
-        block = recall.context_block(book_dir, no, query, k=recall_k)
-        if block:
-            pk.add(3, "相似情境（作者自己寫過的段落；參考處境與寫法，不要照抄）", block)
-    pk.add(4, "時間線（「讀者目前知道」是資訊邊界，不能提前說破）", timeline_for(book_dir, near, no, pk=pk))
-    pk.add(4, "名詞表", glossary_for(book_dir, wide, pk=pk))
-    _add_kb(pk, book_dir, card + "\n" + "、".join(e["name"] for e in mentioned_entities(book_dir, scope)[:8]),
-            priority=4, top_k=4, max_chars=3000)
-    pk.add(5, "前幾章摘要", recent_summaries(book_dir, no))
-    if include_craft:
-        pk.add(6, "寫作技法", skill_ref(plugin_dir, "novel-write/references/writing-craft.md"))
-    return pk.build()
+                recall_on=True, recall_k=6, compact=False, target_length=None):
+    """寫第 no 章需要的上下文。
+    靜態區塊（規則、文風、偏好、技法）排在最前面、每章變動的區塊放後面，以提高本機 llama.cpp 的 KV Cache 命中率；
+    各區塊仍保留原本的 priority，超出預算時的裁剪順序不變。"""
+    with filter_scope(compact=compact):
+        pk = Pack(budget)
+        card_path, card = card_text(book_dir, no)
+        # ── 靜態前置區（跨章幾乎不變，利於 KV Cache 前綴復用）──
+        pk.add(0, "本書規則", book_rules(book_dir))
+        pk.add(1, "本書文風（優先於一般寫作技法）", body(read(book_dir, layout.STYLE)))
+        # 文風目標的「數字」：作者填了就用填的，沒填就量他自己的正文。
+        pk.add(1, "文風目標（可量測；寫的時候讓數字落在目標附近）", style_targets(book_dir))
+        pk.add(1, "作者偏好", body(read(book_dir, layout.AUTHOR_PREFS)))
+        pk.add(1, "共用作者偏好（所有書都適用；和本書衝突時以本書為準）", shared.prefs_for_context(book_dir))
+        sname, stext, sfrom = shared.structure_for(book_dir, no, target_length=target_length)
+        if sname:
+            pk.add(1, prompts.cur()["chapter_structure_title"].format(name=sname, src=sfrom), stext)
+        if include_craft and not compact:
+            pk.add(6, "寫作技法", skill_ref(plugin_dir, "novel-write/references/writing-craft.md"))
+        # ── 動態區（隨章節推進變動）──
+        # 續寫合約：priority 0，預算不夠時最後才被砍。
+        pk.add(0, "續寫合約（不可變事實，不能違背）", body(contract.text(book_dir)))
+        pk.add(2, "狀態卡（目前局勢）", body(read(book_dir, layout.STATE_CARD)))
+        # 上一章結尾
+        prev_path, prev = chapter_text(book_dir, no - 1, (layout.CANDIDATES, layout.MANUSCRIPT) if prev_from_candidate else (layout.MANUSCRIPT, layout.CANDIDATES))
+        if prev:
+            pk.add(2, "上一章結尾（%s）" % prev_path, body(prev)[-1200:], keep="tail")
+        # 出場角色與相關設定
+        scope = card + "\n" + body(read(book_dir, layout.STATE_CARD))
+        for e in mentioned_entities(book_dir, scope):
+            pk.add(3, "設定：%s" % e["name"], body(read(book_dir, e["file"])))
+            st = read(book_dir, layout.entry(layout.CHARACTER_STATES, e["name"]))
+            if st:
+                pk.add(3, "角色目前狀態：%s" % e["name"], body(st))
+        fs = foreshadow_for(book_dir, card, no, pk=pk)
+        pk.add(3, "相關伏筆", fs)
+        near = card + "\n" + (body(prev)[-1200:] if prev else "")
+        wide = scope + "\n" + near + "\n" + fs + "\n" + "\n".join(
+            body(read(book_dir, e["file"])) for e in mentioned_entities(book_dir, scope))
+        pk.add(3, READER_TITLE, reader_for(book_dir, card + "\n" + fs, no, pk=pk))
+        pk.add(3, RELATION_TITLE, relations_for(book_dir, scope + "\n" + near, pk=pk))
+        # 相似情境（P2 檢索式記憶）：精簡模式上限縮為 2 段
+        eff_recall_k = min(int(recall_k or 6), 2) if compact else recall_k
+        if recall_on and eff_recall_k > 0:
+            who = "、".join(e["name"] for e in mentioned_entities(book_dir, scope)[:8])
+            query = card + "\n" + (body(prev)[-600:] if prev else "") + "\n" + who
+            block = recall.context_block(book_dir, no, query, k=eff_recall_k)
+            if block:
+                pk.add(3, "相似情境（作者自己寫過的段落；參考處境與寫法，不要照抄）", block)
+        pk.add(4, "時間線（「讀者目前知道」是資訊邊界，不能提前說破）", timeline_for(book_dir, near, no, pk=pk))
+        pk.add(4, "名詞表", glossary_for(book_dir, wide, pk=pk))
+        _add_kb(pk, book_dir, card + "\n" + "、".join(e["name"] for e in mentioned_entities(book_dir, scope)[:8]),
+                priority=4, top_k=2 if compact else 4, max_chars=1500 if compact else 3000)
+        pk.add(5, "前幾章摘要", recent_summaries(book_dir, no))
+        pk.add(0, "第%d章章綱（唯一劇情藍圖）" % no, body(card))
+        if compact:
+            pk.note("精簡上下文模式（表格過濾門檻 %d、略過寫作技法）" % COMPACT_FILTER_MIN_TOKENS)
+        return pk.build()
 
 
 def for_writeback(book_dir, no, text, budget):

@@ -47,7 +47,7 @@ SEARCH_WORDS = {"zh-TW": "玉珮", "en": "lantern", "ja": "竜"}
 
 # 會隨時間、機器變動的欄位：一律換成固定字
 VOLATILE_KEYS = {"mtime", "mtime_ms", "mtimeMs", "updated", "updated_at", "created", "created_at",
-                 "time", "ts", "token", "pid", "elapsed", "age", "modified", "today"}
+                 "time", "ts", "token", "pid", "elapsed", "age", "modified", "today", "suggested_exists"}
 
 
 def _plugin_dir():
@@ -80,7 +80,8 @@ class DemoSnapshotTest(unittest.TestCase):
         # 書庫沒有 _shared 時 /api/shared 的回應也要固定
         for n in cls.books:
             shutil.copytree(os.path.join(DEMO, n), os.path.join(cls.lib, n))
-        cls.patch = mock.patch.dict(app_mod.CONFIG, {"library": cls.lib})
+        clean_cfg = dict(app_mod.DEFAULT_CONFIG, library=cls.lib)
+        cls.patch = mock.patch.dict(app_mod.CONFIG, clean_cfg, clear=True)
         cls.patch.start()
         cls.client = TestClient(app_mod.app, base_url="http://127.0.0.1:8765")
 
@@ -102,6 +103,8 @@ class DemoSnapshotTest(unittest.TestCase):
             home = os.path.expanduser("~")       # 書架的建議書庫位置在使用者家目錄底下；CI 的家目錄不同
             if home and home not in ("~", "/"):
                 s = s.replace(home, "<HOME>").replace(home.replace("\\", "/"), "<HOME>")
+            if s.startswith(("<HOME>", "<LIB>", "<ROOT>")):
+                s = s.replace("\\", "/")
             s = re.sub(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?(\.\d+)?", "<datetime>", s)
             return s
         return v

@@ -169,9 +169,10 @@
       },
     }, "＋ 建立知識庫");
 
-    const csSection = (data.cs_kbs || []).length ? h("div", { class: "card", style: "margin-bottom:14px" },
-      h("h3", { style: "margin:0 0 6px" }, "從 Chat Studio 掛載或 Clone 知識庫"),
-      h("div", { class: "small muted", style: "margin-bottom:10px" }, "「掛載」直接唯讀共用 Chat Studio 索引（零複製）；「Clone」完整複製一份進本書獨立維護。"),
+    const csSection = (data.cs_kbs || []).length ? FE.section("從 Chat Studio 掛載或 Clone 知識庫", {
+      color: "info", id: "ns-kb-cs", collapsed: (data.items || []).length > 0, sub: String((data.cs_kbs || []).length),
+    },
+      h("div", { class: "small muted" }, "「掛載」直接唯讀共用 Chat Studio 索引（零複製）；「Clone」完整複製一份進本書獨立維護。"),
       ...(data.cs_kbs || []).map((ck) => h("div", { class: "row", style: "gap:8px;padding:6px 0;border-top:1px dashed var(--line);flex-wrap:wrap;align-items:center" },
         h("strong", { "data-i18n-skip": "" }, ck.name),
         h("span", { class: "small muted" }, ck.indexed ? (ck.files + " 檔 · " + ck.chunks + " 段") : "尚未索引"),
@@ -221,8 +222,7 @@
       ...(data.items.length
         ? data.items.map((item) => kbCard(item, data.supported_ext || [], reload))
         : [h("div", { class: "card empty", style: "margin-bottom:14px" }, "本書還沒有外部參考知識庫。可以新建後抓線上 Wiki，或直接從上方掛載／Clone Chat Studio 的知識庫。")]),
-      h("div", { class: "card" },
-        h("h3", { style: "margin:0 0 8px" }, "試查本書知識庫"),
+      FE.section("試查本書知識庫", { color: "ok", id: "ns-kb-search" },
         h("div", { class: "row", style: "gap:8px" }, qInp, h("button", { class: "btn btn-sm", type: "button", onclick: doSearch }, "查詢")),
         hitsBox));
   }

@@ -4,7 +4,8 @@ chapter:
 title:
 volume:
 unit:
-target_length:        # 可留空，留空依 CLAUDE.md 預設
+target_length:        # 本章字數目標（留空則依 story-core.md 的 chapter_length）
+structure:            # 選填：從本書 bible/structure/ 挑最適合的結構名稱
 status: draft        # draft / approved / written
 ---
 
@@ -21,10 +22,12 @@ status: draft        # draft / approved / written
 - 讀者看完的主要感受：<!-- 痛快／緊張／好奇／心疼／甜／憋屈（為下章爆發蓄力）…… -->
 
 ## 情節點
-<!-- 照順序列出必須發生的事。每點一行，寫「發生什麼」，不要寫成正文句子。 -->
+<!-- 依目標字數照順序列出 4～8 個場景節拍（短章 3–4 點、標準章 5–6 點、長章 7–8 點）。每點寫出「地點＋具體動作／衝突／對白焦點」，不要只寫一句抽象結果。 -->
 1.
 2.
 3.
+4.
+5.
 
 ## 出場角色
 -

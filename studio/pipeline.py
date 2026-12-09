@@ -28,6 +28,15 @@ STEPS = [
     ("apply", "全部套用修訂"),
     ("accept", "定稿並回寫追蹤"),
 ]
+FAST_STEPS = [
+    ("card", "章綱"),
+    ("write", "寫章節（候選稿）"),
+    ("review", "審查意見"),
+    ("tick", "自動勾選意見"),
+    ("revise", "依勾選意見修訂"),
+    ("apply", "全部套用修訂"),
+    ("accept", "定稿並回寫追蹤"),
+]
 TURBO_STEPS = [
     ("write", "寫章節（候選稿）"),
 ]
@@ -35,7 +44,11 @@ LABEL = dict(STEPS)
 
 
 def steps_for(profile="full"):
-    return TURBO_STEPS if profile == "turbo" else STEPS
+    if profile == "turbo":
+        return TURBO_STEPS
+    if profile == "fast":
+        return FAST_STEPS
+    return STEPS
 # 會呼叫 AI 的步驟（可以各自指定執行者），以及面板上對應的動作
 AI_STEPS = ["card", "write", "goal", "deslop", "review", "revise", "accept"]
 STEP_ACTION = {"card": "chapter_cards", "write": "write", "goal": "goal_check", "deslop": "deslop",
@@ -123,8 +136,8 @@ class Pipeline:
     # ------------------------------------------------------------------ 狀態
     @classmethod
     def create(cls, book_id, book_dir, hooks, start, end, mode, severities, provider, note="", step_providers=None,
-               profile="full"):
-        profile = "turbo" if profile == "turbo" else "full"
+               profile="full", points_per_call=None):
+        profile = profile if profile in ("full", "fast", "turbo") else "full"
         chapters = None
         if profile == "turbo":
             texts = project._scan_dir(layout.path(book_dir, layout.MANUSCRIPT))
@@ -162,6 +175,11 @@ class Pipeline:
                  "steps": new_steps(profile), "done_chapters": [], "created": time.time(), "updated": time.time()}
         if chapters is not None:
             state["chapters"] = chapters
+        if points_per_call is not None:
+            try:
+                state["points_per_call"] = max(0, int(points_per_call))
+            except (TypeError, ValueError):
+                pass
         return cls(book_id, book_dir, state, hooks)
 
     def save(self):
@@ -238,7 +256,7 @@ class Pipeline:
                                              + ("\n" + cost if cost else "")
                                              + "\n\n（已寫到第%d章；處理完再按「繼續」就會接著寫。）" % no)
                         self.s["chapter"] = no + 1
-                        self.s["steps"] = new_steps()
+                        self.s["steps"] = new_steps(self.s.get("profile") or "full")
                         self.s.pop("accepted_path", None)
                         break
                 if no >= self.s["to"]:
@@ -252,11 +270,11 @@ class Pipeline:
                     self.s["status"] = "paused"
                     self.s["message"] = "第%d章已定稿。按「繼續下一章」寫第%d章。" % (no, no + 1)
                     self.s["chapter"] = no + 1
-                    self.s["steps"] = new_steps()
+                    self.s["steps"] = new_steps(self.s.get("profile") or "full")
                     self.s.pop("accepted_path", None)
                     break
                 self.s["chapter"] = no + 1
-                self.s["steps"] = new_steps()
+                self.s["steps"] = new_steps(self.s.get("profile") or "full")
                 self.s.pop("accepted_path", None)
                 self.save()
         except Stopped:
@@ -489,7 +507,12 @@ class Pipeline:
     def _s_write(self, no):
         if self._cand(no):
             return ("skip", "已有候選稿，直接使用")
-        self._wait("write", {"from": no, "to": no, "note": self._note()})
+        params = {"from": no, "to": no, "note": self._note()}
+        if self.s.get("profile") == "fast":
+            params["fast"] = True
+        if self.s.get("points_per_call") is not None:
+            params["points_per_call"] = self.s["points_per_call"]
+        self._wait("write", params)
         if not self._cand(no):
             raise StepFailed("AI 沒有產生候選稿，請看面板上的回覆（可能在等你回答問題）。")
         return "候選稿：" + self._cand(no)
@@ -540,19 +563,42 @@ class Pipeline:
         rv = revision.load_review(self.d, no) or {"items": []}
         sev = set(self.s["severities"])
         ids = [x["id"] for x in rv["items"] if x["severity"] in sev]
-        extra = ""
+        extras = []
         rec = goals.load(self.d, no)
         if rec:
             unmet = [it for it in rec["items"] if it["status"] == "unmet"]
             if unmet:
-                extra = "章綱核對發現這些情節點沒寫到，請補上：" + "；".join("%s %s" % (it["id"], it["text"]) for it in unmet)
+                extras.append("章綱核對發現這些情節點沒寫到，請補上：" + "；".join("%s %s" % (it["id"], it["text"]) for it in unmet))
+        ai_hits = 0
+        if self.s.get("profile") == "fast":
+            checker = self.h.get("checker")
+            cand = self._cand(no)
+            if checker and cand:
+                try:
+                    res = checker.check_file(os.path.join(self.d, cand), checker.load_whitelist(self.d))
+                    picked = [f for f in (res.get("問題") or []) if f.get("等級") in sev or f.get("等級") == "必須修"][:20]
+                    ai_hits = len(picked)
+                    if picked:
+                        lines = ["第%s行｜%s｜%s → %s" % (f.get("行") or "全章", f.get("類型") or "", f.get("片段") or "", f.get("建議") or "")
+                                 for f in picked]
+                        extras.append("本機規則掃出以下 AI 味／用語問題，請在這次修訂一併處理：\n" + "\n".join("- " + x for x in lines))
+                except Exception:
+                    pass
+        extra = "\n\n".join(extras)
         with self.lock:
             self.s["ticked"] = {"chapter": no, "ids": ids, "extra": extra}
         if not ids and not extra and not self._rerun_note("revise"):
             self.mark("revise", "skipped", "沒有要修的意見")
             self.mark("apply", "skipped", "沒有修訂")
             return ("skip", "勾選等級（%s）沒有任何意見" % "、".join(self.s["severities"]) if self.s["severities"] else "沒有設定自動勾選的等級")
-        return "勾選 %d 條%s" % (len(ids), "，另補章綱沒寫到的情節點" if extra else "")
+        notes = []
+        if ids:
+            notes.append("勾選 %d 條" % len(ids))
+        if ai_hits:
+            notes.append("合併 AI 味／用語 %d 項" % ai_hits)
+        if rec and any(it["status"] == "unmet" for it in rec["items"]):
+            notes.append("另補章綱漏寫情節點")
+        return "，".join(notes) or "準備修訂"
 
     def _s_revise(self, no):
         t = self.s.get("ticked") or {}

@@ -50,6 +50,14 @@
       h("option", { value: "zh-TW" }, "繁體中文"), h("option", { value: "en" }, "English"), h("option", { value: "ja" }, "日本語"));
     const ideaArea = h("textarea", { id: "nb-idea", rows: "2", placeholder: "一句話就好，訪談會接著問" });
     const refSel = h("select", { id: "nb-ref" }, h("option", { value: "" }, "（不參考）"), others);
+    const kbModeSel = h("select", { id: "nb-kb-mode", style: "width:auto" },
+      h("option", { value: "mount" }, "掛載（唯讀）"),
+      h("option", { value: "clone" }, "Clone 進本書"));
+    const kbChecks = new Map();
+    const kbListBox = h("div", {
+      id: "nb-kbs",
+      style: "max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px",
+    }, h("span", { class: "muted small" }, "載入中…"));
     const genBox = h("input", { type: "checkbox", id: "nb-gen" });
     const hint = h("p", { class: "muted small", id: "nb-mode-hint" });
     const genRow = h("label", { class: "f", id: "nb-gen-row" }, genBox, " 順便產生故事骨架草稿（用上面的參考書，1–2 分鐘；不會自動套用）");
@@ -66,6 +74,12 @@
           h("label", { class: "f" }, h("span", {}, "參考書（選填；用骨架直接開書時必選）"), refSel),
           h("p", { class: "muted small" }, "只沿用參考書的文風指標與章節結構（數字），不會帶入名字或情節。"),
           genRow,
+          h("div", { class: "f", style: "margin-top:8px" },
+            h("div", { class: "row", style: "justify-content:space-between;align-items:center;margin-bottom:4px" },
+              h("span", {}, "從 Chat Studio 掛載或 Clone 知識庫"),
+              kbModeSel),
+            kbListBox),
+          h("p", { class: "muted small" }, "「掛載」直接唯讀共用 Chat Studio 索引（零複製）；「Clone」完整複製一份進本書獨立維護。"),
           h("label", { class: "f" }, h("span", {}, "開書方式")),
           h("div", { class: "seg compact", id: "nb-mode" },
             h("label", {}, h("input", { type: "radio", name: "nb-mode", value: "interview", checked: true }), h("span", {}, "開書訪談（推薦）")),
@@ -83,6 +97,23 @@
     const ul = FE.i18n && FE.i18n.lang;
     if (ul) langSel.value = ul;
     nameInput.focus();
+    FE.api("/api/kb/cs").then((res) => {
+      const list = (res && res.cs_kbs) || [];
+      if (!list.length) {
+        kbListBox.replaceChildren(h("span", { class: "muted small" }, "（無）"));
+        return;
+      }
+      kbListBox.replaceChildren(...list.map((ck) => {
+        const cb = h("input", { type: "checkbox", value: ck.id });
+        kbChecks.set(ck.id, cb);
+        return h("label", { class: "cb", style: "margin:0;align-items:center;gap:6px" },
+          cb,
+          h("span", { "data-i18n-skip": "" }, ck.name),
+          h("span", { class: "muted small" }, ck.indexed ? `（${ck.files} 檔 · ${ck.chunks} 段）` : "（尚未索引）"));
+      }));
+    }).catch(() => {
+      kbListBox.replaceChildren(h("span", { class: "muted small" }, "（無）"));
+    });
     const syncMode = () => {
       const mode = close.el.querySelector('input[name="nb-mode"]:checked').value;
       const skeleton = mode === "skeleton";
@@ -99,6 +130,8 @@
       const name = nameInput.value;
       const lang = langSel.value;
       const ref = refSel.value;
+      const cs_kbs = Array.from(kbChecks.entries()).filter(([, cb]) => cb.checked).map(([id]) => id);
+      const cs_kb_mode = kbModeSel.value;
       const mode = close.el.querySelector('input[name="nb-mode"]:checked').value;
       const gen = mode !== "skeleton" && genBox.checked;
       const idea = ideaArea.value;
@@ -110,7 +143,7 @@
         foot: () => [],
       });
       try {
-        const r = await FE.api("/api/books", { method: "POST", body: { name, idea, lang, provider: Panel.prov(), ref, mode } });
+        const r = await FE.api("/api/books", { method: "POST", body: { name, idea, lang, provider: Panel.prov(), ref, mode, cs_kbs, cs_kb_mode } });
         S.books = (await FE.api("/api/books")).books;
         if (mode === "skeleton") {
           // 不要先跳書頁：那會短暫顯示「不是小說專案」的兩個按鈕，看起來像又要開一次訪談。

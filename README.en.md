@@ -141,13 +141,37 @@ When launched through `t2x-suite`, the topbar automatically shows `Portal ↗`, 
 
 Your text, setting content and the names you chose are not changed; only locations and system names are. If you keep the book folder in git, the renames show up as deletions plus additions, so commit the conversion on its own.
 
-## Troubleshooting
+## Troubleshooting & Recommended Settings
 
-A button that does nothing, or "claude command not found": set the Claude Code path on the Settings page (`where claude` on Windows, `which claude` elsewhere).
+Novel Studio covers local models, cloud APIs, and multi-stage writing workflows. Below are recommended settings with reasons, plus quick fixes for common issues.
 
-"No permission to write this file" usually comes from how the app was started: launch it from a virtual environment outside the project (set `NS_VENV`, then run `start.bat`), and make sure the library is not a folder OneDrive or an anti-virus is holding.
+### 1. Recommended Settings (Why & How)
 
-Other common cases: truncated output (raise "max output"; the cut text is saved as a recovery draft), "context over the limit, skipping: writing craft" (not an error, only the least important reference is dropped), a task that seems idle (it stops after 10 minutes without output, then continue from that step).
+| Setting | Location | Recommended | Why |
+|---|---|---|---|
+| **Reasoning: Adapter** | Settings → Cloud & AI → Local provider card | For Qwen3 / `llama.cpp`, select **`llama.cpp / Qwen3 (chat_template_kwargs.enable_thinking)`** | Leaving it as `none` prevents `enable_thinking: false` from being sent even when Structured is set to Off, causing quantized local models to loop during JSON tasks. |
+| **Reasoning: Per-stage** | Same as above | Structured: **Off**; Draft: **Low**; Plan: **High**; Review: **High** (or **Off** if looping) | JSON reconciliation, checks, and writeback do not need long reasoning; turning it off is faster and avoids loops. |
+| **Context Mode** | Settings → Cloud & AI → Provider card | **Standard** for large cloud models; **Compact** for local models | Local models lose focus in oversized contexts; Compact filters tracking tables earlier and omits generic craft notes. |
+| **Target Chapter Length** | `bible/story-core.md` frontmatter | Set `chapter_length: 2500-3500` (adjust as needed) | Chapter planning automatically scales the plot-point budget and matches an appropriate chapter-structure beat sheet. |
+| **Plot Points per Call** | Settings → Writing Quality (or Pipeline / Turbo modal) | Set to **`2`** if drafts run short; keep **`0` (whole chapter)** for long-output cloud models | Many local models wrap up early around 1,300–1,800 chars in one pass; writing 2 plot points per call and stitching them reaches target length reliably (candidate drafts only). |
+| **Style Auto-Rewrite** | Settings → Writing Quality | General writing: **On**; **Also rewrite in chunked mode**: **Off (default)** | Rewriting a chunked draft in one pass often shrinks it; even when enabled, a built-in **80% length guard** rejects shrunken rewrites and keeps the original draft. |
+| **Pipeline Profile** | Auto-Pipeline launch dialog | **Full** for cloud flagship chapters; **Fast** for local models; **Turbo** for batch drafting | Fast skips pre-reconcile, goal check, and style rewrite (3–4 LLM calls); Turbo writes candidate drafts continuously without reviewing or modifying `manuscript/`. |
+| **Per-Step Providers** | Settings → Writing & Pipeline → Per-step providers | Best prose model for draft/revise; stable structured model for **Accept & Writeback** | Tracking writeback updates timelines, foreshadowing, and status cards directly; avoid tiny quantized models for this step. |
+
+### 2. Common Issues & Fixes
+
+| Symptom | Likely Cause | Fix |
+|---|---|---|
+| **Reconcile / goal check / writeback stuck in a thinking loop** | `llama.cpp` reasoning adapter is still `none`, so thinking is not disabled on the first call | Switch adapter to `llama.cpp / Qwen3` and set Structured to **Off**. |
+| **Drafts consistently come out half the target length** | `story-core.md` lacks `chapter_length`, cards have too few plot points, or the model wraps up early in one pass | Add `chapter_length`, re-plan cards, and set "Plot Points per Call" to **`2`** (or `1`). |
+| **Word count drops sharply after a style rewrite** | Single-pass rewrite compressed a chunked draft | Leave "Also rewrite in chunked mode" unchecked; the 80% length guard also protects against shrinkage. |
+| **Outline/settings written, but "Next step" does not advance** | Entries are still in `bible/drafts/` or core files are below opening thresholds | Promote drafts to formal entries and confirm thresholds (story core ≥ 120 chars, book outline ≥ 500, vol-01 ≥ 120, ≥ 3 characters and ≥ 1 faction/world). |
+| **Button does nothing or "claude command not found"** | Claude Code executable path is not set | Run `where claude` (Windows) or `which claude` (macOS/Linux) and paste the path into Settings. |
+| **"No permission to write this file"** | Library is inside a OneDrive / anti-virus locked folder, or venv permissions | Move the library outside cloud-synced folders, or launch from an external venv (`NS_VENV` + `start.bat`). |
+| **Output gets truncated** | Output hit the "Max output (tokens)" cap (reasoning tokens count toward output) | Raise "Max output" (e.g. 8192–16000); truncated text is saved as a recovery draft. |
+| **Log says "context over the limit, skipping: writing craft"** | Context approached the model window, so low-priority references were trimmed | **Not an error**; switch Context Mode to Compact or raise Context Length if seen often. |
+| **Task appears stalled** | Slow local inference or unresponsive remote API | Stops automatically after 10 min idle or 30 min total; fix the connection and resume from that step. |
+| **Page errors after upgrading** | Browser cached stale frontend scripts | Restart the backend and hard-reload (`Ctrl+Shift+R` / `Cmd+Shift+R`). |
 
 "Report a problem" at the bottom of the left sidebar opens an issue.
 

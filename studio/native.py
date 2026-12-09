@@ -336,6 +336,153 @@ def _better_style(old_ev, new_ev):
     return (new_ev["obvious"], new_ev["slight"]) <= (old_ev["obvious"], old_ev["slight"])
 
 
+def _style_len_ok(old_text, new_text, min_ratio=0.8):
+    """文風重寫的字數保護：原稿 >= 400 字時，重寫若縮水低於八成就拒絕採用。"""
+    old_len = project.count_chars(old_text)
+    new_len = project.count_chars(new_text)
+    if old_len < 400:
+        return True, old_len, new_len
+    return new_len >= int(old_len * min_ratio), old_len, new_len
+
+
+def _is_compact(c):
+    return (c.prov or {}).get("context_mode") == "compact"
+
+
+def _extract_plot_points(card_text):
+    """從章綱取出 ## 情節點 清單（只取情節點本身，不含章末鉤子），供分段寫作切分。"""
+    from . import sections
+    _, body = project.split_frontmatter(card_text or "")
+    body = context.strip_comments(body)
+    m = re.search(r"##\s*" + sections.head_rx("chapter-card", "plot_points") + r"\s*\n(.*?)(?=\n##\s|\Z)", body, re.S | re.I)
+    if not m:
+        return []
+    pts = []
+    for line in m.group(1).split("\n"):
+        mm = re.match(r"\s*(?:\d+[.、．)]|[-*])\s*(.+)", line)
+        if mm and mm.group(1).strip() and "待補" not in mm.group(1):
+            pts.append(mm.group(1).strip())
+    return pts
+
+
+def _clean_chunk_text(raw, is_first, is_last):
+    """清理分段生成的單段文字：剝除圍欄、非首段誤加的章標題，末段保留 <<<匯報>>>。"""
+    t = (raw or "").strip()
+    t = re.sub(r"^```(?:markdown|md)?\s*", "", t)
+    report = ""
+    if DELIM in t:
+        t, rep = t.split(DELIM, 1)
+        if is_last:
+            report = rep.strip()
+    t = t.strip().rstrip("`").strip()
+    if not is_first:
+        t = re.sub(r"^\s*#\s*(?:第\s*0*\d+\s*章|Chapter\s+\d+)[^\n]*\n+", "", t, flags=re.I).strip()
+    return t, report
+
+
+def _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt):
+    is_first = (k == 0)
+    is_last = (k == total - 1)
+    if lang == "en":
+        prev_block = ("\n\n[Chapter text written so far — continue seamlessly without repeating]\n" + written) if written else ""
+        if is_first:
+            head = (
+                f"\n\n[Task] Write part {k + 1}/{total} of chapter {n} (~{chunk_target} words). "
+                f"Start with `# Chapter {n} <Title>`, then dramatize ONLY the plot points below in order:\n{pt_lines}\n"
+                "Expand concrete action, environment, and dialogue. Stop cleanly right after the last point above; "
+                f"do NOT write later plot points and do NOT output `{DELIM}` yet."
+            )
+        elif is_last:
+            head = (
+                f"\n\n[Task] Continue seamlessly as the final part ({k + 1}/{total}) of chapter {n} (~{chunk_target} words). "
+                f"Do NOT repeat the chapter title. Dramatize the remaining plot points in order:\n{pt_lines}\n"
+                "End the chapter on the planned concrete image / hook, then append the report using the format rule below."
+            )
+        else:
+            head = (
+                f"\n\n[Task] Continue seamlessly as part {k + 1}/{total} of chapter {n} (~{chunk_target} words). "
+                f"Do NOT repeat the chapter title. Dramatize ONLY the plot points below in order:\n{pt_lines}\n"
+                f"Stop cleanly right after the last point above; do NOT write later plot points and do NOT output `{DELIM}` yet."
+            )
+        return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+    if lang == "ja":
+        prev_block = ("\n\n【ここまでに書いた本文（重複せず自然につなげて続けること）】\n" + written) if written else ""
+        if is_first:
+            head = (
+                f"\n\n【任務】第{n}章の分割執筆（{k + 1}/{total}、約 {chunk_target} 文字）。"
+                f"1行目に「# 第{n}章 題名」を書き、以下のプロットポイントだけを順に場面として丁寧に描写してください：\n{pt_lines}\n"
+                f"上記の最後の点まで書いたら自然に区切り、後半のプロットポイントや「{DELIM}」はまだ書かないでください。"
+            )
+        elif is_last:
+            head = (
+                f"\n\n【任務】第{n}章の最終パート（{k + 1}/{total}、約 {chunk_target} 文字）として自然につなげて書いてください。"
+                f"章見出しは繰り返さず、残りのプロットポイントを順に描写してください：\n{pt_lines}\n"
+                "予定の引き・具体的な情景で章を締め、最後に以下の形式規則で報告を付けてください。"
+            )
+        else:
+            head = (
+                f"\n\n【任務】第{n}章の分割執筆（{k + 1}/{total}、約 {chunk_target} 文字）として自然につなげて書いてください。"
+                f"章見出しは繰り返さず、以下のプロットポイントだけを順に描写してください：\n{pt_lines}\n"
+                f"上記の最後の点まで書いたら自然に区切り、後半のプロットポイントや「{DELIM}」はまだ書かないでください。"
+            )
+        return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+    prev_block = ("\n\n【本章目前已寫正文（請直接無縫接續，不要重複前文）】\n" + written) if written else ""
+    if is_first:
+        head = (
+            f"\n\n【任務】這是第{n}章的分段寫作（第 {k + 1}/{total} 段，本段目標約 {chunk_target} 字）。"
+            f"第一行先寫「# 第{n}章 章名」，接著**只寫以下這些情節點**，照順序展開成具體場景、動作與對白：\n{pt_lines}\n"
+            f"寫完上面最後一點就自然收束本段，**不要提前寫後面還沒輪到的情節點，也不要輸出「{DELIM}」或匯報**。"
+        )
+    elif is_last:
+        head = (
+            f"\n\n【任務】請無縫接續上方正文，寫完第{n}章的最後一段（第 {k + 1}/{total} 段，本段目標約 {chunk_target} 字）。"
+            f"**不要重複寫章標題**，照順序寫完以下剩餘情節點：\n{pt_lines}\n"
+            "章尾停在章綱預定的具體畫面或鉤子，不寫感悟或預告；正文結束後再依下方格式補上匯報。"
+        )
+    else:
+        head = (
+            f"\n\n【任務】請無縫接續上方正文，寫第{n}章的第 {k + 1}/{total} 段（本段目標約 {chunk_target} 字）。"
+            f"**不要重複寫章標題**，只寫以下這些情節點，照順序展開成具體場景、動作與對白：\n{pt_lines}\n"
+            f"寫完上面最後一點就自然收束本段，**不要提前寫後面還沒輪到的情節點，也不要輸出「{DELIM}」或匯報**。"
+        )
+    return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+
+
+def _write_chunked(c, n, ctx_text, target, pts, pts_per_call, note, out_tok):
+    """把章綱情節點按 pts_per_call 分批接力寫完，再組合成完整章節（含末段匯報）。"""
+    lang = lang_mod.book_lang(c.book)
+    unit = lang_mod.unit_zh(lang)
+    groups = [pts[i:i + pts_per_call] for i in range(0, len(pts), pts_per_call)]
+    total = len(groups)
+    pieces = []
+    final_report = ""
+    last_msgs = None
+    idx_base = 1
+    for k, chunk in enumerate(groups):
+        if c.job.status == "cancelled":
+            return "", last_msgs
+        chunk_target = max(350, int(round(target * len(chunk) / float(len(pts)) / 50.0) * 50))
+        pt_lines = "\n".join("%d. %s" % (idx_base + j, pt) for j, pt in enumerate(chunk))
+        c.job.emit("log", text="第%d章 分段寫作 %d/%d（情節點 %d～%d，目標約 %d %s）"
+                   % (n, k + 1, total, idx_base, idx_base + len(chunk) - 1, chunk_target, unit))
+        written = "\n\n".join(pieces)
+        user = ctx_text + _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt_rule(n))
+        msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
+        raw = c.call(msgs, max_tokens=out_tok, label="寫第%d章（%d/%d）" % (n, k + 1, total), stage="draft",
+                     recover={"chapter": n, "kind": "chapter"} if k == total - 1 else None)
+        body, rep = _clean_chunk_text(raw, k == 0, k == total - 1)
+        if body:
+            pieces.append(body)
+        if rep:
+            final_report = rep
+        last_msgs = msgs
+        idx_base += len(chunk)
+    combined = "\n\n".join(pieces)
+    if final_report:
+        combined = combined + "\n\n" + DELIM + "\n" + final_report
+    return combined, last_msgs
+
+
 def act_write(c, p):
     a = int(p.get("from") or 0)
     b = int(p.get("to") or a)
@@ -344,41 +491,75 @@ def act_write(c, p):
     a, b = min(a, b), max(a, b)
     b = min(b, a + 2)
     note = (p.get("note") or "").strip()
+    raw_ppc = p.get("points_per_call")
+    try:
+        ppc = int(raw_ppc) if (raw_ppc not in (None, "")) else int(c.opts.get("write_points_per_call") or 0)
+    except (TypeError, ValueError):
+        ppc = 0
     reports = []
     for n in range(a, b + 1):
         if c.job.status == "cancelled":
             return
-        if not context.card_text(c.book, n)[1]:
+        _, card_text = context.card_text(c.book, n)
+        if not card_text:
             raise NativeError("第%d章還沒有章綱，請先排章綱。" % n)
         target = _target_chars(c.book, n)
         out_tok = _out_tokens(c, target)
         ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, n, c.budget(out_tok),
                                                       prev_from_candidate=(n > a),
                                                       recall_on=bool(c.opts.get("recall", True)),
-                                                      recall_k=int(c.opts.get("recall_paragraphs") or 6))
+                                                      recall_k=int(c.opts.get("recall_paragraphs") or 6),
+                                                      compact=_is_compact(c),
+                                                      target_length=target)
         if dropped:
             c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
         c.job.emit("log", text="第%d章：上下文約 %d tokens，目標 %d %s"
                    % (n, used, target, lang_mod.unit_zh(lang_mod.book_lang(c.book))))
         c.job.emit("log", text=context.last_breakdown())
-        rec = _reconcile(c, n, prev_from_candidate=(n > a)) if c.opts.get("reconcile_before_write", True) else None
+        fast = bool(p.get("fast"))
+        rec = _reconcile(c, n, prev_from_candidate=(n > a)) if (not fast and c.opts.get("reconcile_before_write", True)) else None
         if rec:
             ctx_text += "\n\n" + goals.reconcile_block(rec)
-        user = ctx_text + _P()["task_write"].format(n=n, target=target, note=("\n" + _author_req(note)) if note else "", fmt=fmt_rule(n))
-        msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
-        out = c.call(msgs, max_tokens=out_tok, label="寫第%d章" % n, stage="draft",
-                     recover={"chapter": n, "kind": "chapter"})
+        pts = _extract_plot_points(card_text) if ppc > 0 else []
+        chunked = ppc > 0 and len(pts) > ppc
+        if chunked:
+            out, msgs = _write_chunked(c, n, ctx_text, target, pts, ppc, note, out_tok)
+            if c.job.status == "cancelled":
+                return
+        else:
+            user = ctx_text + _P()["task_write"].format(n=n, target=target, note=("\n" + _author_req(note)) if note else "", fmt=fmt_rule(n))
+            msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
+            out = c.call(msgs, max_tokens=out_tok, label="寫第%d章" % n, stage="draft",
+                         recover={"chapter": n, "kind": "chapter"})
         title, text, report = _split_output(out, n, _card_title(c.book, n))
         # 文風閉環：偏離本書文風超過門檻就帶「數字目標＋作者原句」重寫一次（最多一次）
         ev, style_notes = style_loop.evaluate(c.book, text), []
-        if ev["verdict"] == "off" and c.opts.get("style_retry", True):
+        allow_style_retry = (not fast) and ev["verdict"] == "off" and c.opts.get("style_retry", True)
+        if allow_style_retry and chunked and not c.opts.get("style_retry_chunked", False):
+            c.job.emit("log", text="%s；分段寫作模式預設略過單次整章文風重寫（可在設定開啟）" % style_loop.summary(ev))
+            style_notes.append("分段寫作模式已略過單次整章文風重寫（保留原稿篇幅）")
+            allow_style_retry = False
+        if allow_style_retry:
             c.job.emit("log", text="%s；帶數字與作者原句重寫一次" % style_loop.summary(ev))
             try:
-                out2 = c.call(msgs + [{"role": "user", "content": style_loop.feedback(c.book, ev, n=n)}],
-                              max_tokens=out_tok, label="寫第%d章（文風重寫）" % n, stage="draft")
+                old_len = project.count_chars(text)
+                fb = style_loop.feedback(c.book, ev, n=n, min_chars=old_len)
+                if chunked:
+                    retry_msgs = [
+                        {"role": "system", "content": c.sys()},
+                        {"role": "user", "content": ctx_text},
+                        {"role": "assistant", "content": out},
+                        {"role": "user", "content": fb},
+                    ]
+                else:
+                    retry_msgs = msgs + [{"role": "assistant", "content": out}, {"role": "user", "content": fb}]
+                out2 = c.call(retry_msgs, max_tokens=out_tok, label="寫第%d章（文風重寫）" % n, stage="draft")
                 t2, x2, r2 = _split_output(out2, n, _card_title(c.book, n))
                 ev2 = style_loop.evaluate(c.book, x2)
-                if _better_style(ev, ev2):
+                len_ok, _ol, _nl = _style_len_ok(text, x2)
+                if not len_ok:
+                    style_notes.append("重寫後字數縮水（%d → %d），保留原稿" % (_ol, _nl))
+                elif _better_style(ev, ev2):
                     title, text = t2, x2
                     report = (report + "\n" + r2).strip()
                     style_notes.append("重寫後：%s" % style_loop.summary(ev2))
@@ -405,7 +586,7 @@ def act_write(c, p):
         parts = ["**第%d章《%s》候選稿已存到 %s**" % (n, title, rel), report or "（模型沒有附匯報）"]
         if rec:
             parts.append(goals.reconcile_md(rec))
-        if c.opts.get("goal_check_after_write", True):
+        if (not fast) and c.opts.get("goal_check_after_write", True):
             g = _goal_check(c, n, rel)
             if g:
                 parts.append(g)
@@ -423,7 +604,8 @@ def _rewrite(c, no, src_text, instruction, label):
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(src_text)),
                                                   include_craft=False,
                                                   recall_on=bool(c.opts.get("recall", True)),
-                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6))
+                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6),
+                                                  compact=_is_compact(c))
     user = ctx_text + _P()["ctx_draft"] + context.body(src_text) + _P()["task_rewrite"].format(instr=instruction, fmt=fmt_rule(no))
     msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=out_tok, label=label, stage="draft", recover={"chapter": no, "kind": "chapter"})
@@ -489,11 +671,16 @@ def act_deslop(c, p):
     if ev["verdict"] == "off" and c.opts.get("style_retry", True):
         c.job.emit("log", text="%s；帶數字與作者原句重寫一次" % style_loop.summary(ev))
         try:
-            out2 = c.call(msgs + [{"role": "user", "content": style_loop.feedback(c.book, ev, n=no)}],
-                          max_tokens=out_tok, label="去 AI 味：第%d章（文風重寫）" % no, stage="draft")
+            old_len = project.count_chars(text)
+            retry_msgs = msgs + [{"role": "assistant", "content": out},
+                                 {"role": "user", "content": style_loop.feedback(c.book, ev, n=no, min_chars=old_len)}]
+            out2 = c.call(retry_msgs, max_tokens=out_tok, label="去 AI 味：第%d章（文風重寫）" % no, stage="draft")
             _t2, x2, r2 = _split_output(out2, no, _card_title(c.book, no))
             ev2 = style_loop.evaluate(c.book, x2)
-            if _better_style(ev, ev2):
+            len_ok, _ol, _nl = _style_len_ok(text, x2)
+            if not len_ok:
+                style_notes.append("重寫後字數縮水（%d → %d），保留原本的去 AI 味結果" % (_ol, _nl))
+            elif _better_style(ev, ev2):
                 text = x2
                 report = (report + "\n" + r2).strip()
                 style_notes.append("重寫後：%s" % style_loop.summary(ev2))
@@ -764,27 +951,28 @@ def act_review_notes(c, p):
     rel, text = _review_target(c, no, p)
     if not text:
         raise NativeError("第%d章沒有可以審查的稿子" % no)
-    pk = context.Pack(c.budget(_out_tokens(c) + context.est_tokens(text)))
-    pk.add(0, "審查清單", context.skill_ref(c.plugin_dir, "novel-review/references/checklist.md"))
-    pk.add(0, "本書規則", context.book_rules(c.book))
-    pk.add(1, "本書文風（作者允許的寫法不算問題）", context.body(context.read(c.book, layout.STYLE)))
-    pk.add(1, "共用作者偏好（「常犯的毛病」要特別檢查）", shared.prefs_for_context(c.book))
-    _, card = context.card_text(c.book, no)
-    pk.add(1, "第%d章章綱" % no, context.body(card))
-    prev_path, prev = context.chapter_text(c.book, no - 1, (layout.MANUSCRIPT,))
-    if prev:
-        pk.add(1, "前一章結尾", context.body(prev)[-1200:], keep="tail")
-    pk.add(2, "狀態卡", context.body(context.read(c.book, layout.STATE_CARD)))
-    for e in context.mentioned_entities(c.book, text):
-        pk.add(2, "設定：%s" % e["name"], context.body(context.read(c.book, e["file"])))
-        st = context.read(c.book, layout.entry(layout.CHARACTER_STATES, e["name"]))
-        if st:
-            pk.add(2, "角色目前狀態：%s" % e["name"], context.body(st))
-    pk.add(3, context.READER_TITLE, context.reader_for(c.book, text + "\n" + card, no, pk=pk))
-    pk.add(3, context.RELATION_HISTORY_TITLE, context.relations_for(c.book, text + "\n" + card, pk=pk, history=True))
-    pk.add(3, "時間線", context.timeline_for(c.book, text + "\n" + card, no, pk=pk))
-    pk.add(3, "伏筆", context.foreshadow_for(c.book, text + "\n" + card, no, pk=pk))
-    ctx_text, used, dropped = pk.build()
+    with context.filter_scope(compact=_is_compact(c)):
+        pk = context.Pack(c.budget(_out_tokens(c) + context.est_tokens(text)))
+        pk.add(0, "審查清單", context.skill_ref(c.plugin_dir, "novel-review/references/checklist.md"))
+        pk.add(0, "本書規則", context.book_rules(c.book))
+        pk.add(1, "本書文風（作者允許的寫法不算問題）", context.body(context.read(c.book, layout.STYLE)))
+        pk.add(1, "共用作者偏好（「常犯的毛病」要特別檢查）", shared.prefs_for_context(c.book))
+        _, card = context.card_text(c.book, no)
+        pk.add(1, "第%d章章綱" % no, context.body(card))
+        prev_path, prev = context.chapter_text(c.book, no - 1, (layout.MANUSCRIPT,))
+        if prev:
+            pk.add(1, "前一章結尾", context.body(prev)[-1200:], keep="tail")
+        pk.add(2, "狀態卡", context.body(context.read(c.book, layout.STATE_CARD)))
+        for e in context.mentioned_entities(c.book, text):
+            pk.add(2, "設定：%s" % e["name"], context.body(context.read(c.book, e["file"])))
+            st = context.read(c.book, layout.entry(layout.CHARACTER_STATES, e["name"]))
+            if st:
+                pk.add(2, "角色目前狀態：%s" % e["name"], context.body(st))
+        pk.add(3, context.READER_TITLE, context.reader_for(c.book, text + "\n" + card, no, pk=pk))
+        pk.add(3, context.RELATION_HISTORY_TITLE, context.relations_for(c.book, text + "\n" + card, pk=pk, history=True))
+        pk.add(3, "時間線", context.timeline_for(c.book, text + "\n" + card, no, pk=pk))
+        pk.add(3, "伏筆", context.foreshadow_for(c.book, text + "\n" + card, no, pk=pk))
+        ctx_text, used, dropped = pk.build()
     user = (ctx_text + _P()["ctx_review_target"].format(rel=rel) + context.body(text) +
             _P()["task_review_notes"] +
             ((_author_req(p["note"].strip()) + "\n") if (p.get("note") or "").strip() else "") + revision.review_schema())
@@ -812,7 +1000,8 @@ def act_revise_notes(c, p):
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(text)),
                                                   include_craft=False,
                                                   recall_on=bool(c.opts.get("recall", True)),
-                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6))
+                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6),
+                                                  compact=_is_compact(c))
     user = (ctx_text + _P()["ctx_draft_rel"].format(rel=rel) + context.body(text) +
             _P()["ctx_notes"] + notes +
             _P()["task_revise_notes"].format(fmt=fmt_rule(no)))
@@ -836,7 +1025,8 @@ def act_recover_continue(c, p):
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(partial)),
                                                   include_craft=False, prev_from_candidate=True,
                                                   recall_on=bool(c.opts.get("recall", True)),
-                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6))
+                                                  recall_k=int(c.opts.get("recall_paragraphs") or 6),
+                                                  compact=_is_compact(c))
     target = _target_chars(c.book, no)
     user = (ctx_text + _P()["ctx_partial"] + partial +
             _P()["task_recover"].format(n=no, target=target, chars=rec.get("chars", 0), delim=DELIM))

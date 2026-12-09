@@ -340,12 +340,14 @@
   /* ──────────────── 1. 翻譯書架 (#/translate) ──────────────── */
 
   nsPage("translate", "translate", { clearBook: true }, async (ctx) => {
-    const [bData, lStat] = await Promise.all([
-      FE.api(`${API}/books`, { signal: ctx.signal }),
-      FE.api(`${API}/llama/status`, { signal: ctx.signal }).catch(() => ({ ready: false })),
-    ]);
+    const bData = await FE.api(`${API}/books`, { signal: ctx.signal });
     const books = bData.books || [];
     const jobHost = makeJobHost();
+    const llamaSub = h("div", { class: "nt-muted" }, "本機 llama.cpp 未啟動（可至設定 → 本機引擎與模型庫）");
+    FE.api(`${API}/llama/status`, { signal: ctx.signal }).then((lStat) => {
+      if (!ctx.active()) return;
+      if (lStat && lStat.ready) llamaSub.textContent = `本機 llama.cpp 執行中：${lStat.loaded_model || "已連線"}`;
+    }).catch(() => {});
 
     const uploadCover = (book) => {
       const inp = h("input", {
@@ -469,9 +471,7 @@
           h("div", { class: "nt-page-head" },
             h("div", null,
               h("h1", `翻譯工具箱（${books.length}）`),
-              h("div", { class: "nt-muted" },
-                lStat.ready ? `本機 llama.cpp 執行中：${lStat.loaded_model || "已連線"}` : "本機 llama.cpp 未啟動（可至設定 → 本機引擎與模型庫）"
-              )
+              llamaSub
             ),
             h("div", { class: "row nt-tight" },
               h("div", { class: "nt-seg" },
@@ -827,64 +827,61 @@
             )
           ),
           jobHost,
-          h("section", { class: "nt-section" },
-            h("div", { class: "row nt-tight", style: "justify-content:space-between;margin-bottom:10px;flex-wrap:wrap" },
-              h("h2", { style: "margin:0" }, "1. 高頻專有名詞統計與抽詞"),
-              h("div", { class: "row nt-tight", style: "flex-wrap:wrap" },
-                h("div", { class: "nt-seg" },
-                  bibleRows.length
-                    ? h("button", { type: "button", class: mode === "bible" ? "active" : "", onclick: () => { mode = "bible"; draw(); } }, `設定集名詞（${bibleRows.length}）`)
-                    : null,
-                  h("button", { type: "button", class: mode === "local" ? "active" : "", onclick: () => { mode = "local"; draw(); } }, `本地統計（${localRows.length}）`),
-                  h("button", { type: "button", class: mode === "ai" ? "active" : "", onclick: () => { mode = "ai"; draw(); } }, `AI 抽詞（${aiRows.length}）`)
-                ),
-                h("input", { type: "number", value: String(minCount), style: "width:58px", title: "次數下限", oninput: (e) => { minCount = Math.max(1, Number(e.target.value) || 2); } }),
-                h("button", { class: "btn btn-sm", type: "button", onclick: () => reloadLocal().catch(fail) }, "重算"),
-                h("button", {
-                  class: "btn btn-primary btn-sm",
-                  type: "button",
-                  disabled: busyTrans,
-                  onclick: async () => {
-                    const targets = activeRows.filter((r) => !(r.dst || "").trim()).slice(0, 50);
-                    if (!targets.length) return toast("前 50 筆皆已有譯名", "info");
-                    busyTrans = true; draw();
-                    try {
-                      const res = await FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/translate`, { method: "POST", body: { terms: targets.map((r) => r.src) } });
-                      const map = res.translations || {};
-                      let n = 0;
-                      for (const r of targets) if (map[r.src]) { r.dst = map[r.src]; n++; }
-                      toast(`AI 已填入 ${n} 筆譯名`, "ok");
-                    } catch (err) { fail(err); } finally { busyTrans = false; draw(); }
-                  },
-                }, busyTrans ? "AI 翻譯中…" : "AI 翻譯未填譯名（前50筆）"),
-                h("input", { type: "number", value: String(aiChapters), style: "width:54px", oninput: (e) => { aiChapters = Math.max(1, Number(e.target.value) || 5); } }),
-                h("button", {
-                  class: "btn btn-sm",
-                  type: "button",
-                  onclick: async () => {
-                    await FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/ai`, { method: "POST", body: { max_chapters: aiChapters } });
-                    toast("已啟動 AI 抽詞", "info");
-                    pollNtransJobs();
-                  },
-                }, "AI 掃描內文抽詞"),
-                h("button", { class: "btn btn-sm", type: "button", onclick: () => mergeRows(activeRows).catch(fail) }, "全部加入術語表")
-              )
+          FE.section("1. 高頻專有名詞統計與抽詞", { color: "info", id: "ns-nt-terms-extract", sub: String(activeRows.length) },
+            h("div", { class: "row nt-tight", style: "justify-content:flex-end;flex-wrap:wrap" },
+              h("div", { class: "nt-seg" },
+                bibleRows.length
+                  ? h("button", { type: "button", class: mode === "bible" ? "active" : "", onclick: () => { mode = "bible"; draw(); } }, `設定集名詞（${bibleRows.length}）`)
+                  : null,
+                h("button", { type: "button", class: mode === "local" ? "active" : "", onclick: () => { mode = "local"; draw(); } }, `本地統計（${localRows.length}）`),
+                h("button", { type: "button", class: mode === "ai" ? "active" : "", onclick: () => { mode = "ai"; draw(); } }, `AI 抽詞（${aiRows.length}）`)
+              ),
+              h("input", { type: "number", value: String(minCount), style: "width:58px", title: "次數下限", oninput: (e) => { minCount = Math.max(1, Number(e.target.value) || 2); } }),
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => reloadLocal().catch(fail) }, "重算"),
+              h("button", {
+                class: "btn btn-primary btn-sm",
+                type: "button",
+                disabled: busyTrans,
+                onclick: async () => {
+                  const targets = activeRows.filter((r) => !(r.dst || "").trim()).slice(0, 50);
+                  if (!targets.length) return toast("前 50 筆皆已有譯名", "info");
+                  busyTrans = true; draw();
+                  try {
+                    const res = await FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/translate`, { method: "POST", body: { terms: targets.map((r) => r.src) } });
+                    const map = res.translations || {};
+                    let n = 0;
+                    for (const r of targets) if (map[r.src]) { r.dst = map[r.src]; n++; }
+                    toast(`AI 已填入 ${n} 筆譯名`, "ok");
+                  } catch (err) { fail(err); } finally { busyTrans = false; draw(); }
+                },
+              }, busyTrans ? "AI 翻譯中…" : "AI 翻譯未填譯名（前50筆）"),
+              h("input", { type: "number", value: String(aiChapters), style: "width:54px", oninput: (e) => { aiChapters = Math.max(1, Number(e.target.value) || 5); } }),
+              h("button", {
+                class: "btn btn-sm",
+                type: "button",
+                onclick: async () => {
+                  await FE.api(`${API}/books/${encodeURIComponent(bookId)}/terms/ai`, { method: "POST", body: { max_chapters: aiChapters } });
+                  toast("已啟動 AI 抽詞", "info");
+                  pollNtransJobs();
+                },
+              }, "AI 掃描內文抽詞"),
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => mergeRows(activeRows).catch(fail) }, "全部加入術語表")
             ),
-            ...activeRows.slice(0, 80).map((r) =>
-              h("div", { class: "nt-term-row" },
-                h("span", { class: "chip" }, `${r.count} 次`),
-                h("span", { class: "nt-muted" }, r.kind),
-                h("strong", r.src),
-                h("input", { value: r.dst, placeholder: "輸入譯名…", oninput: (e) => { r.dst = e.target.value; } }),
-                h("input", { value: r.note, placeholder: "備註", oninput: (e) => { r.note = e.target.value; } }),
-                h("button", { class: ["btn btn-sm", r.inGlossary ? "" : "btn-primary"], type: "button", onclick: () => mergeRows([r]).catch(fail) }, r.inGlossary ? "更新" : "加入")
+            h("div", { style: "max-height:460px;overflow-y:auto" },
+              ...activeRows.slice(0, 80).map((r) =>
+                h("div", { class: "nt-term-row" },
+                  h("span", { class: "chip" }, `${r.count} 次`),
+                  h("span", { class: "nt-muted" }, r.kind),
+                  h("strong", r.src),
+                  h("input", { value: r.dst, placeholder: "輸入譯名…", oninput: (e) => { r.dst = e.target.value; } }),
+                  h("input", { value: r.note, placeholder: "備註", oninput: (e) => { r.note = e.target.value; } }),
+                  h("button", { class: ["btn btn-sm", r.inGlossary ? "" : "btn-primary"], type: "button", onclick: () => mergeRows([r]).catch(fail) }, r.inGlossary ? "更新" : "加入")
+                )
               )
             )
           ),
-          h("section", { class: "nt-section" },
-            h("div", { class: "row nt-tight", style: "justify-content:space-between;margin-bottom:8px;flex-wrap:wrap" },
-              h("h2", { style: "margin:0" }, `2. 本書正式術語表（${entries.length} 條）`),
-              h("div", { class: "row nt-tight", style: "flex-wrap:wrap" },
+          FE.section(`2. 本書正式術語表（${entries.length} 條）`, { color: "accent", id: "ns-nt-terms-glossary" },
+            h("div", { class: "row nt-tight", style: "justify-content:flex-end;flex-wrap:wrap" },
                 h("button", {
                   class: "btn btn-sm",
                   type: "button",
@@ -923,7 +920,6 @@
                     draw();
                   },
                 }, "儲存術語表")
-              )
             ),
             h("textarea", { style: "width:100%;min-height:200px;font-family:ui-monospace,Consolas,monospace", value: tsv, oninput: (e) => { tsv = e.target.value; } })
           )
@@ -1102,8 +1098,7 @@
           h("span", { class: "nt-muted" }, "翻譯模組專用設定（存於 ntrans.config.json，金鑰與工作台共用 .env / keyring）"),
           h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => saveCfg(false).catch(fail) }, "儲存翻譯設定")
         ),
-        h("section", { class: "nt-section" },
-          h("h2", "各翻譯方向指定模型（支援多本機 .gguf 自動切換）"),
+        FE.section("各翻譯方向指定模型（支援多本機 .gguf 自動切換）", { color: "accent", id: "ns-nt-set-dirs" },
           h("div", { class: "nt-dir-grid head" }, h("span", "方向"), h("span", "Provider"), h("span", "本機 .gguf"), h("span", "覆寫 API Model")),
           ...Object.entries(DIR_LABELS).map(([dirKey, label]) => {
             const entry = Object.assign({ provider_id: "", model: "", model_path: "" }, cfg.direction_models[dirKey] || {});
@@ -1119,21 +1114,17 @@
             );
           })
         ),
-        h("section", { class: "nt-section" },
-          h("div", { class: "row nt-tight", style: "justify-content:space-between;flex-wrap:wrap;gap:8px" },
-            h("div", null,
-              h("h2", { style: "margin:0 0 4px" }, "本機 llama.cpp 與翻譯模型下載"),
-              h("div", { class: "nt-muted" }, "本機 llama-server 路徑、閒置釋放 VRAM 與所有翻譯模型（Hy-MT3 / SakuraLLM）下載已統一收整至「本機引擎與模型庫」，避免重複設定。")
-            ),
-            h("button", {
-              class: "btn btn-sm",
-              type: "button",
-              onclick: () => { FE.store.set("settings.tab", "runtime"); FE.route(); },
-            }, "前往本機引擎與模型庫 →")
-          )
+        FE.section("本機 llama.cpp 與翻譯模型下載", {
+          color: "info", id: "ns-nt-set-local", collapsed: true,
+          badge: h("button", {
+            class: "btn btn-sm",
+            type: "button",
+            onclick: () => { FE.store.set("settings.tab", "runtime"); FE.route(); },
+          }, "前往本機引擎與模型庫 →"),
+        },
+          h("div", { class: "nt-muted" }, "本機 llama-server 路徑、閒置釋放 VRAM 與所有翻譯模型（Hy-MT3 / SakuraLLM）下載已統一收整至「本機引擎與模型庫」，避免重複設定。")
         ),
-        h("section", { class: "nt-section" },
-          h("h2", "雲端翻譯 API（DeepSeek / Gemini / OpenAI 相容）"),
+        FE.section("雲端翻譯 API（DeepSeek / Gemini / OpenAI 相容）", { color: "ok", id: "ns-nt-set-cloud", collapsed: true },
           ...provs.filter((p) => p.key_env).map((p) => {
             const kInfo = keys.find((k) => k.id === p.id) || {};
             return h("div", { style: "border-top:1px solid var(--line);padding:8px 0" },

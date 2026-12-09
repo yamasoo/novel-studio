@@ -71,8 +71,9 @@
       btns.push(h("button", { class: "sm ghost", onclick: () => pipeClear() }, "關閉"));
     }
     const isTurbo = p.profile === "turbo";
+    const isFast = p.profile === "fast";
     const head = h("div", { class: "row" },
-      h("b", {}, isTurbo ? "🚀 超速文本模式" : "⚡ 整章自動流程"),
+      h("b", {}, isTurbo ? "🚀 超速文本模式" : isFast ? "⚡ 整章自動流程（精簡）" : "⚡ 整章自動流程"),
       h("span", { class: "muted small" },
         isTurbo
           ? `${rng + (p.status === "running" || p.status === "failed" || p.status === "stopped" ? `　·　目前第${p.chapter}章` : "")}　·　僅寫候選稿（有章綱且未寫）`
@@ -221,6 +222,20 @@
     });
   }
 
+  function ppcSelect(id, defVal) {
+    const defN = parseInt(defVal || 0, 10) || 0;
+    const defLbl = defN > 0 ? `每次 ${defN} 個情節點` : "一次寫整章";
+    return h("select", { id },
+      [
+        ["", `跟隨設定（目前：${defLbl}）`],
+        ["0", "一次寫整章"],
+        ["1", "每次 1 個情節點"],
+        ["2", "每次 2 個情節點"],
+        ["4", "每次 4 個情節點"],
+        ["8", "每次 8 個情節點"],
+      ].map(([v, lbl]) => h("option", { value: v }, lbl)));
+  }
+
   async function pipeModal(no, to) {
     const [r, chs] = await Promise.all([FE.api(B("/pipeline")), FE.api(B("/chapters"))]);
     if (r.pipeline && r.pipeline.status === "running") return FE.toast("已經有整章自動流程在執行", "err");
@@ -240,14 +255,29 @@
           .map(([k, l]) => l + " → " + provName(d.step_providers[k])).join("、")}；其他步驟用上面選的執行者。（設定 → 整章自動流程）`)
       : null;
     const provSel = provSelect("pp-prov", Panel.prov());
+    const ppcSel = ppcSelect("pp-ppc", d.write_points_per_call);
+    const initProf = d.profile === "fast" ? "fast" : "full";
+    const fastSteps = r.fast_steps || r.steps;
+    const stepSummary = h("p", { class: "muted small" });
+    const updateStepSummary = (prof) => {
+      const list = prof === "fast" ? fastSteps : r.steps;
+      stepSummary.replaceChildren(
+        `每章依序：${list.map((s) => s.label).join(" → ")}。`,
+        h("br"),
+        prof === "fast"
+          ? "精簡快速（3～4 次 AI）：略過寫前對帳、寫後核對與文風重寫，將本機掃出的 AI 味與審查意見合併為單次修訂（沒問題就跳過）。"
+          : "已有章綱就不重寫；已有候選稿就從核對開始。會呼叫 AI 的步驟各自呼叫一次；任何一步失敗都會停在那一步，修正後可以從那一步繼續。");
+    };
+    updateStepSummary(initProf);
+    const profFullRadio = h("input", { type: "radio", name: "pp-profile", value: "full", checked: initProf !== "fast" });
+    const profFastRadio = h("input", { type: "radio", name: "pp-profile", value: "fast", checked: initProf === "fast" });
+    profFullRadio.onchange = () => updateStepSummary("full");
+    profFastRadio.onchange = () => updateStepSummary("fast");
 
     const close = FE.modal({
       title: "⚡ 整章自動流程",
       body: [
-        h("p", { class: "muted small" },
-          `每章依序：${r.steps.map((s) => s.label).join(" → ")}。`,
-          h("br"),
-          "已有章綱就不重寫；已有候選稿就從核對開始。會呼叫 AI 的步驟各自呼叫一次；任何一步失敗都會停在那一步，修正後可以從那一步繼續。"),
+        stepSummary,
         h("div", { class: "row" },
           h("span", { class: "small muted" }, "從第"),
           fromInput,
@@ -255,12 +285,18 @@
           toInput,
           h("span", { class: "small muted" }, "章"),
           h("span", { class: "muted small" }, `（章綱寫到第${lastCard}章）`)),
+        h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "流程檔位", FE.helpTip("pipeline_profile"))),
+        h("div", { class: "seg compact", id: "pp-profile" },
+          h("label", {}, profFullRadio, h("span", {}, "完整精修")),
+          h("label", {}, profFastRadio, h("span", {}, "精簡快速（本機推薦）"))),
         h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "跑法")),
         h("div", { class: "seg compact", id: "pp-mode" },
           h("label", {}, h("input", { type: "radio", name: "pp-mode", value: "stop", checked: d.mode !== "continue" }), h("span", {}, "寫一章停一章")),
           h("label", {}, h("input", { type: "radio", name: "pp-mode", value: "continue", checked: d.mode === "continue" }), h("span", {}, "連續寫到最後一章"))),
         h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "自動勾選哪些等級的審查意見（交給修訂）")),
         h("div", { class: "row", id: "pp-sev" }, sevBoxes),
+        h("label", { class: "f", style: "margin-top:8px" },
+          h("span", {}, "寫候選稿分段（每次寫幾個情節點）", FE.helpTip("write_points_per_call")), ppcSel),
         h("label", { class: "f", style: "margin-top:8px" },
           h("span", {}, "對整個流程的要求（選填，每一步都會帶上）"), noteArea),
         h("label", { class: "f" }, h("span", {}, "執行者"), provSel),
@@ -275,10 +311,12 @@
               const body = {
                 from: parseInt(fromInput.value, 10),
                 to: parseInt(toInput.value, 10) || parseInt(fromInput.value, 10),
+                profile: close.el.querySelector('input[name="pp-profile"]:checked').value,
                 mode: close.el.querySelector('input[name="pp-mode"]:checked').value,
                 severities: Array.from(close.el.querySelectorAll("#pp-sev input:checked")).map((x) => x.value),
                 note: noteArea.value,
                 provider: provSel.value,
+                points_per_call: ppcSel.value === "" ? null : parseInt(ppcSel.value, 10),
               };
               if (!body.from) return FE.toast("請輸入章號", "err");
               const res = await FE.api(B("/pipeline"), { method: "POST", body });
@@ -307,6 +345,7 @@
     const toInput = h("input", { type: "number", id: "tb-to", class: "num-in", value: String(defTo), min: "1" });
     const previewEl = h("div", { class: "muted small", style: "margin-top:8px" });
     const noteArea = h("textarea", { id: "tb-note", rows: "2", placeholder: "例如：這幾章節奏要快；不要新增角色" });
+    const ppcSel = ppcSelect("tb-ppc", (r.defaults || {}).write_points_per_call);
     const provSel = provSelect("tb-prov", Panel.prov());
 
     const updatePreview = () => {
@@ -339,6 +378,8 @@
           h("span", { class: "muted small" }, `（章綱寫到第${lastCard}章）`)),
         previewEl,
         h("label", { class: "f", style: "margin-top:10px" },
+          h("span", {}, "寫候選稿分段（每次寫幾個情節點）", FE.helpTip("write_points_per_call")), ppcSel),
+        h("label", { class: "f", style: "margin-top:10px" },
           h("span", {}, "對整個流程的要求（選填，每一步都會帶上）"), noteArea),
         h("label", { class: "f" }, h("span", {}, "執行者"), provSel),
       ],
@@ -355,6 +396,7 @@
                 mode: "continue",
                 note: noteArea.value,
                 provider: provSel.value,
+                points_per_call: ppcSel.value === "" ? null : parseInt(ppcSel.value, 10),
                 step_providers: {},
               };
               if (!body.from) return FE.toast("請輸入章號", "err");

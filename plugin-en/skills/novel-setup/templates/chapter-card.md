@@ -4,7 +4,8 @@ chapter:
 title:
 volume:
 unit:
-target_length:        # may be left empty; empty means the CLAUDE.md default
+target_length:        # target word count for this chapter (empty = story-core.md chapter_length)
+structure:            # optional: chapter structure name from bible/structure/
 status: draft        # draft / approved / written
 ---
 
@@ -21,10 +22,12 @@ status: draft        # draft / approved / written
 - Main feeling for the reader: <!-- satisfaction / tension / curiosity / ache / sweetness / frustration (building to the next chapter's burst) … -->
 
 ## Plot points
-<!-- List what must happen, in order. One point per line, saying "what happens"; do not write them as chapter-text sentences. -->
+<!-- List 4-8 scene beats in order according to target_length (short: 3-4, standard: 5-6, long: 7-8). Each beat should state setting + concrete action/conflict/dialogue focus, not a vague one-line summary. -->
 1.
 2.
 3.
+4.
+5.
 
 ## Characters on stage
 -

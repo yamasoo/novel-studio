@@ -635,21 +635,13 @@
     ],
     "defaults": {
      "mode": "stop",
-     "profile": "fast",
+     "profile": "full",
      "severities": [
       "必須修",
       "建議修"
      ],
-     "step_providers": {
-      "accept": "llamacpp",
-      "card": "llamacpp",
-      "deslop": "llamacpp",
-      "goal": "llamacpp",
-      "review": "llamacpp",
-      "revise": "llamacpp",
-      "write": "llamacpp"
-     },
-     "write_points_per_call": 2
+     "step_providers": {},
+     "write_points_per_call": 0
     },
     "fast_steps": [
      {
@@ -743,7 +735,7 @@
      "chapters": 2,
      "chars": 808,
      "cost": null,
-     "provider": "Google Gemini API",
+     "provider": "Claude Code",
      "tokens_in": 6130,
      "tokens_out": 21800,
      "total_chapters": 2,
@@ -2760,21 +2752,13 @@
     ],
     "defaults": {
      "mode": "stop",
-     "profile": "fast",
+     "profile": "full",
      "severities": [
       "必須修",
       "建議修"
      ],
-     "step_providers": {
-      "accept": "llamacpp",
-      "card": "llamacpp",
-      "deslop": "llamacpp",
-      "goal": "llamacpp",
-      "review": "llamacpp",
-      "revise": "llamacpp",
-      "write": "llamacpp"
-     },
-     "write_points_per_call": 2
+     "step_providers": {},
+     "write_points_per_call": 0
     },
     "fast_steps": [
      {
@@ -2868,7 +2852,7 @@
      "chapters": 2,
      "chars": 915,
      "cost": null,
-     "provider": "Google Gemini API",
+     "provider": "Claude Code",
      "tokens_in": 6126,
      "tokens_out": 21800,
      "total_chapters": 2,
@@ -4105,21 +4089,13 @@
     ],
     "defaults": {
      "mode": "stop",
-     "profile": "fast",
+     "profile": "full",
      "severities": [
       "必須修",
       "建議修"
      ],
-     "step_providers": {
-      "accept": "llamacpp",
-      "card": "llamacpp",
-      "deslop": "llamacpp",
-      "goal": "llamacpp",
-      "review": "llamacpp",
-      "revise": "llamacpp",
-      "write": "llamacpp"
-     },
-     "write_points_per_call": 2
+     "step_providers": {},
+     "write_points_per_call": 0
     },
     "fast_steps": [
      {
@@ -4213,7 +4189,7 @@
      "chapters": 2,
      "chars": 725,
      "cost": null,
-     "provider": "Google Gemini API",
+     "provider": "Claude Code",
      "tokens_in": 5907,
      "tokens_out": 21800,
      "total_chapters": 2,

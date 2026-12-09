@@ -80,7 +80,8 @@ class DemoSnapshotTest(unittest.TestCase):
         # 書庫沒有 _shared 時 /api/shared 的回應也要固定
         for n in cls.books:
             shutil.copytree(os.path.join(DEMO, n), os.path.join(cls.lib, n))
-        cls.patch = mock.patch.dict(app_mod.CONFIG, {"library": cls.lib})
+        clean_cfg = dict(app_mod.DEFAULT_CONFIG, library=cls.lib)
+        cls.patch = mock.patch.dict(app_mod.CONFIG, clean_cfg, clear=True)
         cls.patch.start()
         cls.client = TestClient(app_mod.app, base_url="http://127.0.0.1:8765")
 

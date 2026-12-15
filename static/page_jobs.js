@@ -47,13 +47,17 @@
           h("h1", {}, "任務紀錄"),
           h("div", { class: "sub" }, "點一筆在右側面板查看完整過程，也可以接續那次的對話。"))),
       recs.length
-        ? h("div", { class: "card", style: "margin-bottom:14px" },
-          h("div", { class: "card-title" },
-            h("h2", {}, "恢復稿"),
-            h("span", { class: "muted small" }, "模型中途出錯、被停止或被截斷時保留下來的文字")),
+        ? FE.section("恢復稿", {
+          color: "warn", id: "ns-jobs-rec",
+          sub: "模型中途出錯、被停止或被截斷時保留下來的文字",
+          badge: h("span", { class: "badge" }, String(recs.length)),
+        },
           h("table", {}, recs.map(recoveryRow)))
         : null,
-      h("div", { class: "card" },
+      FE.section("任務紀錄", {
+        color: "info", id: "ns-jobs-hist",
+        badge: h("span", { class: "badge" }, String(hist.length)),
+      },
         hist.length
           ? h("table", {},
             h("thead", {}, h("tr", {},

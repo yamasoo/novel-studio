@@ -83,6 +83,28 @@
         h("span", { class: "path" }, f.title || f.path),   // 內建結構顯示名稱（三幕式），不是 preset:three-act.md
         prose ? h("span", { class: "badge" }, `${fmtNum(f.chars)} ${unitCh(unitOfBook())}`) : null,
         h("span", { class: "grow" }),
+        opts.copyable ? h("button", {
+          class: "sm", type: "button",
+          onclick: async () => {
+            const text = (body || "").trim() || f.text || "";
+            if (!text) return FE.toast("目前沒有可複製的內容", "err");
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+              } else {
+                const tmp = document.createElement("textarea");
+                tmp.value = text;
+                tmp.style.position = "fixed";
+                tmp.style.opacity = "0";
+                document.body.appendChild(tmp);
+                tmp.select();
+                document.execCommand("copy");
+                tmp.remove();
+              }
+              FE.toast("已複製全文（" + fmtNum(text.length) + " 字）");
+            } catch (e) { FE.fail(e); }
+          },
+        }, "複製全文") : null,
         opts.checkable ? h("button", { class: "sm", "data-a": "check" }, "檢查用語與 AI 味") : null,
         (f.readonly || opts.readonly)
           ? null

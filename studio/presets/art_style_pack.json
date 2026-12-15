@@ -1,0 +1,1397 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "anime",
+      "zh": "動漫／漫畫"
+    },
+    {
+      "id": "painting",
+      "zh": "繪畫／手繪媒材"
+    },
+    {
+      "id": "fantasy",
+      "zh": "奇幻／科幻／氛圍"
+    },
+    {
+      "id": "eastern",
+      "zh": "東方／傳統工藝"
+    },
+    {
+      "id": "editorial",
+      "zh": "插畫／封面／海報"
+    },
+    {
+      "id": "3d_pixel",
+      "zh": "3D／像素／幾何"
+    },
+    {
+      "id": "experimental",
+      "zh": "拼貼／特效／質感"
+    }
+  ],
+  "styles": [
+    {
+      "id": "pack_anime_illustration",
+      "group": "anime",
+      "zh": "日系動漫插畫",
+      "opening": "an anime style illustration",
+      "rendering": "clean expressive linework, luminous cel and soft shading, refined anime proportions, harmonious palette",
+      "anima_tags": "anime coloring, official art",
+      "drop_tags": [
+        "photorealistic",
+        "realistic",
+        "3d",
+        "photo (medium)"
+      ]
+    },
+    {
+      "id": "pack_manga_panel",
+      "group": "anime",
+      "zh": "日式漫畫分格",
+      "opening": "a manga panel drawing",
+      "rendering": "crisp black ink lineart, screentone shading, dynamic manga framing, high-contrast monochrome ink",
+      "anima_tags": "manga, monochrome, greyscale, ink \\(medium\\)",
+      "drop_tags": [
+        "full color",
+        "vibrant colors",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_cute_chibi",
+      "group": "anime",
+      "zh": "可愛 Q 版插畫",
+      "opening": "a cute chibi style illustration",
+      "rendering": "super-deformed chibi proportions, rounded bold outlines, cheerful bright shading, playful charm",
+      "anima_tags": "chibi, flat color",
+      "drop_tags": [
+        "photorealistic",
+        "realistic",
+        "3d",
+        "photo (medium)"
+      ]
+    },
+    {
+      "id": "pack_realistic_digital",
+      "group": "painting",
+      "zh": "寫實數位厚塗",
+      "opening": "a realistic digital painting",
+      "rendering": "refined digital brushwork, realistic anatomy and material speculars, cinematic lighting and depth",
+      "anima_tags": "realistic, painterly",
+      "drop_tags": [
+        "flat color",
+        "cel shading",
+        "chibi",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_semi_realistic",
+      "group": "painting",
+      "zh": "半寫實厚塗人像",
+      "opening": "a semi-realistic portrait",
+      "rendering": "blended painterly rendering, delicate facial planes, soft rim lighting, balanced stylized realism",
+      "anima_tags": "realistic, soft shading, painterly",
+      "drop_tags": [
+        "flat color",
+        "chibi",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_classical_oil",
+      "group": "painting",
+      "zh": "古典油畫",
+      "opening": "a classical oil painting",
+      "rendering": "rich layered oil glazes on canvas, chiaroscuro lighting, classical drapery and timeless museum warmth",
+      "anima_tags": "oil painting \\(medium\\), traditional media, painterly",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_watercolor",
+      "group": "painting",
+      "zh": "透明水彩畫",
+      "opening": "a watercolor painting",
+      "rendering": "delicate translucent watercolor washes, soft wet-on-wet pigment blooms, visible textured cold-press paper",
+      "anima_tags": "watercolor \\(medium\\), traditional media",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_cute_watercolor",
+      "group": "painting",
+      "zh": "可愛粉嫩水彩",
+      "opening": "a cute watercolor painting",
+      "rendering": "gentle pastel watercolor washes, soft hand-drawn pencil outlines, airy storybook warmth, paper grain",
+      "anima_tags": "watercolor \\(medium\\), pastel colors, traditional media",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_colored_pencil",
+      "group": "painting",
+      "zh": "色鉛筆手繪",
+      "opening": "a colored pencil sketch",
+      "rendering": "layered colored pencil hatching, warm grainy paper texture, delicate hand-sketched contours",
+      "anima_tags": "colored pencil \\(medium\\), traditional media, sketch",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_graphite_pencil",
+      "group": "painting",
+      "zh": "石墨鉛筆素描",
+      "opening": "a graphite pencil drawing",
+      "rendering": "fine graphite shading and cross-hatching, subtle smudge gradients, textured sketchbook paper, monochrome",
+      "anima_tags": "graphite \\(medium\\), sketch, monochrome, greyscale",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_ink_wash",
+      "group": "eastern",
+      "zh": "水墨渲染畫",
+      "opening": "an ink wash painting",
+      "rendering": "expressive flowing ink washes, balanced wet and dry brushwork, negative space on rice paper",
+      "anima_tags": "ink \\(medium\\), traditional media, monochrome",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_charcoal_sketch",
+      "group": "painting",
+      "zh": "炭筆素描",
+      "opening": "a charcoal sketch",
+      "rendering": "bold velvety charcoal strokes, dramatic dark shadows and erased highlights, rough cotton paper texture",
+      "anima_tags": "charcoal \\(medium\\), sketch, monochrome, high contrast",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_pastel_drawing",
+      "group": "painting",
+      "zh": "粉彩畫",
+      "opening": "a pastel drawing",
+      "rendering": "soft chalky pastel pigments, powdery blended edges, gentle matte luminosity on tinted paper",
+      "anima_tags": "pastel \\(medium\\), pastel colors, traditional media",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_pop_art",
+      "group": "editorial",
+      "zh": "普普藝術風",
+      "opening": "a pop art style piece",
+      "rendering": "bold black outlines, vivid primary flat colors, Ben-Day halftone dots, punchy graphic contrast",
+      "anima_tags": "pop art, flat color, thick outlines",
+      "drop_tags": [
+        "watercolor (medium)",
+        "oil painting (medium)",
+        "muted color"
+      ]
+    },
+    {
+      "id": "pack_baroque",
+      "group": "painting",
+      "zh": "巴洛克油畫",
+      "opening": "a baroque painting",
+      "rendering": "theatrical tenebrism lighting, opulent gold and crimson palette, dynamic diagonal motion, rich oil brushwork",
+      "anima_tags": "oil painting \\(medium\\), painterly, high contrast",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_rococo",
+      "group": "painting",
+      "zh": "洛可可宮廷畫",
+      "opening": "a rococo painting",
+      "rendering": "ornate pastel elegance, airy gilded accents, delicate soft brushwork, romantic sunlit atmosphere",
+      "anima_tags": "oil painting \\(medium\\), pastel colors, soft shading",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_renaissance",
+      "group": "painting",
+      "zh": "文藝復興古典畫",
+      "opening": "a renaissance painting",
+      "rendering": "balanced classical composition, subtle sfumato transitions, natural anatomical grace, warm earth pigments",
+      "anima_tags": "oil painting \\(medium\\), traditional media, realistic",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_impressionist",
+      "group": "painting",
+      "zh": "印象派油畫",
+      "opening": "an impressionist painting",
+      "rendering": "visible broken brushstrokes, shimmering natural light and atmospheric color harmony, open plein-air feel",
+      "anima_tags": "impressionism, painterly, oil painting \\(medium\\)",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_abstract_expressionist",
+      "group": "experimental",
+      "zh": "抽象表現主義",
+      "opening": "an abstract expressionist painting",
+      "rendering": "energetic gestural brushwork, raw layered pigment splatters, emotional chromatic contrast",
+      "anima_tags": "abstract, painterly",
+      "drop_tags": [
+        "flat color",
+        "cel shading",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_surrealist",
+      "group": "fantasy",
+      "zh": "超現實主義畫作",
+      "opening": "a surrealist painting",
+      "rendering": "dreamlike impossible juxtapositions, crisp uncanny lighting, symbolic visual metaphors, painterly finish",
+      "anima_tags": "surreal, painterly",
+      "drop_tags": [
+        "flat color",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_cubist",
+      "group": "experimental",
+      "zh": "立體派幾何畫",
+      "opening": "a cubist art style",
+      "rendering": "fragmented geometric planes, overlapping multi-angle facets, muted ochre and slate palette",
+      "anima_tags": "abstract, flat color",
+      "drop_tags": [
+        "photorealistic",
+        "soft shading"
+      ]
+    },
+    {
+      "id": "pack_low_poly_3d",
+      "group": "3d_pixel",
+      "zh": "低多邊形 3D",
+      "opening": "a low-poly 3D render",
+      "rendering": "crisp faceted polygonal geometry, clean flat-shaded triangles, stylized studio lighting",
+      "anima_tags": "low poly, 3d",
+      "drop_tags": [
+        "watercolor (medium)",
+        "ink (medium)",
+        "sketch",
+        "lineart",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_voxel_art",
+      "group": "3d_pixel",
+      "zh": "體素方塊藝術",
+      "opening": "a voxel art piece",
+      "rendering": "charming 3D cubic voxel blocks, crisp isometric shadows, playful miniature diorama lighting",
+      "anima_tags": "3d, isometric, pixel art",
+      "drop_tags": [
+        "watercolor (medium)",
+        "ink (medium)",
+        "sketch",
+        "lineart",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_pixel_art",
+      "group": "3d_pixel",
+      "zh": "精緻像素藝術",
+      "opening": "a pixel art style digital art",
+      "rendering": "crisp hand-placed pixel clusters, deliberate dithering, vibrant limited retro color palette",
+      "anima_tags": "pixel art, sprite",
+      "drop_tags": [
+        "watercolor (medium)",
+        "ink (medium)",
+        "sketch",
+        "lineart",
+        "flat color",
+        "photorealistic",
+        "soft shading"
+      ]
+    },
+    {
+      "id": "pack_retro_8bit",
+      "group": "3d_pixel",
+      "zh": "復古 8-bit 遊戲風",
+      "opening": "a retro 8-bit style illustration",
+      "rendering": "chunky classic 8-bit pixel grid, strictly limited nostalgic palette, crisp arcade screen clarity",
+      "anima_tags": "pixel art, limited palette",
+      "drop_tags": [
+        "watercolor (medium)",
+        "ink (medium)",
+        "sketch",
+        "lineart",
+        "flat color",
+        "photorealistic",
+        "soft shading"
+      ]
+    },
+    {
+      "id": "pack_vaporwave",
+      "group": "fantasy",
+      "zh": "蒸氣波美學",
+      "opening": "a vaporwave aesthetic",
+      "rendering": "dreamy cyan and magenta pastel gradients, retro 80s grid motifs, hazy VHS nostalgia glow",
+      "anima_tags": "retro artstyle, pastel colors, purple theme",
+      "drop_tags": [
+        "monochrome",
+        "greyscale",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_synthwave",
+      "group": "fantasy",
+      "zh": "合成波復古海報",
+      "opening": "a synthwave poster",
+      "rendering": "electric neon magenta and cyan horizon, chrome reflections, glowing retro-futuristic night grid",
+      "anima_tags": "neon lights, retro artstyle, high contrast",
+      "drop_tags": [
+        "monochrome",
+        "greyscale",
+        "sepia",
+        "muted color"
+      ]
+    },
+    {
+      "id": "pack_cyberpunk",
+      "group": "fantasy",
+      "zh": "賽博龐克美學",
+      "opening": "a cyberpunk aesthetic",
+      "rendering": "rain-slicked neon metropolis reflections, high-tech holographic accents, moody dark cyan and magenta contrast",
+      "anima_tags": "cyberpunk, neon lights, high contrast",
+      "drop_tags": [
+        "watercolor (medium)",
+        "pastel colors",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_steampunk",
+      "group": "fantasy",
+      "zh": "蒸氣龐克風格",
+      "opening": "a steampunk themed artwork",
+      "rendering": "ornate brass gears and copper piping, warm Victorian amber lighting, billowing steam and leather textures",
+      "anima_tags": "steampunk, sepia, painterly",
+      "drop_tags": [
+        "flat color",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_fantasy_concept",
+      "group": "fantasy",
+      "zh": "奇幻概念美術",
+      "opening": "a fantasy concept art",
+      "rendering": "sweeping atmospheric scale, painterly environmental storytelling, dramatic rim light and rich texture detail",
+      "anima_tags": "painterly, game cg",
+      "drop_tags": [
+        "flat color",
+        "chibi",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_dark_fantasy",
+      "group": "fantasy",
+      "zh": "黑暗奇幻厚塗",
+      "opening": "a dark fantasy painting",
+      "rendering": "brooding chiaroscuro atmosphere, desaturated obsidian and ember tones, gritty painterly oil texture",
+      "anima_tags": "dark, painterly, oil painting \\(medium\\), muted color",
+      "drop_tags": [
+        "pastel colors",
+        "flat color",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_grimdark",
+      "group": "fantasy",
+      "zh": "冷酷暗黑插畫",
+      "opening": "a grimdark illustration",
+      "rendering": "harsh weathered ink and grime textures, oppressive bleak palette, stark dramatic shadow contrast",
+      "anima_tags": "dark, high contrast, muted color, painterly",
+      "drop_tags": [
+        "pastel colors",
+        "flat color",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_gothic_horror",
+      "group": "fantasy",
+      "zh": "哥德恐怖美學",
+      "opening": "a gothic horror style",
+      "rendering": "haunting candlelit shadows, ornate Victorian gothic motifs, pale moonlight and deep crimson accents",
+      "anima_tags": "dark, gothic, high contrast, muted color",
+      "drop_tags": [
+        "pastel colors",
+        "chibi",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_magical_realism",
+      "group": "fantasy",
+      "zh": "魔幻寫實畫作",
+      "opening": "a magical realism painting",
+      "rendering": "grounded realistic textures infused with subtle luminous wonder, poetic golden-hour light",
+      "anima_tags": "realistic, painterly, soft shading",
+      "drop_tags": [
+        "flat color",
+        "pixel art",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_stained_glass",
+      "group": "eastern",
+      "zh": "教堂彩繪玻璃",
+      "opening": "a stained glass window art",
+      "rendering": "jewel-toned translucent glass segments, bold dark lead cames, radiant backlit cathedral glow",
+      "anima_tags": "stained glass, vibrant colors, thick outlines",
+      "drop_tags": [
+        "monochrome",
+        "greyscale",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_minimalist_ink",
+      "group": "painting",
+      "zh": "極簡黑白墨線",
+      "opening": "a minimalist ink drawing",
+      "rendering": "clean economical black ink lines, generous open white space, refined modern simplicity",
+      "anima_tags": "lineart, ink \\(medium\\), monochrome, simple background",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "painterly",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_flat_design",
+      "group": "editorial",
+      "zh": "扁平向量插畫",
+      "opening": "a flat design digital art",
+      "rendering": "crisp geometric color blocks, clean lineless vector shapes, modern balanced palette",
+      "anima_tags": "flat color, no lineart, vector trace",
+      "drop_tags": [
+        "painterly",
+        "oil painting (medium)",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_isometric",
+      "group": "3d_pixel",
+      "zh": "等角視角插畫",
+      "opening": "an isometric style illustration",
+      "rendering": "precise isometric 30-degree projection, tidy diorama detailing, crisp architectural clarity",
+      "anima_tags": "isometric",
+      "drop_tags": [
+        "blurry background"
+      ]
+    },
+    {
+      "id": "pack_chalkboard",
+      "group": "experimental",
+      "zh": "黑板粉筆手繪",
+      "opening": "a chalkboard drawing",
+      "rendering": "dusty white and pastel chalk strokes on matte dark slate, hand-lettered classroom charm",
+      "anima_tags": "chalk \\(medium\\), sketch, dark background",
+      "drop_tags": [
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_cave_painting",
+      "group": "eastern",
+      "zh": "史前洞窟壁畫",
+      "opening": "a cave painting style",
+      "rendering": "primitive ochre, charcoal, and iron-oxide pigments on rough uneven stone wall",
+      "anima_tags": "traditional media, muted color",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "anime coloring"
+      ]
+    },
+    {
+      "id": "pack_tribal_tattoo",
+      "group": "eastern",
+      "zh": "圖騰刺青線條",
+      "opening": "a tribal tattoo style",
+      "rendering": "bold sweeping black interlocking curves, sharp symmetrical motif geometry, stark contrast",
+      "anima_tags": "monochrome, lineart, thick outlines",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "painterly",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_ukiyo_e",
+      "group": "eastern",
+      "zh": "日本浮世繪版畫",
+      "opening": "a ukiyo-e woodblock print",
+      "rendering": "bold carved ink outlines, flat mineral pigments of indigo and vermilion, subtle washi paper grain",
+      "anima_tags": "ukiyo-e, traditional media, flat color",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_sumi_e",
+      "group": "eastern",
+      "zh": "日式水墨禪畫",
+      "opening": "a sumi-e brush painting",
+      "rendering": "decisive calligraphy brush strokes, rich gradations of black sumi ink, contemplative negative space",
+      "anima_tags": "sumi-e, ink \\(medium\\), monochrome, traditional media",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_cel_shaded",
+      "group": "anime",
+      "zh": "硬邊賽璐璐插畫",
+      "opening": "a cel-shaded illustration",
+      "rendering": "crisp clean outlines, sharp two-tone cel shadows, punchy saturated anime color blocks",
+      "anima_tags": "cel shading, anime coloring",
+      "drop_tags": [
+        "painterly",
+        "watercolor (medium)",
+        "oil painting (medium)",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_neon_glow",
+      "group": "fantasy",
+      "zh": "霓虹發光線條",
+      "opening": "a neon glow art style",
+      "rendering": "radiant luminous neon contours against deep midnight darkness, vibrant electric bloom",
+      "anima_tags": "neon lights, dark background, high contrast",
+      "drop_tags": [
+        "sepia",
+        "muted color",
+        "watercolor (medium)"
+      ]
+    },
+    {
+      "id": "pack_paper_cutout",
+      "group": "experimental",
+      "zh": "剪紙層疊拼貼",
+      "opening": "a paper cutout collage style",
+      "rendering": "layered textured craft paper cutouts, soft physical drop shadows between planes, tactile handmade depth",
+      "anima_tags": "papercraft, traditional media, flat color",
+      "drop_tags": [
+        "photorealistic",
+        "oil painting (medium)"
+      ]
+    },
+    {
+      "id": "pack_childrens_book",
+      "group": "editorial",
+      "zh": "兒童繪本插畫",
+      "opening": "a children's book illustration",
+      "rendering": "warm whimsical hand-painted gouache and colored pencil textures, gentle cozy lighting, storybook charm",
+      "anima_tags": "traditional media, watercolor \\(medium\\), soft shading",
+      "drop_tags": [
+        "grimdark",
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_comic_book_cover",
+      "group": "editorial",
+      "zh": "美漫封面風格",
+      "opening": "a comic book cover style",
+      "rendering": "heroic dynamic framing, bold black ink hatching, dramatic color highlights and halftone texture",
+      "anima_tags": "comic, thick outlines, high contrast",
+      "drop_tags": [
+        "watercolor (medium)",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_dystopian_scifi",
+      "group": "fantasy",
+      "zh": "反烏托邦科幻概念",
+      "opening": "a dystopian sci-fi concept art",
+      "rendering": "monolithic brutalist megastructures, hazy overcast smog light, muted steel and rust palette",
+      "anima_tags": "science fiction, muted color, painterly",
+      "drop_tags": [
+        "pastel colors",
+        "chibi",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_futuristic_cityscape",
+      "group": "fantasy",
+      "zh": "未來都市全景繪",
+      "opening": "a futuristic cityscape painting",
+      "rendering": "sweeping sci-fi skyline, gleaming glass towers and light trails, atmospheric haze and cinematic scale",
+      "anima_tags": "science fiction, painterly, scenery",
+      "drop_tags": [
+        "chibi",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_anime_90s_cel",
+      "group": "anime",
+      "zh": "90 年代賽璐璐動畫",
+      "opening": "a 90s anime cel animation style",
+      "rendering": "hand-painted cel shading, subtle film grain and halation, warm nostalgic 1990s anime palette",
+      "anima_tags": "1990s \\(style\\), anime coloring, film grain",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_anime_3d_render",
+      "group": "3d_pixel",
+      "zh": "3D 動漫渲染",
+      "opening": "a 3D anime style render",
+      "rendering": "smooth stylized 3D character shading, soft subsurface skin glow, crisp studio rim lighting",
+      "anima_tags": "3d, blender \\(medium\\), cel shading",
+      "drop_tags": [
+        "watercolor (medium)",
+        "sketch",
+        "ink (medium)"
+      ]
+    },
+    {
+      "id": "pack_claymation",
+      "group": "3d_pixel",
+      "zh": "黏土停格動畫感",
+      "opening": "a claymation look",
+      "rendering": "hand-sculpted matte modeling clay textures with subtle fingerprints, miniature studio softbox lighting",
+      "anima_tags": "3d, traditional media",
+      "drop_tags": [
+        "flat color",
+        "lineart",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_photorealistic",
+      "group": "3d_pixel",
+      "zh": "照片級寫實渲染",
+      "opening": "a photorealistic render",
+      "rendering": "authentic camera optics, natural skin and fabric micro-textures, physically accurate global illumination",
+      "anima_tags": "photorealistic, realistic, depth of field",
+      "drop_tags": [
+        "anime coloring",
+        "cel shading",
+        "flat color",
+        "chibi",
+        "lineart"
+      ]
+    },
+    {
+      "id": "pack_vintage_postcard",
+      "group": "editorial",
+      "zh": "復古明信片手繪",
+      "opening": "a vintage postcard painting",
+      "rendering": "mid-century gouache travel poster warmth, slightly faded nostalgic ink, soft paper vignette",
+      "anima_tags": "retro artstyle, traditional media, muted color",
+      "drop_tags": [
+        "cyberpunk",
+        "neon lights",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_sepia_photo",
+      "group": "experimental",
+      "zh": "懷舊褐色老照片",
+      "opening": "a sepia-toned photograph style",
+      "rendering": "warm antique sepia monochrome, subtle film grain and soft lens vignette, timeless archival mood",
+      "anima_tags": "sepia, monochrome, film grain, photo \\(medium\\)",
+      "drop_tags": [
+        "vibrant colors",
+        "neon lights",
+        "cel shading"
+      ]
+    },
+    {
+      "id": "pack_dreamlike",
+      "group": "fantasy",
+      "zh": "夢幻朦朧畫風",
+      "opening": "a dreamlike painting",
+      "rendering": "ethereal glowing mist, soft painterly edges, luminous pastel highlights, poetic surreal calm",
+      "anima_tags": "soft shading, painterly, pastel colors",
+      "drop_tags": [
+        "high contrast",
+        "thick outlines",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_psychedelic",
+      "group": "experimental",
+      "zh": "迷幻海報風格",
+      "opening": "a psychedelic poster",
+      "rendering": "swirling organic 1960s patterns, electric saturated contrasting hues, hypnotic flowing contours",
+      "anima_tags": "vibrant colors, retro artstyle, abstract",
+      "drop_tags": [
+        "monochrome",
+        "greyscale",
+        "muted color"
+      ]
+    },
+    {
+      "id": "pack_medieval_manuscript",
+      "group": "eastern",
+      "zh": "中世紀泥金手抄本",
+      "opening": "a medieval manuscript illustration",
+      "rendering": "illuminated vellum parchment, intricate gold-leaf accents, flat mineral pigments and ornate borders",
+      "anima_tags": "traditional media, flat color",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "cyberpunk"
+      ]
+    },
+    {
+      "id": "pack_tarot_card",
+      "group": "editorial",
+      "zh": "神秘塔羅牌插畫",
+      "opening": "a tarot card illustration",
+      "rendering": "symmetrical symbolic framing, gilded filigree linework, rich jewel and antique parchment tones",
+      "anima_tags": "card \\(medium\\), art nouveau, traditional media",
+      "drop_tags": [
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_fantasy_splash",
+      "group": "editorial",
+      "zh": "奇幻遊戲立繪大圖",
+      "opening": "a fantasy game splash art",
+      "rendering": "high-impact dynamic action lighting, polished painterly rendering, glowing particles and dramatic depth",
+      "anima_tags": "game cg, official art, painterly",
+      "drop_tags": [
+        "flat color",
+        "sketch",
+        "monochrome"
+      ]
+    },
+    {
+      "id": "pack_card_game",
+      "group": "editorial",
+      "zh": "集換式卡牌插圖",
+      "opening": "a card game illustration",
+      "rendering": "focal heroic composition, crisp painterly edge control, dramatic rim lighting and rich fantasy detail",
+      "anima_tags": "card \\(medium\\), game cg, painterly",
+      "drop_tags": [
+        "flat color",
+        "sketch"
+      ]
+    },
+    {
+      "id": "pack_movie_poster",
+      "group": "editorial",
+      "zh": "電影海報視覺風",
+      "opening": "a movie poster illustration",
+      "rendering": "cinematic dramatic key lighting, iconic layered theatrical composition, rich filmic color grading",
+      "anima_tags": "painterly, high contrast, depth of field",
+      "drop_tags": [
+        "flat color",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_graphic_novel",
+      "group": "editorial",
+      "zh": "圖像小說封面",
+      "opening": "a graphic novel cover",
+      "rendering": "expressive inked linework paired with moody atmospheric color washes, literary editorial polish",
+      "anima_tags": "comic, ligne claire, painterly",
+      "drop_tags": [
+        "chibi",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_noir_comic",
+      "group": "anime",
+      "zh": "冷硬派黑白美漫 Noir",
+      "opening": "a noir comic style",
+      "rendering": "stark black-and-white chiaroscuro ink shadows, dramatic venetian-blind lighting, gritty crime atmosphere",
+      "anima_tags": "comic, monochrome, high contrast, ink \\(medium\\)",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "pastel colors",
+        "chibi"
+      ]
+    },
+    {
+      "id": "pack_traditional_chinese",
+      "group": "eastern",
+      "zh": "傳統中國工筆／國畫",
+      "opening": "a traditional Chinese painting",
+      "rendering": "fine gongbi or xieyi brushwork on aged silk or xuan paper, mineral blues and greens, poetic ink washes",
+      "anima_tags": "nihonga, traditional media, ink \\(medium\\)",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_korean_minhwa",
+      "group": "eastern",
+      "zh": "韓國民畫風格",
+      "opening": "a Korean minhwa folk art style",
+      "rendering": "playful flattened folk perspective, warm natural mineral pigments on hanji paper, crisp ink outlines",
+      "anima_tags": "traditional media, flat color",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_tibetan_thangka",
+      "group": "eastern",
+      "zh": "藏傳唐卡繪畫",
+      "opening": "a Tibetan thangka painting",
+      "rendering": "intricate sacred geometry, vibrant mineral lapis, vermilion and gold-leaf detailing, fine traditional linework",
+      "anima_tags": "traditional media, vibrant colors",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "sketch"
+      ]
+    },
+    {
+      "id": "pack_mayan_glyph",
+      "group": "eastern",
+      "zh": "瑪雅浮雕圖騰風",
+      "opening": "a Mayan glyph-inspired artwork",
+      "rendering": "carved Mesoamerican relief contours, earthy terracotta and jade mineral accents, bold symbolic geometry",
+      "anima_tags": "traditional media, flat color, thick outlines",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "anime coloring"
+      ]
+    },
+    {
+      "id": "pack_hologram",
+      "group": "fantasy",
+      "zh": "未來全息投影",
+      "opening": "a futuristic hologram style",
+      "rendering": "translucent glowing cyan wireframe and scanline shimmer, floating digital projection in dim space",
+      "anima_tags": "science fiction, blue theme, neon lights",
+      "drop_tags": [
+        "watercolor (medium)",
+        "oil painting (medium)",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_mosaic_tile",
+      "group": "eastern",
+      "zh": "馬賽克磁磚拼貼",
+      "opening": "a mosaic tile art style",
+      "rendering": "hundreds of small glazed ceramic tesserae set in subtle grout lines, rich Mediterranean color shimmer",
+      "anima_tags": "traditional media, vibrant colors",
+      "drop_tags": [
+        "photorealistic",
+        "soft shading"
+      ]
+    },
+    {
+      "id": "pack_embroidery",
+      "group": "experimental",
+      "zh": "刺繡織品紋理",
+      "opening": "an embroidery texture style",
+      "rendering": "tactile raised silk and cotton satin stitches on woven linen fabric, handcrafted textile sheen",
+      "anima_tags": "traditional media",
+      "drop_tags": [
+        "photorealistic",
+        "3d",
+        "cel shading"
+      ]
+    },
+    {
+      "id": "pack_paper_ink",
+      "group": "painting",
+      "zh": "紙紋墨水手繪",
+      "opening": "a paper texture ink drawing",
+      "rendering": "expressive dip-pen ink cross-hatching on warm toothy cotton paper, subtle sepia or black ink washes",
+      "anima_tags": "ink \\(medium\\), traditional media, sketch",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring",
+        "flat color",
+        "3d",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_origami",
+      "group": "experimental",
+      "zh": "摺紙幾何插畫",
+      "opening": "a folded origami style illustration",
+      "rendering": "crisp geometric folded paper creases, delicate studio light across matte paper facets",
+      "anima_tags": "papercraft, flat color, low poly",
+      "drop_tags": [
+        "oil painting (medium)",
+        "watercolor (medium)"
+      ]
+    },
+    {
+      "id": "pack_blueprint",
+      "group": "experimental",
+      "zh": "工程藍圖線稿",
+      "opening": "a blueprint technical drawing",
+      "rendering": "precise crisp white architectural linework on deep Prussian blue grid paper, technical annotations aesthetic",
+      "anima_tags": "blue theme, lineart, monochrome",
+      "drop_tags": [
+        "painterly",
+        "vibrant colors",
+        "photorealistic"
+      ]
+    },
+    {
+      "id": "pack_wireframe",
+      "group": "3d_pixel",
+      "zh": "3D 線框模型渲染",
+      "opening": "a wireframe render",
+      "rendering": "clean glowing polygonal mesh lines over dark technical backdrop, crisp geometric structure",
+      "anima_tags": "3d, lineart, dark background",
+      "drop_tags": [
+        "watercolor (medium)",
+        "oil painting (medium)"
+      ]
+    },
+    {
+      "id": "pack_painted_glass",
+      "group": "experimental",
+      "zh": "彩繪玻璃瓶質感",
+      "opening": "a painted glass bottle art",
+      "rendering": "glossy translucent enamel paint on curved glass, luminous refracted highlights and jewel tones",
+      "anima_tags": "traditional media, vibrant colors",
+      "drop_tags": [
+        "monochrome",
+        "sketch"
+      ]
+    },
+    {
+      "id": "pack_enchanted_storybook",
+      "group": "fantasy",
+      "zh": "奇幻魔法繪本",
+      "opening": "a enchanted storybook painting",
+      "rendering": "lush fairy-tale gouache and watercolor layering, glowing firefly accents, rich enchanted woodland warmth",
+      "anima_tags": "watercolor \\(medium\\), painterly, soft shading",
+      "drop_tags": [
+        "photorealistic",
+        "cyberpunk",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_haunted_painting",
+      "group": "fantasy",
+      "zh": "陰森古宅幽靈畫",
+      "opening": "a haunted painting style",
+      "rendering": "cracked aged oil varnish, eerie dim candlelight, cold ghostly desaturated greens and murky shadows",
+      "anima_tags": "dark, oil painting \\(medium\\), muted color",
+      "drop_tags": [
+        "pastel colors",
+        "chibi",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_comic_strip",
+      "group": "anime",
+      "zh": "輕鬆連環漫畫格",
+      "opening": "a comic strip art",
+      "rendering": "lively clean ink outlines, cheerful flat newspaper-comic colors, expressive lighthearted character acting",
+      "anima_tags": "comic, flat color, thick outlines",
+      "drop_tags": [
+        "photorealistic",
+        "3d",
+        "oil painting (medium)"
+      ]
+    },
+    {
+      "id": "pack_crayon_drawing",
+      "group": "experimental",
+      "zh": "童趣蠟筆手繪",
+      "opening": "a children's crayon drawing",
+      "rendering": "playful waxy crayon strokes on textured drawing paper, bright naive colors and charming uneven outlines",
+      "anima_tags": "crayon \\(medium\\), traditional media, sketch",
+      "drop_tags": [
+        "photorealistic",
+        "3d",
+        "cel shading"
+      ]
+    },
+    {
+      "id": "pack_graffiti_mural",
+      "group": "experimental",
+      "zh": "街頭塗鴉壁畫",
+      "opening": "a graffiti mural style",
+      "rendering": "bold spray-painted street art layers on weathered concrete wall, vivid drips and energetic urban outline",
+      "anima_tags": "graffiti, vibrant colors, thick outlines",
+      "drop_tags": [
+        "watercolor (medium)",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_spray_stencil",
+      "group": "experimental",
+      "zh": "噴漆模板街頭風",
+      "opening": "a spray paint stencil style",
+      "rendering": "sharp high-contrast cut-stencil silhouettes with soft aerosol overspray on rough urban brick",
+      "anima_tags": "high contrast, monochrome, limited palette",
+      "drop_tags": [
+        "soft shading",
+        "watercolor (medium)"
+      ]
+    },
+    {
+      "id": "pack_punk_zine",
+      "group": "experimental",
+      "zh": "龐克獨立誌拼貼",
+      "opening": "a punk zine collage style",
+      "rendering": "gritty photocopied halftone cutouts, torn paper edges, bold DIY contrast and raw underground energy",
+      "anima_tags": "high contrast, monochrome, limited palette",
+      "drop_tags": [
+        "soft shading",
+        "3d",
+        "pastel colors"
+      ]
+    },
+    {
+      "id": "pack_neon_sign",
+      "group": "experimental",
+      "zh": "霓虹招牌發光風",
+      "opening": "a neon sign style artwork",
+      "rendering": "bent glowing glass neon tubes mounted on dark textured brick, vivid luminous bloom and reflection",
+      "anima_tags": "neon lights, dark background",
+      "drop_tags": [
+        "watercolor (medium)",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_woodcut_print",
+      "group": "eastern",
+      "zh": "古樸木刻版畫",
+      "opening": "a rustic woodcut print style",
+      "rendering": "bold hand-carved relief gouges, stark black ink printed on warm cream paper, timeless folk texture",
+      "anima_tags": "woodcut, monochrome, ink \\(medium\\), high contrast",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "3d",
+        "soft shading"
+      ]
+    },
+    {
+      "id": "pack_temple_mural",
+      "group": "eastern",
+      "zh": "古寺壁畫風格",
+      "opening": "a temple mural style painting",
+      "rendering": "weathered mineral earth and vermilion fresco pigments on aged plaster, solemn ancient elegance",
+      "anima_tags": "traditional media, muted color",
+      "drop_tags": [
+        "3d",
+        "photorealistic",
+        "cyberpunk"
+      ]
+    },
+    {
+      "id": "pack_vintage_collage",
+      "group": "experimental",
+      "zh": "復古相片拼貼",
+      "opening": "a collage of vintage photos",
+      "rendering": "cut-and-pasted retro film photographs, faded warm grain, layered archival scrapbook composition",
+      "anima_tags": "retro artstyle, sepia, film grain",
+      "drop_tags": [
+        "cel shading",
+        "anime coloring"
+      ]
+    },
+    {
+      "id": "pack_glitch_art",
+      "group": "experimental",
+      "zh": "故障失真美學",
+      "opening": "a glitch art aesthetic",
+      "rendering": "chromatic RGB channel splits, horizontal digital scanline distortion, sharp cybernetic static artifacts",
+      "anima_tags": "chromatic aberration, glitch, high contrast",
+      "drop_tags": [
+        "watercolor (medium)",
+        "sepia",
+        "traditional media"
+      ]
+    },
+    {
+      "id": "pack_broken_screen",
+      "group": "experimental",
+      "zh": "碎裂螢幕特效",
+      "opening": "a broken screen effect",
+      "rendering": "fractured glass crack lines radiating across the frame with prismatic light refraction and glitch shift",
+      "anima_tags": "chromatic aberration, high contrast",
+      "drop_tags": [
+        "watercolor (medium)",
+        "traditional media"
+      ]
+    },
+    {
+      "id": "pack_holographic_sticker",
+      "group": "experimental",
+      "zh": "雷射全息貼紙風",
+      "opening": "a holographic sticker style",
+      "rendering": "iridescent rainbow foil sheen, crisp white die-cut sticker border, glossy pop-graphic finish",
+      "anima_tags": "thick outlines, vibrant colors, flat color",
+      "drop_tags": [
+        "monochrome",
+        "muted color",
+        "sepia"
+      ]
+    },
+    {
+      "id": "pack_melting_wax",
+      "group": "experimental",
+      "zh": "融蠟超現實質感",
+      "opening": "a melting wax art style",
+      "rendering": "warm translucent dripping wax surfaces, soft candlelit subsurface glow, surreal organic flow",
+      "anima_tags": "painterly, soft shading",
+      "drop_tags": [
+        "flat color",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_glowing_rune",
+      "group": "fantasy",
+      "zh": "魔法發光符文風",
+      "opening": "a magical glowing rune style",
+      "rendering": "intricate luminous arcane sigils and floating golden-cyan energy threads against atmospheric darkness",
+      "anima_tags": "glowing, dark background, fantasy",
+      "drop_tags": [
+        "sepia",
+        "flat color"
+      ]
+    },
+    {
+      "id": "pack_dark_oil_gold",
+      "group": "painting",
+      "zh": "暗調油畫佐金箔",
+      "opening": "a dark oil portrait with gold leaf",
+      "rendering": "deep velvety oil shadows accented with shimmering gilded gold-leaf highlights, opulent fine-art drama",
+      "anima_tags": "oil painting \\(medium\\), dark, painterly",
+      "drop_tags": [
+        "flat color",
+        "chibi",
+        "pixel art"
+      ]
+    },
+    {
+      "id": "pack_metal_engraving",
+      "group": "eastern",
+      "zh": "金屬雕版蝕刻",
+      "opening": "a shimmering metal engraving style",
+      "rendering": "ultra-fine burin-engraved hatching lines on gleaming etched silver or brass plate, crisp metallic sheen",
+      "anima_tags": "engraving, monochrome, high contrast",
+      "drop_tags": [
+        "vibrant colors",
+        "pastel colors",
+        "neon colors",
+        "full color",
+        "watercolor (medium)"
+      ]
+    },
+    {
+      "id": "pack_burned_parchment",
+      "group": "eastern",
+      "zh": "焦邊古羊皮紙插畫",
+      "opening": "a burned parchment illustration",
+      "rendering": "aged sepia ink drawing on charred, crinkled antique parchment with warm medieval cartography feel",
+      "anima_tags": "sepia, ink \\(medium\\), traditional media",
+      "drop_tags": [
+        "vibrant colors",
+        "neon lights",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_faded_newspaper",
+      "group": "experimental",
+      "zh": "泛黃舊報紙印刷",
+      "opening": "a faded newspaper print style",
+      "rendering": "coarse newsprint halftone dots, slightly misregistered vintage ink on yellowed aged paper",
+      "anima_tags": "sepia, monochrome, retro artstyle",
+      "drop_tags": [
+        "vibrant colors",
+        "neon lights",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_celestial_map",
+      "group": "eastern",
+      "zh": "古典星象天體圖",
+      "opening": "a celestial map drawing",
+      "rendering": "ornate gilded astronomical arcs, constellation linework on deep midnight navy and antique parchment",
+      "anima_tags": "blue theme, traditional media, lineart",
+      "drop_tags": [
+        "photorealistic",
+        "3d"
+      ]
+    },
+    {
+      "id": "pack_firefly_night",
+      "group": "fantasy",
+      "zh": "螢火蟲夏夜氛圍",
+      "opening": "a firefly-lit nighttime aesthetic",
+      "rendering": "lush twilight indigo shadows illuminated by warm floating golden firefly bokeh, serene poetic night",
+      "anima_tags": "night, bokeh, soft shading, painterly",
+      "drop_tags": [
+        "flat color",
+        "monochrome"
+      ]
+    },
+    {
+      "id": "pack_heavy_painterly",
+      "group": "painting",
+      "zh": "濃重筆觸厚塗風",
+      "opening": "a brushstroke-heavy painterly style",
+      "rendering": "bold impasto palette-knife and bristle strokes, rich tactile paint ridges, expressive color energy",
+      "anima_tags": "painterly, oil painting \\(medium\\)",
+      "drop_tags": [
+        "flat color",
+        "cel shading",
+        "lineart",
+        "pixel art"
+      ]
+    }
+  ]
+}

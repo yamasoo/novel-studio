@@ -7,6 +7,11 @@
   const { h } = FE;
   const { fmtNum, unitCh, unitOfBook, statusBadgeNode } = nsShared;
 
+  function chapterThumbUrl(c) {
+    if (!c || !c.cover || !c.cover.path) return "";
+    return "/api/books/" + enc(S.book) + "/illust/image?path=" + enc(c.cover.path) + "&w=360&v=" + (c.cover.mtime || 0);
+  }
+
   function chapterRow(c, wu, selected, onToggle) {
     const chk = h("input", {
       type: "checkbox",
@@ -33,15 +38,108 @@
         : null));
   }
 
+  function chapterCard(c, wu, selected, onToggle) {
+    const isSel = selected.has(c.no);
+    const chk = h("input", {
+      type: "checkbox",
+      checked: isSel,
+      onchange: (e) => onToggle(c.no, e.target.checked),
+    });
+    const thumb = chapterThumbUrl(c);
+    const coverNode = thumb
+      ? h("img", { src: thumb, loading: "lazy", decoding: "async", alt: "" })
+      : h("div", { class: "ch-card-ph" },
+        h("div", { class: "no" }, `第${c.no}章`),
+        h("div", { class: "sub" }, "尚未選定封面圖"));
+    const card = h("div", {
+      class: "ch-card" + (isSel ? " selected" : ""),
+      onclick: () => FE.go(FE.hash("b", S.book, "ch", c.no)),
+    },
+      h("div", { class: "ch-card-cover" },
+        coverNode,
+        h("label", { class: "ch-card-chk", title: "勾選此章", onclick: (e) => e.stopPropagation() }, chk),
+        h("div", { class: "ch-card-tags" },
+          c.candidate_file ? h("span", { class: "badge b-accent" }, `待審 ${fmtNum(c.candidate_chars)} ${unitCh(wu)}`) : null)),
+      h("div", { class: "ch-card-body" },
+        h("div", { class: "ch-card-title", title: `第${c.no}章 ${c.title || ""}` },
+          `第${c.no}章`, c.title ? `　${c.title}` : ""),
+        c.func ? h("div", { class: "ch-card-func", title: c.func }, c.func) : null,
+        h("div", { class: "ch-card-foot" },
+          h("span", {}, c.text_file ? `${fmtNum(c.chars)} ${unitCh(wu)}` : "未定稿"),
+          h("span", { class: "grow" }),
+          c.card_file
+            ? statusBadgeNode(c.card_status || "草稿")
+            : h("span", { class: "badge b-bad" }, "無"))));
+    chk.onchange = (e) => {
+      card.classList.toggle("selected", e.target.checked);
+      onToggle(c.no, e.target.checked);
+    };
+    return card;
+  }
+
+  function buildVolumeGroups(chs, vols) {
+    const ranged = (vols || []).filter((v) => v.lo != null && v.hi != null);
+    const mainVols = ranged.some((v) => v.kind === "卷")
+      ? ranged.filter((v) => v.kind === "卷")
+      : ranged;
+    if (!mainVols.length) return null;
+    const buckets = mainVols.map((v, i) => ({
+      key: v.rel || ("vol-" + (v.no || i + 1)),
+      title: v.name || `第${v.no || i + 1}卷`,
+      lo: v.lo,
+      hi: v.hi,
+      items: [],
+    }));
+    const rest = [];
+    for (const c of chs) {
+      const b = buckets.find((x) => c.no >= x.lo && c.no <= x.hi);
+      if (b) b.items.push(c);
+      else rest.push(c);
+    }
+    const groups = buckets.filter((b) => b.items.length > 0);
+    if (rest.length) {
+      groups.push({ key: "__unassigned__", title: "未分卷", lo: null, hi: null, items: rest });
+    }
+    return groups.length ? groups : null;
+  }
+
   async function render(ctx) {
-    const chs = await FE.api(B("/chapters"), { signal: ctx.signal });
+    const [chs, volData] = await Promise.all([
+      FE.api(B("/chapters"), { signal: ctx.signal }),
+      FE.api(B("/volumes"), { signal: ctx.signal }).catch(() => ({ volumes: [] })),
+    ]);
     const wu = unitOfBook();
     const nextNo = chs.length ? Math.max(...chs.map((c) => c.no)) + 1 : 1;
     const byNo = Object.fromEntries(chs.map((c) => [c.no, c]));
+    const volGroups = buildVolumeGroups(chs, (volData && volData.volumes) || []);
     const selected = new Set();
     let busy = false;
     let stopped = false;
     let curJobId = null;
+
+    let viewMode = FE.store.get("chapters.view", "list") === "card" ? "card" : "list";
+    let byVol = volGroups ? FE.store.get("chapters.byVol", true) !== false : false;
+    const colStoreKey = "chapters.volCollapse." + S.book;
+    const savedCol = FE.store.get(colStoreKey, null);
+    const volCollapsed = {};
+    if (volGroups) {
+      let activeKey = volGroups[volGroups.length - 1].key;
+      for (let i = volGroups.length - 1; i >= 0; i--) {
+        if (volGroups[i].items.some((c) => c.text_file || c.candidate_file)) {
+          activeKey = volGroups[i].key;
+          break;
+        }
+      }
+      volGroups.forEach((g) => {
+        if (savedCol && typeof savedCol[g.key] === "boolean") {
+          volCollapsed[g.key] = savedCol[g.key];
+        } else {
+          // 超過 2 卷時預設只展開最新進度卷，其餘折疊以加速載入
+          volCollapsed[g.key] = volGroups.length >= 3 && g.key !== activeKey;
+        }
+      });
+    }
+    const saveCollapse = () => FE.store.set(colStoreKey, volCollapsed);
 
     const statusHost = h("div", { id: "ch-batch-status" });
     const countLabel = h("span", { class: "small muted" }, "已選 0 章");
@@ -50,10 +148,16 @@
     const btnAccept = h("button", { class: "ok sm", type: "button", disabled: true }, "採用");
     const btnReject = h("button", { class: "sm", type: "button", disabled: true }, "退回重寫");
     const btnDeslop = h("button", { class: "sm", type: "button", disabled: true }, "去 AI 味");
+    const btnIllust = h("button", { class: "sm", type: "button", disabled: true }, "🎨 產生章節圖");
     const btnDiscard = h("button", { class: "sm danger", type: "button", disabled: true }, "捨棄");
     const btnPickCand = h("button", { class: "sm", type: "button" }, "全選候選稿");
     const btnClear = h("button", { class: "sm", type: "button", disabled: true }, "清除");
-    const tbody = h("tbody", {});
+    const btnList = h("button", { type: "button", title: "列表檢視" }, "☰ 列表");
+    const btnCard = h("button", { type: "button", title: "卡片檢視（顯示章節選定封面圖）" }, "▦ 卡片");
+    const btnToggleAllVol = h("button", { class: "sm ghost", type: "button" }, "全部展開");
+    const byVolChk = h("input", { type: "checkbox", checked: byVol });
+    const contentHost = h("div", { id: "ch-content-host" });
+    const volChkMap = new Map();
 
     function selectedList() {
       return [...selected].sort((a, b) => a - b).map((no) => byNo[no]).filter(Boolean);
@@ -70,19 +174,174 @@
       btnAccept.disabled = busy || candCount === 0;
       btnReject.disabled = busy || candCount === 0;
       btnDeslop.disabled = busy || readableCount === 0;
+      btnIllust.disabled = busy || readableCount === 0;
       btnDiscard.disabled = busy || candCount === 0;
       btnClear.disabled = busy || n === 0;
       btnPickCand.disabled = busy || !chs.some((c) => c.candidate_file);
+      btnList.classList.toggle("active", viewMode === "list");
+      btnCard.classList.toggle("active", viewMode === "card");
+      if (volGroups) {
+        const anyCol = volGroups.some((g) => volCollapsed[g.key]);
+        btnToggleAllVol.textContent = anyCol ? "全部展開" : "全部折疊";
+        btnToggleAllVol.hidden = !byVol;
+        for (const g of volGroups) {
+          const vc = volChkMap.get(g.key);
+          if (!vc) continue;
+          const cnt = g.items.filter((c) => selected.has(c.no)).length;
+          vc.checked = g.items.length > 0 && cnt === g.items.length;
+          vc.indeterminate = cnt > 0 && cnt < g.items.length;
+        }
+      }
+    }
+
+    function toggleOne(no, checked) {
+      if (checked) selected.add(no);
+      else selected.delete(no);
+      syncBar();
+    }
+
+    function renderTable(items) {
+      return h("div", { class: "table-wrap" },
+        h("table", {},
+          h("thead", {}, h("tr", {},
+            h("th", { style: "width:34px;text-align:center" }, ""),
+            h("th", { "data-i18n-skip": "" }, nsShared.tx("章", "章（表頭）")),   // 單獨的「章」是範圍表單的片段（日文譯「章まで」）
+            h("th", {}, "章名"),
+            h("th", {}, "功能"),
+            h("th", {}, "章綱"),
+            h("th", { style: "text-align:right" }, wu === "words" ? "正文詞數" : "正文字數"),
+            h("th", {}, "候選稿"))),
+          h("tbody", {}, items.map((c) => chapterRow(c, wu, selected, toggleOne)))));
+    }
+
+    function renderCards(items) {
+      return h("div", { class: "ch-grid" }, items.map((c) => chapterCard(c, wu, selected, toggleOne)));
+    }
+
+    const QUICK_PICK_FILTERS = {
+      unwritten: (c) => !c.text_file && !c.candidate_file,
+      unfinal: (c) => !c.text_file,
+      cand: (c) => !!c.candidate_file,
+      no_illust_written: (c) => !!(c.text_file || c.candidate_file) && !(c.cover && c.cover.path),
+      no_illust: (c) => !(c.cover && c.cover.path),
+      all: () => true,
+    };
+
+    function buildQuickPickSelect(items, scopeLabel, replaceAll) {
+      const cnt = (k) => items.filter(QUICK_PICK_FILTERS[k]).length;
+      const sel = h("select", {
+        class: "sm",
+        style: "width:auto;padding:2px 6px;font-size:12px",
+        title: `依類型勾選${scopeLabel}章節`,
+        onclick: (e) => e.stopPropagation(),
+        onchange: (e) => {
+          const mode = e.target.value;
+          e.target.value = "";
+          if (!mode) return;
+          if (mode === "none") {
+            if (replaceAll) selected.clear();
+            else items.forEach((c) => selected.delete(c.no));
+            drawRows();
+            return;
+          }
+          const fn = QUICK_PICK_FILTERS[mode];
+          if (!fn) return;
+          if (replaceAll) selected.clear();
+          else items.forEach((c) => selected.delete(c.no));
+          let added = 0;
+          items.forEach((c) => {
+            if (fn(c)) { selected.add(c.no); added++; }
+          });
+          if (!added) FE.toast(`${scopeLabel}沒有符合條件的章節`, "warn");
+          drawRows();
+        },
+      },
+        h("option", { value: "" }, `${scopeLabel}快速勾選…`),
+        h("option", { value: "unwritten" }, `還沒寫（${cnt("unwritten")}）`),
+        h("option", { value: "unfinal" }, `還沒定稿（${cnt("unfinal")}）`),
+        h("option", { value: "cand" }, `候選稿待審（${cnt("cand")}）`),
+        h("option", { value: "no_illust_written" }, `無插圖・已寫（${cnt("no_illust_written")}）`),
+        h("option", { value: "no_illust" }, `無插圖・全部（${cnt("no_illust")}）`),
+        h("option", { value: "all" }, `全選${scopeLabel}（${items.length}）`),
+        h("option", { value: "none" }, `取消${scopeLabel}勾選`));
+      return sel;
+    }
+
+    function renderGroup(g) {
+      const collapsed = !!volCollapsed[g.key];
+      const written = g.items.filter((c) => c.text_file).length;
+      const cands = g.items.filter((c) => c.candidate_file).length;
+      const totalChars = g.items.reduce((a, c) => a + (c.text_file ? (c.chars || 0) : 0), 0);
+      const vChk = h("input", {
+        type: "checkbox",
+        title: "勾選／取消整卷",
+        onclick: (e) => e.stopPropagation(),
+        onchange: (e) => {
+          g.items.forEach((c) => (e.target.checked ? selected.add(c.no) : selected.delete(c.no)));
+          drawRows();
+        },
+      });
+      volChkMap.set(g.key, vChk);
+      const volQuickPick = buildQuickPickSelect(g.items, "本卷", false);
+      const rangeText = g.lo != null && g.hi != null ? `第 ${g.lo}–${g.hi} 章` : `${g.items.length} 章`;
+      const statText = `已寫 ${written}/${g.items.length} 章${totalChars ? ` · ${fmtNum(totalChars)} ${unitCh(wu)}` : ""}`;
+      return h("div", { class: "ch-vol-group" },
+        h("div", {
+          class: "ch-vol-head",
+          onclick: () => {
+            volCollapsed[g.key] = !volCollapsed[g.key];
+            saveCollapse();
+            drawRows();
+          },
+        },
+          h("span", { class: "ch-vol-chev" }, collapsed ? "▸" : "▾"),
+          vChk,
+          h("span", { class: "ch-vol-title" }, g.title),
+          h("span", { class: "muted small" }, rangeText),
+          h("span", { class: "grow" }),
+          volQuickPick,
+          cands ? h("span", { class: "badge b-accent" }, `待審 ${cands}`) : null,
+          h("span", { class: "muted small" }, statText)),
+        collapsed
+          ? null
+          : h("div", { class: "ch-vol-body" + (viewMode === "list" ? " is-table" : "") },
+            viewMode === "card" ? renderCards(g.items) : renderTable(g.items)));
     }
 
     function drawRows() {
-      tbody.replaceChildren(...chs.map((c) => chapterRow(c, wu, selected, (no, checked) => {
-        if (checked) selected.add(no);
-        else selected.delete(no);
-        syncBar();
-      })));
+      volChkMap.clear();
+      if (byVol && volGroups) {
+        contentHost.replaceChildren(...volGroups.map((g) => renderGroup(g)));
+      } else {
+        contentHost.replaceChildren(viewMode === "card" ? renderCards(chs) : renderTable(chs));
+      }
       syncBar();
     }
+
+    btnList.onclick = () => {
+      if (viewMode === "list") return;
+      viewMode = "list";
+      FE.store.set("chapters.view", "list");
+      drawRows();
+    };
+    btnCard.onclick = () => {
+      if (viewMode === "card") return;
+      viewMode = "card";
+      FE.store.set("chapters.view", "card");
+      drawRows();
+    };
+    byVolChk.onchange = () => {
+      byVol = byVolChk.checked;
+      FE.store.set("chapters.byVol", byVol);
+      drawRows();
+    };
+    btnToggleAllVol.onclick = () => {
+      if (!volGroups) return;
+      const anyCol = volGroups.some((g) => volCollapsed[g.key]);
+      volGroups.forEach((g) => { volCollapsed[g.key] = !anyCol; });
+      saveCollapse();
+      drawRows();
+    };
 
     masterChk.onchange = () => {
       if (masterChk.checked) chs.forEach((c) => selected.add(c.no));
@@ -245,6 +504,103 @@
       });
     };
 
+    btnIllust.onclick = async () => {
+      const targets = selectedList().filter((c) => c.candidate_file || c.text_file);
+      if (!targets.length) return FE.toast("勾選的章節中沒有正文或候選稿", "err");
+      const nos = targets.map((c) => `第${c.no}章`).join("、");
+      let illCfg = null, bookStyle = {};
+      try {
+        const [cr, ov] = await Promise.all([
+          FE.api("/api/illust/config"),
+          FE.api(B("/illust/overview")),
+        ]);
+        illCfg = (cr && cr.config) || {};
+        bookStyle = (ov && ov.style) || {};
+      } catch (e) { illCfg = {}; }
+      const profs = illCfg.comfy_profiles || [];
+      const mossProf = profs.find((p) => p.kind === "moss");
+      const effBackend = bookStyle.backend || illCfg.backend || "comfy";
+      const effProf = effBackend === "comfy"
+        ? (profs.find((p) => p.id === bookStyle.comfy_profile) || mossProf || profs.find((p) => p.id === illCfg.comfy_profile) || profs[0] || null)
+        : null;
+      const backendLabel = effBackend === "comfy"
+        ? `ComfyUI${effProf ? `（${effProf.name}）` : ""}`
+        : "Forge / WebUI";
+      const provSel = h("select", {});
+      provSel.replaceChildren(...provOptions(illCfg.provider || Panel.prov()));
+      FE.modal({
+        title: `批次自動產生章節圖（${targets.length} 章）`,
+        body: [
+          h("p", { class: "small muted" }, `將依序為勾選章節自動挑精華段落 → AI 產生畫面描述 → 送出圖佇列：${nos}`),
+          h("p", { class: "small muted" },
+            `出圖設定（依本書畫風預設）：${backendLabel}　`,
+            h("a", { href: "#/b/" + enc(S.book) + "/bible?t=art_style" }, "修改本書畫風 →")),
+          h("label", { class: "f" }, h("span", {}, "畫面描述 AI 執行者"), provSel),
+        ],
+        foot: (done) => [
+          h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
+          h("button", {
+            class: "btn btn-primary", type: "button",
+            onclick: async () => {
+              const provider = provSel.value;
+              done(true);
+              await runBatch(targets, "產生章節圖", async (c) => {
+                const target = "chapter:" + c.no;
+                const pr = await FE.api(B("/illust/pick"), { method: "POST", body: { chapter: c.no, mode: "highlight" } });
+                const best = (pr.passages || [])[0];
+                if (!best || !best.text || !best.text.trim()) return "err";
+                const det = await FE.api(B("/illust/detect"), { method: "POST", body: { text: best.text, target } });
+                const ents = (det && det.entities) || [];
+                const chars = ents.filter((e) => e.kind === "角色").map((e) => ({
+                  name: e.name, file: e.file, tags: (e.card && e.card.tags) || "", description: (e.card && e.card.description) || "", action: "",
+                }));
+                const places = ents.filter((e) => e.kind !== "角色").map((e) => ({
+                  name: e.name, file: e.file, tags: (e.card && e.card.tags) || "", description: (e.card && e.card.description) || "",
+                }));
+                const draft = {
+                  passage: best.text, chars, places,
+                  styles: bookStyle.styles || [], artist: bookStyle.artist || "",
+                  backend: effBackend, profile: effProf ? effProf.id : null,
+                  width: bookStyle.width || illCfg.width, height: bookStyle.height || illCfg.height,
+                  seed: -1, count: 1,
+                };
+                await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft } });
+                const job = await FE.api(B("/jobs"), {
+                  method: "POST",
+                  body: {
+                    action: "illust_prompt",
+                    params: { target, passage: best.text, chars: chars.map((x) => x.name), places: places.map((x) => x.name) },
+                    provider,
+                  },
+                });
+                curJobId = job.id;
+                Panel.attach(job);
+                const j = await waitJob(job.id);
+                if (j.status === "cancelled") return "cancelled";
+                if (j.status !== "done") return "err";
+                const info = await FE.api(B("/illust?target=" + enc(target)));
+                const merged = Object.assign({}, draft, (info && info.draft) || {});
+                const final = await FE.api(B("/illust/assemble"), {
+                  method: "POST",
+                  body: { target, draft: merged, backend: effBackend, profile: effProf ? effProf.id : null },
+                });
+                await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: merged } });
+                await FE.api(B("/illust/generate"), {
+                  method: "POST",
+                  body: {
+                    target, positive: final.positive, negative: final.negative, seed: -1, count: 1,
+                    width: merged.width, height: merged.height, draft: merged,
+                    backend: effBackend, profile: effProf ? effProf.id : null,
+                  },
+                });
+                return "ok";
+              });
+            },
+          }, "開始批次產生章節圖"),
+        ],
+      });
+    };
+
     btnDiscard.onclick = async () => {
       const targets = selectedList().filter((c) => c.candidate_file);
       if (!targets.length) return FE.toast("勾選的章節中沒有待審候選稿", "err");
@@ -278,26 +634,26 @@
         chs.length
           ? [
             h("div", { class: "row", style: "margin-bottom:10px;flex-wrap:wrap;gap:6px;align-items:center" },
-              countLabel,
+              h("label", { class: "row small", style: "gap:5px;cursor:pointer;user-select:none" }, masterChk, countLabel),
+              buildQuickPickSelect(chs, "全書", true),
               btnPickCand,
               btnClear,
+              volGroups
+                ? [
+                  h("label", { class: "row small", style: "gap:4px;cursor:pointer;user-select:none;margin-left:6px" }, byVolChk, "分卷顯示"),
+                  btnToggleAllVol,
+                ]
+                : null,
               h("span", { class: "grow" }),
+              h("div", { class: "ch-view-seg" }, btnList, btnCard)),
+            h("div", { class: "row", style: "margin-bottom:10px;flex-wrap:wrap;gap:6px;align-items:center" },
               btnAccept,
               btnReject,
               btnDeslop,
+              btnIllust,
               btnDiscard),
             statusHost,
-            h("div", { class: "table-wrap" },
-              h("table", {},
-                h("thead", {}, h("tr", {},
-                  h("th", { style: "width:34px;text-align:center" }, masterChk),
-                  h("th", { "data-i18n-skip": "" }, nsShared.tx("章", "章（表頭）")),   // 單獨的「章」是範圍表單的片段（日文譯「章まで」）
-                  h("th", {}, "章名"),
-                  h("th", {}, "功能"),
-                  h("th", {}, "章綱"),
-                  h("th", { style: "text-align:right" }, wu === "words" ? "正文詞數" : "正文字數"),
-                  h("th", {}, "候選稿"))),
-                tbody)),
+            contentHost,
           ]
           : h("div", { class: "empty" },
             h("div", { class: "big" }, "☰"),

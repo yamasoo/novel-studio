@@ -33,6 +33,15 @@ CLAIM_RE = re.compile(r"已(?:登錄|寫入|入庫|建立|新增|存入|更新|�
 WRITE_PREFIXES = (layout.BIBLE + "/", layout.OUTLINE + "/", layout.SAMPLES + "/")
 DELETE_PREFIXES = (layout.BIBLE_DRAFTS + "/",)
 DRAFT_PREFIX = layout.BIBLE_DRAFTS + "/"
+# 禁止模型把「應為資料夾、一項一檔」的設定寫成單一總表檔（寫了工作台也讀不到）
+FORBIDDEN_SINGLE_FILES = {
+    layout.CHARACTERS + ".md": layout.CHARACTERS + "/<角色名>.md",
+    layout.FACTIONS + ".md": layout.FACTIONS + "/<勢力名>.md",
+    layout.WORLD + ".md": layout.WORLD + "/<主題名>.md",
+    layout.BIBLE_DRAFTS + ".md": layout.BIBLE_DRAFTS + "/<名稱>.md",
+    layout.VOLUMES_SUBDIR + ".md": layout.VOLUMES_SUBDIR + "/vol-01.md",
+    layout.CHAPTER_CARDS + ".md": layout.CHAPTER_CARDS + "/ch-0001.md",
+}
 # 自由指令裡要求「設計設定」的句子：走草稿流程，產出直接存進 bible/drafts/
 DESIGN_RE = re.compile(r"novel-bible|設計世界觀|設計勢力|設計力量體系|建角色|建立角色|生成設定|設定草稿|設計設定")
 
@@ -186,6 +195,10 @@ def apply_blocks(book_dir, files, dels, appends=None):
         if rel in APPEND_TARGETS:
             skipped.append("%s（名詞表不整份改寫，請用 <<<追加 bible/glossary.md>>> 只列新增的列）" % rel)
             continue
+        if rel in FORBIDDEN_SINGLE_FILES:
+            skipped.append("%s（工作台讀取的是資料夾內的一項一檔，不能寫成單一總表檔；請改寫為 %s，或用「從大綱長設定」）" % (
+                rel, FORBIDDEN_SINGLE_FILES[rel]))
+            continue
         ok = (rel == "CLAUDE.md" or rel.startswith(WRITE_PREFIXES)) and rel.endswith(".md")
         try:
             full = project.safe_path(book_dir, rel) if ok else None
@@ -238,6 +251,14 @@ def result_text(report, done, skipped):
 # ---------------------------------------------------------------------------
 # 上下文
 # ---------------------------------------------------------------------------
+def _out_tokens(c, default=8192):
+    return int((c.prov or {}).get("max_output") or default)
+
+
+def _pack(c, reserve=None):
+    return context.Pack(c.budget(_out_tokens(c) if reserve is None else reserve))
+
+
 def tpl(c, name):
     for base in (context.lang_plugin(c.plugin_dir), c.plugin_dir):
         p = os.path.join(base, "skills", *layout.parts(layout.TEMPLATES_IN_SKILLS), name)
@@ -373,7 +394,7 @@ def spec_setup_new(c, p):
     created = ensure_skeleton(c.book, c.plugin_dir)
     if created:
         c.job.emit("log", text="已建立專案資料夾與範本（%d 項）" % len(created))
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "開書訪談流程", ref(c, "novel-setup/references/interview.md"))
     pk.add(0, "CLAUDE.md 範本", ref(c, "novel-setup/references/claude-md-template.md"))
     pk.add(1, "故事核心範本（bible/story-core.md）", tpl(c, layout.TPL_STORY_CORE))
@@ -392,7 +413,7 @@ def spec_style(c, p):
             m = shared.analyze(text, shared.book_names(c.book))
         except shared.SharedError:
             m = None
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "目前的 bible/style.md", context.read(c.book, layout.STYLE) or tpl(c, layout.TPL_STYLE))
     pk.add(0, "文風範本（缺的章節照這個補）", tpl(c, layout.TPL_STYLE))
     pk.add(1, "文風的十三個面向", ref(c, "novel-style/references/style-dimensions.md"))
@@ -422,7 +443,7 @@ def spec_preference(c, p):
 
 
 def spec_concept(c, p):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "故事核心診斷方法", ref(c, "novel-outline/references/concept.md"))
     pk.add(1, "目前的 bible/story-core.md", context.read(c.book, layout.STORY_CORE) or tpl(c, layout.TPL_STORY_CORE))
     add_book_core(pk, c, light=True)
@@ -432,7 +453,7 @@ def spec_concept(c, p):
 
 
 def spec_master_outline(c, p):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "長篇結構與節奏", ref(c, "novel-outline/references/structure.md"))
     pk.add(1, "全書大綱範本", tpl(c, layout.TPL_BOOK_OUTLINE))
     pk.add(0, "目前的 outline/book.md", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
@@ -445,7 +466,7 @@ def spec_master_outline(c, p):
 def spec_volume_outline(c, p):
     v = (p.get("volume") or "一").strip()
     f = layout.volume_file(volume.no_of(v, 1))
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "長篇結構與節奏", ref(c, "novel-outline/references/structure.md"))
     pk.add(0, "全書大綱", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
     pk.add(1, "卷綱範本", tpl(c, layout.TPL_VOLUME_OUTLINE))
@@ -494,39 +515,178 @@ def _card_length_guidance(book_dir):
     ) % (target, lo, hi, sc, lo, hi)
 
 
-def spec_chapter_cards(c, p):
+def _volume_outline_texts(c, a, b):
+    """把卷綱分成「涵蓋 [a, b] 的目標卷綱」與「其他卷綱」，避免長篇多卷把優先權 0 的上下文塞爆。"""
+    vols = volume.list_volumes(c.book)
+    hit_rels = {
+        v["rel"] for v in vols
+        if v.get("lo") is not None and v.get("hi") is not None and v["lo"] <= b and v["hi"] >= a
+    }
+    files = [f for f in project.outline_files(c.book) if f["file"] != layout.BOOK_OUTLINE]
+    if not hit_rels:
+        return "\n\n".join("〈%s〉\n%s" % (f["file"], context.body(context.read(c.book, f["file"]))) for f in files), ""
+    target, other = [], []
+    for f in files:
+        chunk = "〈%s〉\n%s" % (f["file"], context.body(context.read(c.book, f["file"])))
+        (target if f["file"] in hit_rels else other).append(chunk)
+    return "\n\n".join(target), "\n\n".join(other)
+
+
+def _cards_batch_size(c, book_dir, p=None):
+    """計算排章綱每批最多幾章，依最大輸出與目標字數自動分批，避免單次輸出被截斷。"""
+    raw = (p or {}).get("cards_per_call")
+    if raw not in (None, ""):
+        try:
+            v = int(raw)
+            if v > 0:
+                return max(1, min(12, v))
+        except (TypeError, ValueError):
+            pass
+    try:
+        opt = int((getattr(c, "opts", None) or {}).get("cards_per_call") or 0)
+        if opt > 0:
+            return max(1, min(12, opt))
+    except (TypeError, ValueError):
+        pass
+    from . import native
+    out_tok = int((c.prov or {}).get("max_output") or 8192)
+    ctx_tok = int((c.prov or {}).get("context_tokens") or 32768)
+    target = native._core_target(book_dir) or prompts.pack(lang_mod.book_lang(book_dir))["default_target"]
+    tok_per_card = 1100 if target <= 2000 else (1400 if target <= 3200 else 1700)
+    usable = int(out_tok * 0.65)
+    n = max(1, usable // tok_per_card)
+    cap = 3 if ctx_tok <= 16384 else (8 if out_tok >= 32768 else 6)
+    return min(n, cap)
+
+
+def _group_ranges(nos, max_len):
+    """把排序後的章號清單切成長度不超過 max_len 的連續區間 [(lo, hi), ...]。"""
+    if not nos:
+        return []
+    max_len = max(1, int(max_len))
+    out, cur_a, cur_b = [], nos[0], nos[0]
+    for n in nos[1:]:
+        if n == cur_b + 1 and (n - cur_a + 1) <= max_len:
+            cur_b = n
+        else:
+            out.append((cur_a, cur_b))
+            cur_a = cur_b = n
+    out.append((cur_a, cur_b))
+    return out
+
+
+def _written_card_nos(files, done):
+    """從本次實際寫入的檔案清單中取出成功落地的章綱章號集合。"""
+    done_text = "\n".join(done or [])
+    nos = set()
+    prefix = layout.CHAPTER_CARDS + "/"
+    for rel, _ in (files or []):
+        if rel.startswith(prefix) and (not done or rel in done_text):
+            no = project.chapter_no(os.path.basename(rel))
+            if no:
+                nos.add(no)
+    return nos
+
+
+def _batch_note(lang, a, b, full_a, full_b, idx, total):
+    if lang == "en":
+        return (
+            f"This is batch {idx}/{total} of the chapters {full_a}-{full_b} plan. "
+            f"Output ONLY the chapter card files for chapters {a}-{b} (follow the confirmed overview table "
+            f"and continue seamlessly from the previous chapter card)."
+        )
+    if lang == "ja":
+        return (
+            f"これは第{full_a}〜{full_b}章計画の第 {idx}/{total} バッチです。"
+            f"第{a}〜{b}章の章カードファイルのみを出力してください（確認済みの概観表と前章カードから自然につなげること）。"
+        )
+    return (
+        f"這是第{full_a}～{full_b}章排綱計畫的第 {idx}/{total} 批。"
+        f"本次只需輸出第{a}～{b}章的章綱檔案（嚴格依已確認的單元總覽表展開，並順暢接續前一章章綱）。"
+    )
+
+
+def _overview_only_note(lang, a, b, batch_size):
+    if lang == "en":
+        return (
+            f"Because chapters {a}-{b} span many chapters, output ONLY the unit overview table in this turn "
+            f"(do NOT output individual chapter files yet). Once confirmed, the studio will automatically "
+            f"generate the chapter files in batches of up to {batch_size} chapters to avoid truncation."
+        )
+    if lang == "ja":
+        return (
+            f"第{a}〜{b}章は章数が多いため、このターンでは単位の概観表のみを出力してください"
+            f"（個別の章カードファイルはまだ出力しないでください）。確認後、最大 {batch_size} 章ずつ自動で分割生成します。"
+        )
+    return (
+        f"因為第{a}～{b}章章數較多，本輪請「只輸出單元總覽表」（先不要輸出個別章綱檔案區塊）。"
+        f"作者確認總覽表後，工作台會自動按每批最多 {batch_size} 章分批生成各章檔案，避免輸出被截斷。"
+    )
+
+
+def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=False):
     a = int(p.get("from") or 1)
     b = int(p.get("to") or a)
     a, b = min(a, b), max(a, b)
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    lang = lang_mod.book_lang(c.book)
+    pk = _pack(c)
     pk.add(0, "卷綱寫法", ref(c, "novel-outline/references/chapter-card.md"))
     if a <= 3:
         pk.add(1, "開篇與黃金三章", ref(c, "novel-outline/references/opening.md"))
-    pk.add(0, "章綱範本（outline/chapters/ch-NNNN.md）", tpl(c, layout.TPL_CHAPTER_CARD))
-    pk.add(0, "卷綱", outline_files_text(c))
+    if not overview_only:
+        pk.add(0, "章綱範本（outline/chapters/ch-NNNN.md）", tpl(c, layout.TPL_CHAPTER_CARD))
+    target_vol, other_vol = _volume_outline_texts(c, a, b)
+    pk.add(0, "卷綱", target_vol)
     ct = contract_text(c)
     if ct:
         pk.add(0, "續寫合約（不可變事實、已揭曉／未揭曉的秘密、卷末承諾）", ct)
+    if overview_plan:
+        pk.add(0, "已確認的單元總覽表（依此分批展開各章，保持主線與鉤子一致）", overview_plan)
     pk.add(2, "全書大綱", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
-    for n in range(a, b + 1):
-        _, card = context.card_text(c.book, n)
-        if card:
-            pk.add(1, "既有的第%d章章綱" % n, context.body(card))
-    _, prev = context.card_text(c.book, a - 1)
-    pk.add(1, "前一章（第%d章）章綱" % (a - 1), context.body(prev))
-    pk.add(2, "伏筆總表", context.body(context.read(c.book, layout.FORESHADOWING)))
+    # 捲動上下文視窗：前文摘要（精簡一句話）＋ 前兩章完整章綱 ＋ 本批既有章綱
+    if a > 2:
+        brief = cards_brief(c, before=a - 1, tail=30)
+        if brief:
+            pk.add(1, "先前章綱一句話摘要", brief)
+        _, prev2 = context.card_text(c.book, a - 2)
+        if prev2:
+            pk.add(2, "前兩章（第%d章）章綱" % (a - 2), context.body(prev2))
+    _, prev = context.card_text(c.book, a - 1) if a > 1 else (None, "")
+    if prev:
+        pk.add(1, "前一章（第%d章）章綱" % (a - 1), context.body(prev))
+    if not overview_only:
+        for n in range(a, b + 1):
+            _, card = context.card_text(c.book, n)
+            if card:
+                pk.add(1, "既有的第%d章章綱" % n, context.body(card))
+    scope = "\n".join(x for x in (target_vol, overview_plan, context.body(prev)) if x)
+    pk.add(2, "伏筆總表", context.foreshadow_for(c.book, scope, a, b, pk=pk))
     cat = shared.book_structure_catalog(c.book)
     if cat:
         pk.add(2, "本書可用的章節結構（依每章劇情性質與目標字數填入章綱 frontmatter 的 structure 欄位）", cat)
-    add_book_core(pk, c)
+    if other_vol:
+        pk.add(3, "其他卷綱", other_vol)
+    add_book_core(pk, c, light=True)
+    sname, stext, _ = shared.structure_for(c.book)
+    if sname:
+        pk.add(3, prompts.cur()["default_structure_title"].format(name=sname), stext)
+    pk.add(3, "狀態卡（已寫章節的目前局勢）", context.body(context.read(c.book, layout.STATE_CARD)))
+    pk.add(3, "名詞表", context.glossary_for(c.book, scope, pk=pk))
     note = (p.get("note") or "").strip()
     rule = prompts.cur()["contract_rule"]
     len_rule = _card_length_guidance(c.book)
-    if p.get("auto"):   # 整章自動流程：直接寫入，不先確認
+    extra_parts = [len_rule, rule]
+    if not project.list_entries(c.book, layout.CHARACTERS):
+        extra_parts.append(prompts.cur()["cards_no_bible_guard"])
+    if overview_only:
+        extra_parts.insert(0, _overview_only_note(lang, a, b, _cards_batch_size(c, c.book, p)))
+    elif batch_info:
+        extra_parts.insert(0, _batch_note(lang, a, b, *batch_info))
+    if p.get("auto"):   # 整章自動流程或分批寫入：直接寫入，不先確認
         task = prompts.cur()["task_cards_auto"].format(a=a, b=b, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-        return "寫章綱 %d～%d" % (a, b), task + "\n\n" + len_rule + "\n\n" + rule, pk, False
+        return "寫章綱 %d～%d" % (a, b), task + "\n\n" + "\n\n".join(extra_parts), pk, False
     task = prompts.cur()["task_cards"].format(a=a, b=b, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-    return "排章綱 %d～%d" % (a, b), task + "\n\n" + len_rule + "\n\n" + rule, pk, True
+    return "排章綱 %d～%d" % (a, b), task + "\n\n" + "\n\n".join(extra_parts), pk, True
 
 
 def spec_volume_draft(c, p):
@@ -535,7 +695,7 @@ def spec_volume_draft(c, p):
     a = int(p.get("from") or 1)
     b = int(p.get("to") or a)
     a, b = min(a, b), max(a, b)
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "長篇結構與節奏", ref(c, "novel-outline/references/structure.md"))
     pk.add(0, "全書大綱", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
     ct = contract_text(c, drop_volume_promise=True)
@@ -570,7 +730,7 @@ def spec_volume_revise(c, p):
     if not v:
         raise project.ProjectError("找不到第 %s 卷的正式卷綱；新卷請用「開新卷 → 草稿 → 採用」。" % (raw or "?"))
     a, b = v["lo"], v["hi"]
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "長篇結構與節奏", ref(c, "novel-outline/references/structure.md"))
     pk.add(0, "全書大綱", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
     pk.add(0, "現有正式卷綱（%s）" % v["rel"], context.body(context.read(c.book, v["rel"])))
@@ -589,7 +749,7 @@ def spec_volume_revise(c, p):
 
 def spec_character(c, p):
     name = (p.get("name") or "").strip()
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "角色設計方法", ref(c, "novel-bible/references/character-design.md"))
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     pk.add(1, "角色範本", tpl(c, layout.TPL_CHARACTER))
@@ -602,7 +762,7 @@ def spec_character(c, p):
 
 
 def spec_gen_drafts(c, p):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     pk.add(1, "角色設計方法", ref(c, "novel-bible/references/character-design.md"))
     pk.add(2, "世界觀設計方法", ref(c, "novel-bible/references/worldbuilding.md"))
@@ -633,11 +793,22 @@ def fetch_urls(raw, limit=3, max_chars=6000):
     return "\n\n".join(out)
 
 
-def cards_brief(c, limit=60):
-    """章綱清單（章號、章名、一句話），給「從大綱長設定」對齊人物出場。"""
+def cards_brief(c, limit=60, before=None, tail=None):
+    """章綱清單（章號、章名、一句話），給「從大綱長設定」與分批排章綱對齊脈絡。"""
     cards = project._scan_dir(layout.path(c.book, layout.CHAPTER_CARDS))
+    nos = sorted(cards)
+    if before is not None:
+        nos = [no for no in nos if no < before]
+    total = len(nos)
+    more = ""
+    if tail is not None and total > tail:
+        nos = nos[-tail:]
+        more = "\n（僅列最近 %d 章，先前共 %d 章）" % (tail, total)
+    elif limit is not None and total > limit:
+        nos = nos[:limit]
+        more = "\n（只列前 %d 章）" % limit
     lines = []
-    for no in sorted(cards)[:limit]:
+    for no in nos:
         _rel, text = context.card_text(c.book, no)
         if not text:
             continue
@@ -648,13 +819,12 @@ def cards_brief(c, limit=60):
             one = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S).strip().split("\n")[0]
         title = ("《%s》" % fm.get("title")) if fm.get("title") else ""
         lines.append("第%d章%s：%s" % (no, title, one))
-    more = "（只列前 %d 章）" % limit if len(cards) > limit else ""
-    return "\n".join(lines) + more
+    return ("\n".join(lines) + more) if lines else ""
 
 
 def spec_bible_from_outline(c, p):
     """從大綱／卷綱／章綱長出設定草稿（角色、勢力、世界觀），可附參考方向與網址。"""
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     pk.add(1, "角色設計方法", ref(c, "novel-bible/references/character-design.md"))
     pk.add(2, "世界觀設計方法", ref(c, "novel-bible/references/worldbuilding.md"))
@@ -674,7 +844,7 @@ def spec_bible_from_outline(c, p):
 
 
 def spec_intake(c, p):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     pk.add(1, "角色範本", tpl(c, layout.TPL_CHARACTER))
     pk.add(2, "勢力範本", tpl(c, layout.TPL_FACTION))
@@ -691,7 +861,7 @@ def is_design_request(text):
 
 def spec_design_draft(c, p):
     """自由指令設計設定：只讀索引（不整份讀名詞表），產出寫進 bible/drafts/。"""
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     pk.add(1, "世界觀設計方法", ref(c, "novel-bible/references/worldbuilding.md"))
     pk.add(1, "角色設計方法", ref(c, "novel-bible/references/character-design.md"))
@@ -705,7 +875,7 @@ def spec_design_draft(c, p):
 
 
 def spec_promote(c, p):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
     for e in project.list_entries(c.book, layout.BIBLE_DRAFTS):
         pk.add(0, "草稿：%s（%s）" % (e["name"], e["file"]), context.read(c.book, e["file"]))
@@ -726,7 +896,7 @@ SPECS = {"setup_new": spec_setup_new, "style": spec_style, "preference": spec_pr
          "intake": spec_intake, "promote_drafts": spec_promote}
 
 
-GATE_MAX_ROUNDS = 2          # 作者說「我要改」時最多再改幾輪，避免無限迴圈
+GATE_MAX_ROUNDS = 6          # 作者說「我要改」時最多再改幾輪，避免聊兩句就被強制結束且按鈕消失
 
 
 def _gate_verdict(text, P):
@@ -777,8 +947,8 @@ def _kb_query_for_spec(c, p, task):
     return "\n".join(parts)
 
 
-def run_spec(c, p, spec, system, draft_only=False):
-    label, task, pk, confirm = spec(c, p)
+def _call_spec_once(c, p, label, task, pk, system, confirm=False):
+    """組裝 Pack（含 KB 檢索）並執行一次 plan 呼叫，回傳 (msgs, out)。"""
     kb_title, kb_block = kb.context_block(
         c.book, _kb_query_for_spec(c, p, task), top_k=6, max_chars=4500,
         lang=lang_mod.book_lang(c.book),
@@ -792,7 +962,176 @@ def run_spec(c, p, spec, system, draft_only=False):
     P = prompts.cur()
     user = ctx_text + P["task_h"] + task + "\n\n" + P["file_rule"] + ("\n\n" + P["confirm_rule"] if confirm else "")
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    out = c.call(msgs, max_tokens=int(c.prov.get("max_output") or 8192), label=label, stage="plan")
+    out = c.call(msgs, max_tokens=_out_tokens(c), label=label, stage="plan")
+    return msgs, out
+
+
+def run_chapter_cards(c, p, system):
+    """連續排章綱：超過單次安全上限時自動分批生成、每批重建捲動上下文並即時落盤，
+    若單批仍被截斷或漏章則自動縮小批次續排。"""
+    from . import runner as runner_mod
+    p = dict(p or {})
+    a = int(p.get("from") or 1)
+    b = int(p.get("to") or a)
+    a, b = min(a, b), max(a, b)
+    total_ch = b - a + 1
+    batch_size = _cards_batch_size(c, c.book, p)
+
+    # 小範圍（單批即可完成）：沿用原本 run_spec，若意外截斷且多章時自動補排缺章
+    if total_ch <= batch_size:
+        run_spec(c, p, spec_chapter_cards, system)
+        if not c.truncated or total_ch <= 1:
+            return
+        written = {n for n in range(a, b + 1) if context.card_text(c.book, n)[1]}
+        missing = [n for n in range(a, b + 1) if n not in written]
+        if not missing or len(missing) == total_ch:
+            return
+        c.job.emit("log", text="單批輸出被截斷，自動補排未完成的章綱：%s" % "、".join("第%d章" % n for n in missing))
+        sub_sz = max(1, total_ch // 2)
+        extra_done, extra_skipped, still_missing = _run_card_batches(
+            c, p, system, a, b, _group_ranges(missing, sub_sz), overview_plan="", start_depth=1
+        )
+        if extra_done:
+            c.job.result = (c.job.result or "").rstrip() + "\n\n**自動補排已寫入：**\n" + "\n".join("- " + x for x in extra_done)
+        if extra_skipped:
+            c.job.result = (c.job.result or "").rstrip() + "\n\n**自動補排略過：**\n" + "\n".join("- " + x for x in extra_skipped)
+        if still_missing:
+            c.job.result = (c.job.result or "").rstrip() + "\n\n⚠ 仍有章節未完成：%s。" % "、".join("第%d章" % n for n in still_missing)
+        return
+
+    P = prompts.cur()
+    overview_plan = ""
+    msgs = []
+    # 階段一：互動模式下先產整段單元總覽表並請作者確認（避免總覽就爆輸出）
+    if not p.get("auto"):
+        c.job.emit("log", text="共 %d 章（超過單批安全上限 %d 章），先產出單元總覽表供確認，確認後自動分批寫入。" % (total_ch, batch_size))
+        label, task, pk, _ = spec_chapter_cards(c, p, overview_only=True)
+        msgs, out = _call_spec_once(c, p, label + "（總覽）", task, pk, system, confirm=True)
+        files, dels, report = parse_blocks(out)
+        appends = parse_appends(out)
+        rounds = 0
+        while True:
+            answer = _gate_ask(c, label, files)
+            if answer is None:          # Claude Code 模式沒有 ask
+                done, skipped = apply_blocks(c.book, files, dels, appends) if (files or dels or appends) else ([], [])
+                msgs.append({"role": "assistant", "content": out})
+                c.save_messages(msgs, {"kind": "files", "stage": "plan"})
+                c.job.result = result_text(report, done, skipped) + "\n\n" + P["gate_text_hint"]
+                return
+            verdict = _gate_verdict(answer, P)
+            if verdict == "skip":
+                msgs.append({"role": "assistant", "content": out})
+                c.save_messages(msgs, {"kind": "files", "stage": "plan"})
+                c.job.result = result_text(report, [], []) + "\n\n" + P["gate_skipped"]
+                return
+            if verdict == "ok":
+                # 若模型已一次吐完所有章且未截斷，直接落盤即可
+                if files and not c.truncated:
+                    got = {project.chapter_no(os.path.basename(r)) for r, _ in files if r.startswith(layout.CHAPTER_CARDS + "/")}
+                    if all(n in got for n in range(a, b + 1)):
+                        done, skipped = apply_blocks(c.book, files, dels, appends)
+                        msgs.append({"role": "assistant", "content": out})
+                        c.save_messages(msgs, {"kind": "files", "stage": "plan"})
+                        c.job.result = result_text(report, done, skipped)
+                        return
+                overview_plan = (report or out or "").strip()
+                break
+            if rounds >= GATE_MAX_ROUNDS:
+                msgs.append({"role": "assistant", "content": out})
+                c.save_messages(msgs, {"kind": "files", "stage": "plan"})
+                c.job.result = result_text(report, [], []) + "\n\n" + P["gate_give_up"].format(n=rounds)
+                return
+            rounds += 1
+            msgs = msgs + [{"role": "assistant", "content": out},
+                           {"role": "user", "content": P["gate_adjust"].format(note=(answer or "").strip())}]
+            out = c.call(msgs, max_tokens=_out_tokens(c),
+                         label=label + "（依作者意見調整）", stage="plan")
+            files, dels, report = parse_blocks(out)
+            appends = parse_appends(out)
+            c.job.emit("log", text="已依作者的意見調整單元總覽（第 %d 輪）。" % rounds)
+
+    # 階段二：分批生成各章章綱，每批重建精簡上下文並即時落盤
+    batches = _group_ranges(list(range(a, b + 1)), batch_size)
+    c.job.emit("log", text="開始分批排章綱：第%d～%d章，共 %d 批（每批最多 %d 章）。" % (a, b, len(batches), batch_size))
+    all_done, all_skipped, still_missing, reports, last_msgs = _run_card_batches(
+        c, p, system, a, b, batches, overview_plan=overview_plan, start_depth=0, return_details=True
+    )
+    summary_parts = []
+    if overview_plan:
+        summary_parts.append(overview_plan)
+    if reports:
+        summary_parts.append("\n\n".join(reports))
+    res = result_text("\n\n---\n\n".join(summary_parts), all_done, all_skipped)
+    if still_missing:
+        res += "\n\n⚠ 以下章節多次重試後仍未寫出（建議調高「最大輸出」或單獨補排）：%s" % "、".join("第%d章" % n for n in still_missing)
+    if last_msgs:
+        c.save_messages(last_msgs, {"kind": "files", "stage": "plan"})
+    c.job.result = res
+
+
+def _run_card_batches(c, p, system, full_a, full_b, initial_ranges, overview_plan="", start_depth=0, return_details=False):
+    """逐批執行章綱生成；每批即時落盤，若截斷或漏章則自動縮小批次補排（最多重試 2 層）。"""
+    from . import runner as runner_mod
+    queue = [(ba, bb, start_depth) for ba, bb in initial_ranges]
+    all_done, all_skipped, reports = [], [], []
+    written_all = set()
+    last_msgs = []
+    batch_idx = 0
+    total_est = len(queue)
+
+    while queue:
+        if getattr(c.job, "status", "running") != "running":
+            raise runner_mod.JobStopped()
+        ba, bb, depth = queue.pop(0)
+        batch_idx += 1
+        tag = "補排" if depth > 0 else "第 %d/%d 批" % (batch_idx, max(total_est, batch_idx))
+        c.job.emit("log", text="分批排章綱（%s）：第%d～%d章" % (tag, ba, bb))
+        bp = dict(p, **{"from": ba, "to": bb, "auto": True})
+        label, task, pk, _ = spec_chapter_cards(
+            c, bp, overview_plan=overview_plan,
+            batch_info=(full_a, full_b, batch_idx, max(total_est, batch_idx)),
+        )
+        msgs, out = _call_spec_once(c, bp, label, task, pk, system, confirm=False)
+        files, dels, report = parse_blocks(out)
+        appends = parse_appends(out)
+        done, skipped = apply_blocks(c.book, files, dels, appends) if (files or dels or appends) else ([], [])
+        all_done.extend(done)
+        all_skipped.extend(skipped)
+        if report:
+            reports.append("### 第%d～%d章\n%s" % (ba, bb, report))
+        last_msgs = msgs + [{"role": "assistant", "content": out}]
+
+        got = _written_card_nos(files, done)
+        written_all.update(got)
+        missing = [n for n in range(ba, bb + 1) if n not in got]
+        if missing and depth < 2:
+            span = bb - ba + 1
+            if span > 1:
+                sub_sz = max(1, span // 2)
+                sub_ranges = _group_ranges(missing, sub_sz)
+                reason = "輸出被截斷" if c.truncated else "模型略過部分章節"
+                c.job.emit("log", text="第%d～%d章有 %d 章未寫出（%s），自動縮小為每批最多 %d 章續排。" % (ba, bb, len(missing), reason, sub_sz))
+                for sr in reversed(sub_ranges):
+                    queue.insert(0, (sr[0], sr[1], depth + 1))
+                total_est += len(sub_ranges)
+            elif not c.truncated and depth == 0:
+                c.job.emit("log", text="第%d章未輸出檔案區塊，自動重試一次。" % ba)
+                queue.insert(0, (ba, bb, depth + 1))
+                total_est += 1
+            elif c.truncated:
+                c.job.emit("log", text="⚠ 單排第%d章仍被截斷，請調高「最大輸出」。" % ba)
+
+    expected = [n for ba, bb in initial_ranges for n in range(ba, bb + 1)]
+    still_missing = [n for n in expected if n not in written_all]
+    if return_details:
+        return all_done, all_skipped, still_missing, reports, last_msgs
+    return all_done, all_skipped, still_missing
+
+
+def run_spec(c, p, spec, system, draft_only=False):
+    P = prompts.cur()
+    label, task, pk, confirm = spec(c, p)
+    msgs, out = _call_spec_once(c, p, label, task, pk, system, confirm=confirm)
     files, dels, report = parse_blocks(out)
     appends = parse_appends(out)
     blocked = []
@@ -835,7 +1174,7 @@ def run_spec(c, p, spec, system, draft_only=False):
                 instruction = P["gate_write_now"]
             msgs = msgs + [{"role": "assistant", "content": out},
                            {"role": "user", "content": instruction}]
-            out = c.call(msgs, max_tokens=int(c.prov.get("max_output") or 8192),
+            out = c.call(msgs, max_tokens=_out_tokens(c),
                          label=label + ("（依作者意見調整）" if verdict == "edit" else "（寫入）"), stage="plan")
             files, dels, report = parse_blocks(out)
             appends = parse_appends(out)
@@ -861,7 +1200,10 @@ def reply_files(c, out):
     files, dels, report = parse_blocks(out)
     appends = parse_appends(out)
     done, skipped = apply_blocks(c.book, files, dels, appends) if (files or dels or appends) else ([], [])
-    return result_text(report, done, skipped) + saved_claim_warning(out, done)
+    text = result_text(report, done, skipped) + saved_claim_warning(out, done)
+    if not done and not skipped:
+        text += "\n\n" + prompts.cur()["reply_no_files_note"]
+    return text
 
 
 def saved_claim_warning(out, done):
@@ -892,7 +1234,7 @@ def act_setup_check(c, p):
 
 
 def act_review_all(c, p, system):
-    pk = context.Pack(c.budget(int(c.prov.get("max_output") or 8192)))
+    pk = _pack(c)
     pk.add(0, "審查清單", ref(c, "novel-review/references/checklist.md"))
     ov = project.overview(c.book)
     pk.add(0, "工作台偵測到的警示", "\n".join("- %s：%s" % (a["kind"], a["text"]) for a in ov["alerts"]) or prompts.cur()["no_alerts"])
@@ -910,7 +1252,7 @@ def act_review_all(c, p, system):
     from . import native
     user = pk.build()[0] + prompts.cur()["task_h"] + prompts.cur()["task_review_all"].format(latest=ov["latest"], fmt=native.review_report_format(c))
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    out = c.call(msgs, max_tokens=int(c.prov.get("max_output") or 8192), label="全書健康檢查", stage="review")
+    out = c.call(msgs, max_tokens=_out_tokens(c), label="全書健康檢查", stage="review")
     d = layout.path(c.book, layout.STUDIO_REVIEWS)
     os.makedirs(d, exist_ok=True)
     fn = layout.health_report_file(time.strftime("%Y%m%d-%H%M"))

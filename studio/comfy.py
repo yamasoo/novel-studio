@@ -61,6 +61,22 @@ UPSAMPLER_SYSTEM = {
         "and color. If the input has no quoted text, add no text, signs, captions or logos.\n"
         "Write in English plain prose, 60 to 180 words, starting with the medium and the main subject. "
         "No quality keywords, no lists, no headings, no negative prompt. Reply with the caption only."),
+    "moss_layout_json": (
+        "You turn a user's image idea into a MOSS-Image layout prompt: one JSON object that describes the finished image.\n\n"
+        "Output format (exact keys, nothing else):\n"
+        "{\"summary\":{\"caption\":\"<one paragraph describing the whole image>\"},"
+        "\"items\":[{\"label\":\"character\",\"caption\":\"<one subject>\"},"
+        "{\"label\":\"object\",\"caption\":\"<one object>\"},"
+        "{\"label\":\"text\",\"caption\":\"<how the text looks and where it sits>\",\"text\":\"<the exact visible text>\"}]}\n\n"
+        "Rules\n"
+        "- Dominant art style: the art style / medium at the very start of the input is the highest-priority visual style for the ENTIRE image. Adapt lighting, brushwork, textures, and color palette strictly to match that medium (e.g., if ink wash, woodcut, charcoal, or noir comic, render in monochrome/limited ink tones instead of full color) and drop minor conflicting style words.\n"
+        "- summary.caption: 60 to 150 words of plain English prose. Open with the medium and art style, then the main subjects, setting, composition, lighting and color palette.\n"
+        "- items: JSON array of 1 to 6 SEPARATE objects. Each entry MUST be its own {...} object with \"label\" (\"character\", \"object\", or \"text\") and \"caption\"; NEVER put multiple \"label\" keys inside the same {...} object.\n"
+        "- Each item caption describes only that element: appearance, clothing, pose, expression, materials, and its place in the frame using words such as left, right, top, bottom, foreground and background.\n"
+        "- Keep all subjects, counts, actions, and relationships the user specified. Fill in what they left open with concrete visual choices that fit the dominant style.\n"
+        "- Use a \"text\" item only when the image must show visible text; include the exact \"text\" field verbatim, never translate it.\n"
+        "- No coordinates, no bbox, no extra keys, no quality keywords such as \"masterpiece\", no negative prompt.\n"
+        "- Reply with the JSON object only, on one line, with no Markdown fences or explanation."),
 }
 
 
@@ -414,10 +430,13 @@ def prepare(wf, profile, positive, negative, seed, width, height, count=1, keep_
     out_id = _new_id(wf, 990)
     wf[out_id] = ({"class_type": "SaveImage", "inputs": {"images": src, "filename_prefix": prefix}}
                   if keep_output else {"class_type": "PreviewImage", "inputs": {"images": src}})
+    preview_id = None
     if profile.get("upsampler"):
-        _add_upsampler(wf, a["positive"], profile, positive)
-    # 只留輸出節點需要的節點（組提示詞用的自訂節點、預覽節點都會被拿掉）
+        _, preview_id = _add_upsampler(wf, a["positive"], profile, positive)
+    # 只留輸出節點（與 Upsampler 預覽節點）需要的節點
     keep = _ancestors(wf, out_id)
+    if preview_id:
+        keep |= _ancestors(wf, preview_id)
     for nid in [n for n in wf if n not in keep]:
         del wf[nid]
     _check_models(wf)
@@ -439,8 +458,13 @@ def _add_upsampler(wf, pos_nodes, profile, positive):
                    "inputs": {"clip_name": name, "type": "moss_image", "device": "default"}}
         clip = [cid, 0]
     sid = _new_id(wf, 951)
+    mode = str(profile.get("upsampler_mode") or "").strip().lower()
+    if kind == "moss":
+        default_sys = UPSAMPLER_SYSTEM["moss"] if mode == "prose" else UPSAMPLER_SYSTEM["moss_layout_json"]
+    else:
+        default_sys = UPSAMPLER_SYSTEM.get(kind, UPSAMPLER_SYSTEM["anima"])
     wf[sid] = {"class_type": "PrimitiveStringMultiline", "_meta": {"title": "Upsampler 系統提示"},
-               "inputs": {"value": profile.get("upsampler_system") or UPSAMPLER_SYSTEM.get(kind, UPSAMPLER_SYSTEM["anima"])}}
+               "inputs": {"value": profile.get("upsampler_system") or default_sys}}
     gid = _new_id(wf, 952)
     wf[gid] = {"class_type": "TextGenerate", "_meta": {"title": "Prompt Upsampler"},
                "inputs": {"clip": clip, "system_prompt": [sid, 0], "prompt": positive,
@@ -451,7 +475,10 @@ def _add_upsampler(wf, pos_nodes, profile, positive):
     for nid in pos_nodes:
         ins = wf[nid]["inputs"]
         ins["text" if "text" in ins else "prompt"] = [gid, 0]
-    return gid
+    pvid = _new_id(wf, 953)
+    wf[pvid] = {"class_type": "PreviewAny", "_meta": {"title": "Upsampler 輸出文字"},
+                "inputs": {"source": [gid, 0]}}
+    return gid, pvid
 
 
 # ---------------------------------------------------------------------------
@@ -527,8 +554,27 @@ def interrupt(base, pid):
         pass
 
 
-def run(base, wf, out_id, should_stop, on_tick=None, timeout=3600):
-    """送出並等待完成，回傳圖片 bytes 清單。should_stop()：使用者按停止。"""
+def extract_upsampled_text(entry, wf=None):
+    """從 ComfyUI /history 輸出抓回 TextGenerate（經 PreviewAny）改寫後的最終提示詞。"""
+    outs = (entry or {}).get("outputs") or {}
+    preferred = [nid for nid, n in (wf or {}).items() if n.get("class_type") == "PreviewAny"]
+    order = preferred + [nid for nid in outs if nid not in preferred]
+    for nid in order:
+        v = outs.get(nid)
+        if not isinstance(v, dict):
+            continue
+        txt = v.get("text")
+        if isinstance(txt, list):
+            joined = "\n".join(str(x) for x in txt if x is not None).strip()
+            if joined:
+                return joined
+        elif isinstance(txt, str) and txt.strip():
+            return txt.strip()
+    return ""
+
+
+def run_detailed(base, wf, out_id, should_stop, on_tick=None, timeout=3600):
+    """送出並等待完成，回傳 (圖片 bytes 清單, prompt_id, upsampled_text)。"""
     pid = submit(base, wf)
     start = time.time()
     while True:
@@ -545,7 +591,7 @@ def run(base, wf, out_id, should_stop, on_tick=None, timeout=3600):
                 imgs = fetch_images(base, entry, out_id)
                 if not imgs:
                     raise ComfyError("ComfyUI 完成了，但沒有輸出圖片")
-                return imgs, pid
+                return imgs, pid, extract_upsampled_text(entry, wf)
             if st.get("completed") is False:
                 raise ComfyError("ComfyUI 沒有完成這個任務（可能被中斷）")
         if on_tick:
@@ -554,3 +600,9 @@ def run(base, wf, out_id, should_stop, on_tick=None, timeout=3600):
             interrupt(base, pid)
             raise ComfyError("等太久了（超過 %d 分鐘）" % (timeout // 60))
         time.sleep(1.0)
+
+
+def run(base, wf, out_id, should_stop, on_tick=None, timeout=3600):
+    """送出並等待完成，回傳 (圖片 bytes 清單, prompt_id)。should_stop()：使用者按停止。"""
+    imgs, pid, _ = run_detailed(base, wf, out_id, should_stop, on_tick=on_tick, timeout=timeout)
+    return imgs, pid

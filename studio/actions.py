@@ -56,6 +56,9 @@ ACTIONS = {
         "group": "規劃", "label": "排章綱（自訂範圍）",
         "fields": [{"key": "from", "label": "從第幾章", "type": "number"},
                    {"key": "to", "label": "到第幾章", "type": "number"},
+                   {"key": "cards_per_call", "label": "每批排幾章（防截斷）", "type": "select",
+                    "options": [["", "跟隨設定（自動）"], ["2", "每批 2 章"], ["3", "每批 3 章"],
+                                ["4", "每批 4 章"], ["6", "每批 6 章"], ["8", "每批 8 章"]]},
                    {"key": "note", "label": "補充要求（選填）", "type": "textarea"}],
     },
     # ---------------- 設定 ----------------

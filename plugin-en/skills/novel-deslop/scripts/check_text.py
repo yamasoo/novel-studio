@@ -63,7 +63,7 @@ AI_SIGNALS = [
 
 CATEGORY_LIMIT = {
     "filler adverb": 12, "hedge": 8, "stock expression": 3, "body cliche": 2,
-    "telling emotion": 2, "negation flip": 3, "explaining subtext": 2,
+    "telling emotion": 2, "negation flip": 1, "explaining subtext": 2,
     "aphorism": 2, "prophetic ending": 1, "significance inflation": 2,
     "stock simile": 3, "dialogue tag": 4, "canned reaction": 3,
     "official register": 3, "stock name": 1,

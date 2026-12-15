@@ -242,11 +242,13 @@ def generate_beat_sheet(
     provider_id=None,
     options=None,
 ):
-    """多圖模式階段 A：先統一角色設定並規劃圖 1..N 的連貫節拍表。"""
+    """多圖模式（或純文字構想）階段 A：整理角色統一表並規劃連貫場景節拍表。"""
     opts = {**(project.get("options") or {}), **(options or {})}
     images = project.get("images") or []
-    if not images:
-        raise ValueError("請先上傳至少一張圖片")
+    premise = str(project.get("premise") or "").strip()
+    custom = str(opts.get("custom_instruction") or "").strip()
+    if not images and not premise and not custom:
+        raise ValueError("請先上傳圖片或輸入文字情境")
 
     prov = llm.find_provider(cfg, provider_id=provider_id)
     llama_mgr.ensure_started_for_writing(cfg, prov.get("base_url"), models_dir)
@@ -254,36 +256,44 @@ def generate_beat_sheet(
     style_key = str(opts.get("style") or "light_novel")
     style = STYLE_PRESETS.get(style_key, STYLE_PRESETS["light_novel"])
     eff_rating = detect_effective_rating(images, opts.get("rating", "auto"))
-    scenes_block = _format_scenes_block(images)
+    scenes_block = _format_scenes_block(images) if images else ""
     char_sheet = str(project.get("character_sheet") or "").strip()
 
     sys_prompt = (
-        "你是一位擅長看圖編劇的資深小說企劃。\n"
-        "你的任務是把使用者提供的一組圖片視覺線索，整理成一份精簡明確的「角色統一表與場景節拍表」，"
-        "確保後續寫作時，前後張圖出現的相同外貌特徵會被鎖定為同一角色，且時間線與情緒自然連貫。\n\n"
+        "你是一位擅長短篇與看圖編劇的資深小說企劃。\n"
+        "你的任務是把使用者提供的視覺線索或故事構想，整理成一份精簡明確的「角色統一表與場景節拍表」，"
+        "確保後續寫作時，人物設定、時間線與情緒自然連貫。\n\n"
         + _rating_instruction(eff_rating)
     )
     sys_prompt = _apply_custom_system_prompt(sys_prompt, opts, cfg, prov)
     char_block = ("\n【作者指定角色與專名小卡（務必沿用）】\n%s\n" % char_sheet) if char_sheet else ""
-    user_prompt = (
-        "請根據以下 %d 張圖片的順序與視覺線索，規劃故事骨架：\n"
-        "- 目標文風：%s（%s）\n"
-        "- 額外要求：%s\n"
-        "%s\n"
-        "%s\n\n"
-        "請用繁體中文輸出以下兩個區塊（精簡條列即可，總長約 300–500 字）：\n"
-        "1. 【角色統一表】：為主要角色取好聽的自然名字，鎖定髮色、瞳色、服飾與彼此關係。\n"
-        "2. 【分鏡節拍表】：逐一對應畫面 1～%d，寫出每一幕發生的事件、動作銜接與情緒推進。"
-        % (
-            len(images),
-            style["label"],
-            style["guide"],
-            str(opts.get("custom_instruction") or "無"),
-            char_block,
-            scenes_block,
-            len(images),
+    premise_block = ("\n【文字情境／故事構想】\n%s\n" % premise) if premise else ""
+    if images:
+        user_prompt = (
+            "請根據以下 %d 張圖片的順序與視覺線索，規劃故事骨架：\n"
+            "- 目標文風：%s（%s）\n"
+            "- 額外要求：%s\n"
+            "%s%s\n"
+            "%s\n\n"
+            "請用繁體中文輸出以下兩個區塊（精簡條列即可，總長約 300–500 字）：\n"
+            "1. 【角色統一表】：為主要角色取好聽的自然名字，鎖定髮色、瞳色、服飾與彼此關係。\n"
+            "2. 【分鏡節拍表】：逐一對應畫面 1～%d，寫出每一幕發生的事件、動作銜接與情緒推進。"
+            % (
+                len(images), style["label"], style["guide"],
+                custom or "無", char_block, premise_block, scenes_block, len(images),
+            )
         )
-    )
+    else:
+        user_prompt = (
+            "請根據以下純文字故事構想，規劃短篇故事骨架：\n"
+            "- 目標文風：%s（%s）\n"
+            "- 額外要求：%s\n"
+            "%s%s\n\n"
+            "請用繁體中文輸出以下兩個區塊（精簡條列即可，總長約 300–500 字）：\n"
+            "1. 【角色統一表】：鎖定主要角色姓名、外觀辨識點與彼此關係。\n"
+            "2. 【場景節拍表】：規劃 3～5 個連續場景節拍，寫出每幕衝突、動作銜接與情緒收束。"
+            % (style["label"], style["guide"], custom or "無", char_block, premise_block)
+        )
     if llm.is_local_url(prov.get("base_url")):
         user_prompt = _apply_disable_thinking(user_prompt, cfg)
 
@@ -315,8 +325,11 @@ def generate_story(
     """核心寫作函式：支援 write（新寫）、revise（依指令改寫既有草稿）、continue（續寫）、polish（潤飾去 AI 味）。"""
     opts = {**(project.get("options") or {}), **(options or {})}
     images = project.get("images") or []
-    if not images:
-        raise ValueError("請先上傳至少一張圖片")
+    premise = str(project.get("premise") or "").strip()
+    custom = str(opts.get("custom_instruction") or (cfg.get("writing") or {}).get("custom_instruction") or "").strip()
+    has_draft = bool(str(project.get("story_draft") or "").strip())
+    if not images and not premise and not custom and not (mode in ("revise", "continue", "polish") and has_draft):
+        raise ValueError("請先上傳圖片，或在「文字情境／故事構想」輸入一段文字")
 
     prov = llm.find_provider(cfg, provider_id=provider_id)
     llama_mgr.ensure_started_for_writing(cfg, prov.get("base_url"), models_dir)
@@ -330,29 +343,40 @@ def generate_story(
     words = max(300, min(8000, int(opts.get("words") or 1500)))
     lang = str(opts.get("lang") or "zh-TW")
     eff_rating = detect_effective_rating(images, opts.get("rating", "auto"))
-    scenes_block = _format_scenes_block(images)
+    scenes_block = _format_scenes_block(images) if images else ""
     char_sheet = str(project.get("character_sheet") or "").strip()
-    custom = str(opts.get("custom_instruction") or (cfg.get("writing") or {}).get("custom_instruction") or "").strip()
 
     lang_rule = "請使用自然道地的繁體中文（台灣慣用語與全形標點「」『』，禁止簡體字）撰寫。" if lang.lower().startswith("zh-tw") else ("請使用 %s 撰寫。" % lang)
+    role_desc = (
+        "你的專長是將圖片的視覺標籤、生圖提示詞或畫面描述，轉化為令人身歷其境的小說正文。"
+        if images else
+        "你的專長是將作者提供的故事構想與情境描述，展開為具畫面感、人物立體、令人身歷其境的短篇小說正文。"
+    )
+    partner_block = (_partner_instruction(opts) + "\n\n") if images else ""
 
     sys_prompt = (
         "你是一位文筆出色、極具畫面感的專業小說家。\n"
-        "你的專長是將圖片的視覺標籤、生圖提示詞或畫面描述，轉化為令人身歷其境的小說正文。\n\n"
+        "%s\n\n"
         "核心寫作原則：\n"
-        "1. 徹底消除「報菜名」與標籤翻譯感：把靜態的視覺詞（如髮色、服裝、光線、姿態）自然融入動作、對白、視線流動與五感描寫（Show, Don't Tell）。\n"
+        "1. 徹底消除「報菜名」與標籤翻譯感：把外觀、服裝、光線、姿態自然融入動作、對白、視線流動與五感描寫（Show, Don't Tell）；避免「不是……而是……／並非……而是……」這類否定翻轉句式。\n"
         "2. %s\n"
         "3. 文風定位：%s —— %s\n"
         "4. 敘事視角：%s。\n"
         "5. 直接輸出小說標題（# 標題）與正文段落，不要輸出前言、後記、免責聲明或任何系統說明。\n"
         "6. 故事完整收尾後請立刻結束輸出，嚴禁在結尾重複描寫已發生過的情節、動作或換句話說再演一遍。\n\n"
-        "%s\n\n"
-        "%s"
-        % (lang_rule, style["label"], style["guide"], pov_desc, _partner_instruction(opts), _rating_instruction(eff_rating))
+        "%s%s"
+        % (role_desc, lang_rule, style["label"], style["guide"], pov_desc, partner_block, _rating_instruction(eff_rating))
     )
     sys_prompt = _apply_custom_system_prompt(sys_prompt, opts, cfg, prov)
 
-    if mode == "revise" and str(project.get("story_draft") or "").strip():
+    ref_parts = []
+    if premise:
+        ref_parts.append("【文字情境／故事構想】\n%s" % premise)
+    if scenes_block:
+        ref_parts.append("【參考圖片視覺線索】\n%s" % scenes_block)
+    ref_block = "\n\n".join(ref_parts) or "（無額外參考素材）"
+
+    if mode == "revise" and has_draft:
         existing = str(project.get("story_draft") or "").strip()
         inst = str(revise_instruction or "").strip() or "請加強動作細節與感官描寫，讓情緒推進更自然深入。"
         char_part = ("\n\n【角色與專名小卡（務必保持一致）】\n%s" % char_sheet) if char_sheet else ""
@@ -360,44 +384,53 @@ def generate_story(
             "請依據以下「作者改寫指令」，修改並精進既有的小說草稿。\n"
             "要求：保留原稿中未要求更動的段落骨架與設定，針對指令重點徹底改寫，並輸出修改後的完整正文（含 # 標題）。\n\n"
             "【作者改寫指令】\n%s%s\n\n"
-            "【參考圖片視覺線索】\n%s\n\n"
+            "%s\n\n"
             "【目前草稿】\n%s"
-            % (inst, char_part, scenes_block, existing)
+            % (inst, char_part, ref_block, existing)
         )
-    elif mode == "continue" and str(project.get("story_draft") or "").strip():
+    elif mode == "continue" and has_draft:
         existing = str(project.get("story_draft") or "").strip()
         char_part = ("\n\n【角色與專名對照（請保持一致）】\n%s" % char_sheet) if char_sheet else ""
         inst = str(revise_instruction or "").strip()
         inst_part = ("\n\n【作者指定的下一步續寫方向（務必依此推進）】\n%s" % inst) if inst else ""
         user_prompt = (
             "以下是目前的故事草稿，請承接最後一段的語氣、人稱與劇情，繼續往下寫約 %d 字，讓故事有更完整的推進或收束：%s\n\n"
-            "【參考畫面線索】\n%s%s\n\n"
+            "%s%s\n\n"
             "【已有草稿（請接續往下寫，勿重複已寫內容）】\n%s"
-            % (words, inst_part, scenes_block, char_part, existing[-6000:])
+            % (words, inst_part, ref_block, char_part, existing[-6000:])
         )
-    elif mode == "polish" and str(project.get("story_draft") or "").strip():
+    elif mode == "polish" and has_draft:
         existing = str(project.get("story_draft") or "").strip()
         char_part = ("\n\n【角色與專名對照（請保持名稱一致）】\n%s" % char_sheet) if char_sheet else ""
         user_prompt = (
-            "請潤飾並改寫以下看圖小說草稿：保留原有劇情、尺度與畫面細節，"
-            "但消除生硬的翻譯腔、重複句型與 AI 味套話（例如過度使用「彷彿」「宛如」「空氣中瀰漫著」「不禁」），"
+            "請潤飾並改寫以下短篇小說草稿：保留原有劇情、尺度與畫面細節，"
+            "但消除生硬的翻譯腔、重複句型與 AI 味套話（優先排除「不是……而是……」，以及過度使用「彷彿」「宛如」「空氣中瀰漫著」「不禁」），"
             "讓文字更像專業人類作家的出版小說。%s\n\n"
             "【原草稿】\n%s"
             % (char_part, existing)
         )
     else:
-        parts = [
-            "請根據以下 %d 張圖片的視覺線索，撰寫一篇約 %d 字的完整連貫小說。" % (len(images), words),
-        ]
-        if len(images) == 1:
-            parts.append(_single_image_structure_guide())
+        if images:
+            parts = [
+                "請根據以下 %d 張圖片的視覺線索%s，撰寫一篇約 %d 字的完整連貫小說。"
+                % (len(images), "與文字情境構想" if premise else "", words),
+            ]
+            if len(images) == 1:
+                parts.append(_single_image_structure_guide())
+            else:
+                parts.append("【多圖組圖節奏模式】\n%s" % pacing_desc)
         else:
-            parts.append("【多圖組圖節奏模式】\n%s" % pacing_desc)
+            parts = [
+                "請根據以下文字情境與故事構想，撰寫一篇約 %d 字的完整連貫短篇小說（起承轉合自然，場景與互動具體）。" % words,
+            ]
         if char_sheet:
             parts.append("【角色與專名小卡（務必嚴格遵循角色名字與設定）】\n%s" % char_sheet)
         if beat_sheet and str(beat_sheet).strip():
-            parts.append("【角色統一表與分鏡節拍（請嚴格遵循角色命名與順序）】\n%s" % str(beat_sheet).strip())
-        parts.append("【圖片視覺線索】\n%s" % scenes_block)
+            parts.append("【角色統一表與場景節拍（請嚴格遵循角色命名與順序）】\n%s" % str(beat_sheet).strip())
+        if premise:
+            parts.append("【文字情境／故事構想】\n%s" % premise)
+        if scenes_block:
+            parts.append("【圖片視覺線索】\n%s" % scenes_block)
         if custom:
             parts.append("【作者額外要求】\n%s" % custom)
         user_prompt = "\n\n".join(parts)

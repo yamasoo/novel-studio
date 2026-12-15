@@ -8,9 +8,8 @@
   "use strict";
 
   const { h } = FE;
-  const { fmtNum, unitCh, unitOfBook } = nsShared;
+  const { fmtNum, unitCh, unitOfBook, bookPath } = nsShared;
   const enc = encodeURIComponent;
-  const bookPath = (rest) => "#/b/" + encodeURIComponent(S.book) + rest;
 
   // 三選的順序照計畫：保留現有（預設）／用反推版／併入缺的段落。
   // 鍵是分組 ID（studio/ids.py 的 REVERSE_GROUPS）
@@ -156,7 +155,7 @@
         g === "cards" ? h("span", { class: "muted small" }, "→ " + x.target) : null));
   }
 
-  function groupCard([g, desc], items, docEl, signal) {
+  function groupCard([g, desc], items, docEl, signal, autoOpen) {
     const picks = {};
     const existing = items.filter((x) => x.exists).length;
     const note = g === "cards"
@@ -167,9 +166,9 @@
         h("b", {}, GROUP_LABEL[g]),
         h("span", { class: "muted small", style: "margin-left:8px" }, desc + "　·　" + note),
         h("span", { class: "grow" }),
-        h("button", { class: "sm primary", "data-adopt": g, onclick: () => adoptGroup(g, items, picks, signal) }, `採用${GROUP_LABEL[g]}`),
+        h("button", { class: "sm ok", "data-adopt": g, onclick: () => adoptGroup(g, items, picks, signal) }, `採用${GROUP_LABEL[g]}`),
         h("button", { class: "sm danger", "data-discard": g, onclick: () => discardGroup(g, signal) }, "捨棄")),
-      h("details", { style: "margin-top:6px" },
+      h("details", { style: "margin-top:6px", open: !!autoOpen },
         h("summary", { class: "small" }, "看清單與逐檔選擇"),
         h("div", { class: "small", style: "margin-top:6px" }, items.map((x) => rowNode(g, x, picks, docEl, signal)))));
   }
@@ -189,6 +188,7 @@
       ["tracking", "章節摘要、伏筆、時間線、讀者認知、角色關係、角色狀態、狀態卡"],
     ];
     const nDraft = groups.reduce((a, [g]) => a + (dr[g] || []).length, 0);
+    const activeGroupCount = groups.filter(([g]) => (dr[g] || []).length > 0).length;
 
     const uptoInput = h("input", {
       type: "number", id: "rv-upto", min: "1", value: upto,
@@ -231,7 +231,7 @@
             onclick: () => FE.go(bookPath("/reverse" + (uptoInput.value ? "?upto=" + enc(uptoInput.value) : ""))),
           }, "重新估算"))),
       FE.section("2. 執行", {
-        color: "accent", id: "ns-rv-run", collapsed: nDraft > 0 && !!st.done,
+        color: "accent", id: "ns-rv-run", collapsed: nDraft > 0,
         sub: (processed ? `已抽取 ${processed} 章（到第 ${Math.max(...st.processed)} 章）` : "還沒開始") + (st.done ? "，已產生草稿" : ""),
       },
         h("div", { class: "muted small" },
@@ -250,7 +250,7 @@
       },
         groups.map(([g, desc]) => {
           const items = dr[g] || [];
-          return items.length ? groupCard([g, desc], items, docEl, signal) : null;
+          return items.length ? groupCard([g, desc], items, docEl, signal, activeGroupCount === 1) : null;
         }),
         docEl));
   }

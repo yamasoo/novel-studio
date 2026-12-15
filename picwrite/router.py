@@ -469,13 +469,21 @@ def build_router(
         except (ValueError, FileNotFoundError) as err:
             raise ApiError(404, str(err), "not_found")
 
-        if not (proj.get("images") or []):
-            raise ApiError(400, "請先上傳至少一張圖片", "validation")
-
         mode = str((body or {}).get("mode") or "write").strip().lower()
         provider_id = (body or {}).get("provider_id")
         revise_instruction = str((body or {}).get("revise_instruction") or "").strip()
         options = (body or {}).get("options") if isinstance((body or {}).get("options"), dict) else {}
+        if "premise" in (body or {}):
+            proj = workspace.update_project(ws, pid, {"premise": str((body or {}).get("premise") or "")})
+
+        has_images = bool(proj.get("images") or [])
+        has_text = bool(
+            str(proj.get("premise") or "").strip()
+            or str((options or {}).get("custom_instruction") or (proj.get("options") or {}).get("custom_instruction") or "").strip()
+            or (mode in ("revise", "continue", "polish") and str(proj.get("story_draft") or "").strip())
+        )
+        if not has_images and not has_text:
+            raise ApiError(400, "請先上傳圖片，或在「文字情境／故事構想」輸入一段文字", "validation")
 
         if options:
             proj = workspace.update_project(ws, pid, {"options": options})

@@ -32,7 +32,7 @@ from studio import tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from studio import actions, bible_index, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, kb, lang as lang_mod, native, native_files, project, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, visual_card, volume, wb_check  # noqa: E402
+from studio import actions, bible_index, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, kb, lang as lang_mod, native, native_files, project, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, visual_card, volume, wb_check, webdav as webdav_mod  # noqa: E402
 # vendor/fekit/py 不是 site-packages，先加進 sys.path；要在 from fekit 之前
 sys.path.insert(0, os.path.join(HERE, "vendor", "fekit", "py"))
 from fekit import install as fekit_install  # noqa: E402
@@ -55,6 +55,7 @@ DEFAULT_CONFIG = {
     "reconcile_before_write": True,     # 非 Claude 模型寫稿前先做定稿對帳
     "goal_check_after_write": True,     # 非 Claude 模型寫完候選稿後自動核對章綱
     "write_points_per_call": 0,         # 產候選稿時每次呼叫寫幾個情節點（0＝一次寫整章；1/2/4/8＝分段接力寫完再組合）
+    "cards_per_call": 0,                # 排章綱時每批最多排幾章（0＝依最大輸出自動分批；2/3/4/6/8＝指定每批章數）
     "pipeline_severities": ["必須修", "建議修"],   # 整章自動流程：自動勾選哪些等級的審查意見
     "pipeline_mode": "stop",            # 整章自動流程：stop＝每章定稿後停下來；continue＝連續寫到最後一章
     "pipeline_profile": "full",         # 整章自動流程：full＝完整精修；fast＝精簡快速（3～4 次 LLM，本機推薦）
@@ -253,7 +254,7 @@ async def set_config(req: Request):
     body = await req.json()
     for k in ("library", "claude_cmd", "model", "permission_mode", "allowed_tools", "add_dirs",
               "stale_foreshadow", "stale_character", "default_provider",
-              "reconcile_before_write", "goal_check_after_write", "write_points_per_call", "pipeline_severities", "pipeline_mode",
+              "reconcile_before_write", "goal_check_after_write", "write_points_per_call", "cards_per_call", "pipeline_severities", "pipeline_mode",
               "pipeline_profile", "pipeline_style_check", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
               "autopilot_every", "autopilot_stop_must", "autopilot_stop_style"):
         if k in body:
@@ -323,6 +324,18 @@ async def set_providers(req: Request):
         for st in providers.STAGES:
             v = r.get(st)
             clean["reasoning"][st] = v if v in providers.EFFORTS else providers.DEFAULT_REASONING[st]
+        st_temps = p.get("stage_temperatures") or {}
+        clean_st_temps = {}
+        if isinstance(st_temps, dict):
+            for st in providers.STAGES:
+                raw_t = st_temps.get(st)
+                if raw_t not in (None, ""):
+                    try:
+                        clean_st_temps[st] = round(min(2.0, max(0.0, float(raw_t))), 2)
+                    except (TypeError, ValueError):
+                        pass
+        if clean_st_temps:
+            clean["stage_temperatures"] = clean_st_temps
         if pid != "llamacpp":
             clean["models"] = providers.clean_models(p.get("models"), providers.STAGES, providers.EFFORTS)
         keep.append(clean)
@@ -580,6 +593,53 @@ def export_download(book_id: str, name: str):
 def export_delete(book_id: str, name: str):
     wrap(lambda: export.delete_export(book_dir(book_id), name))
     return {"ok": True}
+
+
+@app.get("/api/webdav")
+def webdav_get():
+    return webdav_mod.public_cfg(HERE, CONFIG)
+
+
+@app.post("/api/webdav")
+async def webdav_save(req: Request):
+    body = await req.json()
+    wd = webdav_mod.normalize_cfg(body)
+    CONFIG["webdav"] = wd
+    save_config_or_400(CONFIG)
+    if body.get("clear_password"):
+        webdav_mod.save_password(HERE, "")
+    elif str(body.get("password") or "").strip():
+        webdav_mod.save_password(HERE, str(body.get("password")).strip())
+    return webdav_mod.public_cfg(HERE, CONFIG)
+
+
+@app.post("/api/webdav/test")
+async def webdav_test(req: Request):
+    body = await req.json()
+    wd = webdav_mod.normalize_cfg({**webdav_mod.normalize_cfg(CONFIG.get("webdav")), **(body or {})})
+    pw = str((body or {}).get("password") or "").strip() or webdav_mod.get_password(HERE)
+    try:
+        return webdav_mod.test_connection(wd["url"], wd["username"], pw, folder=wd["folder"])
+    except webdav_mod.WebDAVError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/books/{book_id}/export/webdav")
+async def export_webdav_push(book_id: str, req: Request):
+    d = book_dir(book_id)
+    body = await req.json()
+    existing_file = str((body or {}).get("file") or "").strip()
+    if existing_file:
+        exp_res = {"file": existing_file}
+        title = str((body or {}).get("title") or "").strip()
+    else:
+        exp_res = wrap(lambda: export.export(d, body or {}))
+        title = str((body or {}).get("title") or "").strip()
+    try:
+        wd_res = webdav_mod.push_export(HERE, CONFIG, d, exp_res, title=title)
+    except webdav_mod.WebDAVError as e:
+        raise HTTPException(400, str(e))
+    return {**exp_res, "webdav": wd_res}
 
 
 # ---------------------------------------------------------------------------
@@ -1194,11 +1254,42 @@ def illust_queue_cancel(qid: str):
     return {"ok": FORGE_QUEUE.cancel(qid)}
 
 
+def _has_running_llm_jobs():
+    return any(j.status == "running" for j in RUNNER.jobs.values())
+
+
+@app.get("/api/illust/vram-check")
+def illust_vram_check():
+    return llama_hub_mod.check_vram_for_image(HERE, busy_writing=_has_running_llm_jobs())
+
+
+@app.post("/api/illust/vram-release")
+async def illust_vram_release(req: Request):
+    body = await req.json()
+    return llama_hub_mod.release_for_image(
+        HERE,
+        stop_managed=bool(body.get("stop_managed", True)),
+        kill_external_pids=body.get("kill_pids") or [],
+    )
+
+
 @app.get("/api/books/{book_id}/illust")
 def book_illust(book_id: str, target: str):
     d = book_dir(book_id)
     info = wrap(lambda: illust.list_images(d, target))
     info["style"] = illust.load_book_style(d)
+    draft = info.get("draft")
+    if isinstance(draft, dict) and isinstance(draft.get("chars"), list):
+        for ch in draft["chars"]:
+            if not isinstance(ch, dict):
+                continue
+            vc = visual_card.find_by_source(d, ch.get("file") or "", char_name=ch.get("name") or "")
+            if vc and isinstance(vc.get("card"), dict):
+                c = vc["card"]
+                ch["stages"] = [{"id": s["id"], "label": s["label"], "from_chapter": s["from_chapter"]}
+                                for s in (c.get("stages") or [])]
+                ch["outfits"] = [{"id": oid, "notes": str((ov or {}).get("notes") or "").strip()}
+                                 for oid, ov in (c.get("outfits") or {}).items()]
     return info
 
 
@@ -1360,7 +1451,8 @@ async def book_illust_pick(book_id: str, req: Request):
     if not text:
         raise HTTPException(400, "第%d章還沒有正文或候選稿" % no)
     _, card = context.card_text(d, no)
-    return {"source": rel, "passages": illust.pick_passages(text, body.get("mode") or "highlight", card or "")}
+    cspecs = illust.pick_character_specs(d)
+    return {"source": rel, "passages": illust.pick_passages(text, body.get("mode") or "highlight", card or "", char_specs=cspecs)}
 
 
 @app.post("/api/books/{book_id}/illust/detect")
@@ -1379,7 +1471,9 @@ async def book_illust_detect(book_id: str, req: Request):
         f = target.split(":", 1)[1]
         own = [e for e in all_cards if e["file"] == f]
         ents = own + [e for e in ents if e["file"] != f]
-    out = {"entities": ents, "all": [{"name": e["name"], "kind": e["kind"], "file": e["file"], "has_card": bool(e["card"])}
+    out = {"entities": ents, "all": [{"name": e["name"], "kind": e["kind"], "file": e["file"], "has_card": bool(e["card"]),
+                                      "stages": (e.get("card") or {}).get("stages") or [],
+                                      "outfits": (e.get("card") or {}).get("outfits") or []}
                                      for e in all_cards]}
     # 中文→標籤查表很慢（要載入整份對照表、逐詞比對），只有明確要求時才做；目前前端都改用 /api/illust/zh
     if body.get("zh"):
@@ -1387,6 +1481,17 @@ async def book_illust_detect(book_id: str, req: Request):
         t, z = illust.tag_dict_paths(cfg)
         out.update(zh_tags=illust.zh_lookup(text, z, t) if text and z else [], has_dict=bool(z))
     return out
+
+
+def _resolve_backend_profile(cfg, bs, backend=None, profile=None):
+    """決定本書出圖執行者與 ComfyUI 設定：明確指定 → 本書畫風預設 → 全域設定（ComfyUI 優先選 MOSS）。"""
+    eff_backend = backend or (bs or {}).get("backend") or cfg.get("backend") or "comfy"
+    want_prof = profile or (bs or {}).get("comfy_profile")
+    if eff_backend == "comfy" and not want_prof:
+        moss = next((p for p in (cfg.get("comfy_profiles") or []) if p.get("kind") == "moss"), None)
+        want_prof = moss.get("id") if moss else None
+    prof = comfy_profile(cfg, want_prof) if eff_backend == "comfy" else None
+    return eff_backend, prof
 
 
 def _backend_cfg(cfg, spec, backend=None, profile=None):
@@ -1401,7 +1506,7 @@ def _backend_cfg(cfg, spec, backend=None, profile=None):
         spec["format"] = "natural"
         spec["quality"], spec["safety"], spec["artist"] = "", "", ""
         cfg.update(format="natural", quality="", safety="", style_source="naturl_prompt",
-                   negative=p.get("negative") or comfy.MOSS_NEGATIVE, allow_text=True)
+                   negative=p.get("negative") or comfy.MOSS_NEGATIVE, allow_text=True, moss_layout=True)
     return cfg
 
 
@@ -1418,18 +1523,36 @@ async def book_illust_assemble(book_id: str, req: Request):
         spec["artist"] = bs.get("artist") or ""
     spec["extra"] = ", ".join(x for x in [spec.get("extra") or "", bs.get("extra") or ""] if x)
     spec["negative_extra"] = ", ".join(x for x in [spec.get("negative_extra") or "", bs.get("negative_extra") or ""] if x)
-    # 舊草稿若還沒帶結構化視覺卡的 body_tags/outfit_tags，組裝前即時補上，確保服裝模式切換立即可用
+    # 舊草稿若還沒帶結構化視覺卡的 body_tags/outfit_tags，或有跨卷外觀階段時，依章號即時解析對應階段
+    ch_no = body.get("chapter")
+    if not ch_no:
+        t_raw = str(body.get("target") or spec.get("target") or "")
+        if t_raw.startswith("chapter:"):
+            try:
+                ch_no = int(t_raw.split(":", 1)[1])
+            except (TypeError, ValueError):
+                ch_no = None
     hydrated = []
     for c in spec.get("chars") or []:
         c2 = dict(c)
-        if not c2.get("body_tags") and c2.get("file"):
+        om = str(c2.get("outfit_mode") or "default")
+        explicit_outfit = om.split(":", 1)[1] if om.startswith("outfit:") else None
+        if explicit_outfit:
+            c2["outfit_mode"] = "default"
+        if c2.get("file"):
             vc = visual_card.find_by_source(d, c2["file"])
             if vc:
-                c2.update(illust._card_parts_from_vcard(vc))
+                has_stages = bool((vc.get("card") or {}).get("stages"))
+                if not c2.get("body_tags") or explicit_outfit or (has_stages and (ch_no or c2.get("stage_id"))):
+                    c2.update(illust._card_parts_from_vcard(
+                        vc, chapter_no=ch_no, stage_id=c2.get("stage_id"), outfit=explicit_outfit
+                    ))
         hydrated.append(c2)
     if hydrated:
         spec["chars"] = hydrated
-    cfg = _backend_cfg(cfg, spec, body.get("backend"), body.get("profile"))
+    eff_backend, eff_prof = _resolve_backend_profile(cfg, bs, body.get("backend"), body.get("profile"))
+    cfg = _backend_cfg(cfg, spec, eff_backend, eff_prof.get("id") if eff_prof else None)
+    cfg["moss_clean_tags"] = bool(bs.get("moss_clean_tags", True))
     r = wrap(lambda: illust.assemble(spec, cfg, _sheet_path(cfg)))
     t, _ = illust.tag_dict_paths(cfg)
     notes = []
@@ -1457,8 +1580,7 @@ async def book_illust_generate(book_id: str, req: Request):
     if draft:
         illust.save_draft(d, target, draft)
     meta = {"styles": draft.get("styles"), "passage": (draft.get("passage") or "")[:600], "target": target}
-    backend = body.get("backend") or cfg.get("backend") or "forge"
-    prof = comfy_profile(cfg, body.get("profile")) if backend == "comfy" else None
+    backend, prof = _resolve_backend_profile(cfg, bs, body.get("backend"), body.get("profile"))
     if prof:
         w, h = int(w) // 16 * 16, int(h) // 16 * 16   # MOSS／Flux2 系的 latent 要 16 的倍數
         if prof.get("kind") == "moss" and illust.clean_texts(draft.get("texts")):
@@ -1471,6 +1593,9 @@ async def book_illust_generate(book_id: str, req: Request):
             positive = forge.with_loras(positive, on)
             if added:
                 meta["loras"] = [{"name": x["name"], "strength": x["strength"]} for x in added]
+    if body.get("auto_release_llm", True) and not _has_running_llm_jobs():
+        if llama_hub_mod._proc_running():
+            llama_hub_mod.stop(force_port=False)
     it = FORGE_QUEUE.add(book_id, d, target, label, positive, body.get("negative") or "",
                          body.get("params") if body.get("params") is not None else cfg.get("params") or "",
                          body.get("seed", -1), w, h, body.get("count") or 1, meta, backend=backend, profile=prof)
@@ -1500,6 +1625,112 @@ def book_visual_cards_list(book_id: str):
     """列出本書所有結構化角色視覺卡（bible/visual-cards/*.md）。"""
     d = book_dir(book_id)
     return {"items": visual_card.list_cards(d)}
+
+
+def _find_vcard_for_file(d, f):
+    char_name = os.path.splitext(os.path.basename(f))[0]
+    try:
+        p = project.safe_path(d, f)
+        if os.path.isfile(p):
+            fm, _ = project.split_frontmatter(project.read_text(p))
+            if fm.get("name"):
+                char_name = str(fm.get("name")).strip()
+    except Exception:
+        pass
+    return visual_card.find_by_source(d, f, char_name=char_name)
+
+
+@app.post("/api/books/{book_id}/visual-cards/stage/generate")
+async def book_visual_card_stage_generate(book_id: str, req: Request):
+    """用 AI 把中文外觀變化說明轉成結構化英文標籤（服裝 top/bottom/set 與外觀增補 head_add/body_add/accessory_add）。"""
+    body = await req.json()
+    d = book_dir(book_id)
+    f = (body.get("file") or "").replace("\\", "/")
+    notes = str(body.get("notes") or "").strip()
+    if not notes:
+        raise HTTPException(400, "請先填寫「中文變化說明」，再讓 AI 產生英文欄位")
+    prov = get_provider(body.get("provider"))
+    if prov.get("type") == "claude_code":
+        raise HTTPException(400, "自動轉英文標籤請選擇 API 執行者（非 Claude Code）")
+    found = _find_vcard_for_file(d, f) if f else None
+    base_card = found["card"] if found else {}
+    base_head = ", ".join((base_card.get("sections") or {}).get("head") or [])
+    base_def = (base_card.get("outfits") or {}).get("default") or {}
+    base_out = ", ".join((base_def.get("top") or []) + (base_def.get("bottom") or []) + (base_def.get("set") or []))
+    label = str(body.get("label") or "").strip()
+    sys_p = (
+        "You convert a Chinese character appearance/outfit change note into structured English visual tags "
+        "for an illustration character card. Output ONLY a JSON object with keys: "
+        "top, bottom, set, head_add, body_add, accessory_add (each is an array of short, concrete English visual tag strings). "
+        "Rules: "
+        "1) Put upper-body garments (shirt, coat, jacket, vest) in `top`; lower-body garments & footwear (trousers, skirt, boots, shoes) in `bottom`; one-piece outfits/dresses/suits in `set` (use `set` only if whole-body outfit, otherwise split into `top` and `bottom`). "
+        "2) Put ONLY NEW or CHANGED physical/hair/scar/age traits in `head_add` or `body_add`, and NEW worn accessories (glasses, monocle, gloves, hat, jewelry, bag) in `accessory_add`. Leave arrays empty [] if unchanged. "
+        "3) Strictly NO emotion words, NO action/pose words, NO abstract personality adjectives."
+    )
+    user_p = (
+        f"Stage label: {label or '(none)'}\n"
+        f"Base head (for reference, do not repeat unchanged traits): {base_head or '(none)'}\n"
+        f"Base default outfit (for reference): {base_out or '(none)'}\n"
+        f"Chinese description of new stage appearance/outfit:\n{notes}\n\n"
+        "Return ONLY valid JSON."
+    )
+
+    def _call():
+        txt, _ = providers.chat(
+            HERE, prov,
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": user_p}],
+            json_mode=True, max_tokens=1024, stage="structured",
+        )
+        return providers.parse_json(txt)
+
+    try:
+        data = await run_in_threadpool(_call)
+    except Exception as e:
+        raise HTTPException(400, "AI 產生失敗：%s" % e)
+    if not isinstance(data, dict):
+        raise HTTPException(400, "AI 回傳格式不是 JSON 物件")
+    return {
+        "top": visual_card._str_list(data.get("top")),
+        "bottom": visual_card._str_list(data.get("bottom")),
+        "set": visual_card._str_list(data.get("set")),
+        "head_add": visual_card._str_list(data.get("head_add")),
+        "body_add": visual_card._str_list(data.get("body_add")),
+        "accessory_add": visual_card._str_list(data.get("accessory_add")),
+    }
+
+
+@app.post("/api/books/{book_id}/visual-cards/stage")
+async def book_visual_card_stage_save(book_id: str, req: Request):
+    """新增或更新一筆跨卷外觀階段（追加模式，不覆蓋既有基底外觀與預設服裝）。"""
+    body = await req.json()
+    d = book_dir(book_id)
+    _guard_book(book_id)
+    f = (body.get("file") or "").replace("\\", "/")
+    if not f.startswith(layout.CHARACTERS + "/"):
+        raise HTTPException(400, "只有角色設定檔可以新增跨卷外觀階段")
+    found = _find_vcard_for_file(d, f)
+    if not found:
+        raise HTTPException(400, "請先建立這名角色的基底視覺卡，再新增跨卷外觀階段")
+    stage = body.get("stage") or {}
+    outfit = body.get("outfit") or None
+    sync_char = bool(body.get("sync_character"))
+    rel, saved, chk, synced = visual_card.upsert_stage(d, found["card"], stage, outfit_data=outfit, sync_character=sync_char)
+    return {"file": rel, "card": saved, "check": chk, "vn": visual_card.compose_vn_prompts(saved), "synced": synced}
+
+
+@app.delete("/api/books/{book_id}/visual-cards/stage")
+async def book_visual_card_stage_delete(book_id: str, req: Request):
+    """刪除單一跨卷外觀階段（保留基底外觀與預設服裝）。"""
+    body = await req.json()
+    d = book_dir(book_id)
+    _guard_book(book_id)
+    f = (body.get("file") or "").replace("\\", "/")
+    sid = str(body.get("stage_id") or "").strip()
+    found = _find_vcard_for_file(d, f)
+    if not found or not sid:
+        raise HTTPException(404, "找不到對應的視覺卡或階段")
+    rel, saved, chk = visual_card.delete_stage(d, found["card"], sid)
+    return {"file": rel, "card": saved, "check": chk, "vn": visual_card.compose_vn_prompts(saved)}
 
 
 @app.get("/api/books/{book_id}/visual-cards/by-file")
@@ -2162,7 +2393,15 @@ async def set_book_language(book_id: str, req: Request):
 
 @app.get("/api/books/{book_id}/chapters")
 def book_chapters(book_id: str):
-    return project.scan_chapters(book_dir(book_id))
+    d = book_dir(book_id)
+    rows = project.scan_chapters(d)
+    covers = illust.chapter_covers(d)
+    if covers:
+        for r in rows:
+            c = covers.get(r["no"])
+            if c:
+                r["cover"] = c
+    return rows
 
 
 @app.get("/api/books/{book_id}/bible")
@@ -2681,6 +2920,7 @@ def accept(book_id: str, no: int, provider: str = None):
     if RUNNER.running_for(book_id):
         raise HTTPException(409, "還有任務在執行，請稍後再採用。")
     path = wrap(lambda: project.accept_candidate(d, no))
+    webdav_mod.auto_sync_book_async(HERE, CONFIG, d)
     params = {"chapter": no, "path": path}
     title, prompt = actions.build("accept", params, book_id, lang=lang_mod.book_lang(d))
     job = RUNNER.start(attach_wb_check(runner_mod.Job(book_id, d, title, prompt, meta={"action": "accept", "params": params},
@@ -3068,6 +3308,7 @@ ns_jobs.install(app, RUNNER, book_dir, runner_mod.load_history, runner_mod.load_
 
 # 全站統一本機推論底座與 GPU/VRAM 資源監控中心
 from studio import llama_hub as llama_hub_mod  # noqa: E402
+llama_hub_mod.set_comfy_url_provider(lambda: illust_cfg().get("comfy_url") or "")
 app.include_router(llama_hub_mod.build_router(HERE, lambda: CONFIG))
 
 # 內建小說翻譯模組（獨立 APIRouter，不混入寫作書架與 manuscript/）

@@ -88,9 +88,9 @@
     ],
     "core": [
      {
-      "file": "bible/story-core.md",
+      "file": "CLAUDE.md",
       "mtime": "<volatile>",
-      "name": "故事核心"
+      "name": "書籍公約"
      },
      {
       "file": "bible/style.md",
@@ -140,7 +140,31 @@
       "type": "勢力"
      }
     ],
+    "glossary": [
+     {
+      "file": "bible/glossary.md",
+      "mtime": "<volatile>",
+      "name": "名詞表"
+     }
+    ],
     "reverse_drafts": 0,
+    "rules": [
+     {
+      "file": "CLAUDE.md",
+      "mtime": "<volatile>",
+      "name": "書籍公約"
+     },
+     {
+      "file": "bible/style.md",
+      "mtime": "<volatile>",
+      "name": "文風"
+     },
+     {
+      "file": "bible/author-prefs.md",
+      "mtime": "<volatile>",
+      "name": "作者偏好"
+     }
+    ],
     "world": [
      {
       "aliases": [],
@@ -456,9 +480,11 @@
     },
     "prefs": {
      "author": "",
+     "compress_images": true,
      "encoding": "utf-8",
      "format": "epub",
      "from": null,
+     "group_volumes": true,
      "include_illust": true,
      "items": [
       "text"
@@ -1602,6 +1628,37 @@
        "type": "number"
       },
       {
+       "key": "cards_per_call",
+       "label": "每批排幾章（防截斷）",
+       "options": [
+        [
+         "",
+         "跟隨設定（自動）"
+        ],
+        [
+         "2",
+         "每批 2 章"
+        ],
+        [
+         "3",
+         "每批 3 章"
+        ],
+        [
+         "4",
+         "每批 4 章"
+        ],
+        [
+         "6",
+         "每批 6 章"
+        ],
+        [
+         "8",
+         "每批 8 章"
+        ]
+       ],
+       "type": "select"
+      },
+      {
        "key": "note",
        "label": "補充要求（選填）",
        "type": "textarea"
@@ -2213,9 +2270,9 @@
     ],
     "core": [
      {
-      "file": "bible/story-core.md",
+      "file": "CLAUDE.md",
       "mtime": "<volatile>",
-      "name": "故事核心"
+      "name": "書籍公約"
      },
      {
       "file": "bible/style.md",
@@ -2263,7 +2320,31 @@
       "type": "勢力"
      }
     ],
+    "glossary": [
+     {
+      "file": "bible/glossary.md",
+      "mtime": "<volatile>",
+      "name": "名詞表"
+     }
+    ],
     "reverse_drafts": 0,
+    "rules": [
+     {
+      "file": "CLAUDE.md",
+      "mtime": "<volatile>",
+      "name": "書籍公約"
+     },
+     {
+      "file": "bible/style.md",
+      "mtime": "<volatile>",
+      "name": "文風"
+     },
+     {
+      "file": "bible/author-prefs.md",
+      "mtime": "<volatile>",
+      "name": "作者偏好"
+     }
+    ],
     "world": [
      {
       "aliases": [],
@@ -2573,9 +2654,11 @@
     },
     "prefs": {
      "author": "",
+     "compress_images": true,
      "encoding": "utf-8",
      "format": "epub",
      "from": null,
+     "group_volumes": true,
      "include_illust": true,
      "items": [
       "text"
@@ -3588,9 +3671,9 @@
     ],
     "core": [
      {
-      "file": "bible/story-core.md",
+      "file": "CLAUDE.md",
       "mtime": "<volatile>",
-      "name": "故事核心"
+      "name": "書籍公約"
      },
      {
       "file": "bible/style.md",
@@ -3638,7 +3721,31 @@
       "type": "勢力"
      }
     ],
+    "glossary": [
+     {
+      "file": "bible/glossary.md",
+      "mtime": "<volatile>",
+      "name": "名詞表"
+     }
+    ],
     "reverse_drafts": 0,
+    "rules": [
+     {
+      "file": "CLAUDE.md",
+      "mtime": "<volatile>",
+      "name": "書籍公約"
+     },
+     {
+      "file": "bible/style.md",
+      "mtime": "<volatile>",
+      "name": "文風"
+     },
+     {
+      "file": "bible/author-prefs.md",
+      "mtime": "<volatile>",
+      "name": "作者偏好"
+     }
+    ],
     "world": [
      {
       "aliases": [],
@@ -3910,9 +4017,11 @@
     },
     "prefs": {
      "author": "",
+     "compress_images": true,
      "encoding": "utf-8",
      "format": "epub",
      "from": null,
+     "group_volumes": true,
      "include_illust": true,
      "items": [
       "text"

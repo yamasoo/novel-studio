@@ -169,6 +169,7 @@ def create_project(workspace_root, title="未命名看圖故事", *, auto_title=
             "system_prompt_scope": "local",
             "system_prompt_mode": "append",
         },
+        "premise": "",
         "character_sheet": "",
         "beat_sheet": "",
         "story_draft": "",
@@ -192,6 +193,8 @@ def update_project(workspace_root, pid, patch):
             data["auto_title"] = False
     if "auto_title" in patch:
         data["auto_title"] = bool(patch["auto_title"])
+    if "premise" in patch:
+        data["premise"] = str(patch["premise"] or "")
     if "character_sheet" in patch:
         data["character_sheet"] = str(patch["character_sheet"] or "")
     if "beat_sheet" in patch:

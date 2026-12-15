@@ -22,7 +22,7 @@
   ];
 
   function loadPrefs() {
-    const def = { layout: "spread", writing: "horizontal", fontSize: 18, lineHeight: 1.9, font: "serif", theme: "ivory", barOpen: false };
+    const def = { layout: "spread", writing: "horizontal", fontSize: 18, lineHeight: 1.9, font: "serif", theme: "ivory", barOpen: false, showIllust: true };
     try {
       const saved = FE.store.get(STORE_KEY);
       return Object.assign(def, saved && typeof saved === "object" ? saved : {});
@@ -111,7 +111,9 @@
     let stepPx = 1;
     let isVertical = prefs.writing === "vertical";
     let loading = false;
-    let currentNodes = [];
+    let currentMd = "";
+    let currentTitle = "";
+    let currentIllustPath = null;
 
     const overlay = h("div", { class: "br-overlay br-theme-" + prefs.theme });
     const titleEl = h("span", { class: "br-head-title" }, "");
@@ -149,7 +151,9 @@
 
     sheet.append(viewport, spine, leftZone, rightZone);
 
-    // 版面設定預設收起來，上方只留一行（章節、標題、設定、離開）；按「Aa 版面」才展開
+    // 版面設定預設收起來，上方只留一行（章節、標題、顯示章節圖、設定、離開）；按「Aa 版面」才展開
+    const illustChk = h("input", { type: "checkbox", checked: prefs.showIllust !== false });
+    const illustToggle = h("label", { class: "br-chk", title: "是否顯示本章章節插圖" }, illustChk, " 顯示章節圖");
     const barBtn = h("button", { class: "br-close-btn br-bar-toggle", type: "button", title: "顯示／收起版面設定" }, "Aa 版面");
     const controls = h("div", { class: "br-bar-group br-controls" },
         h("div", { class: "br-seg" }, btnSingle, btnSpread),
@@ -172,6 +176,7 @@
         titleEl),
       controls,
       h("div", { class: "br-bar-group br-bar-actions" },
+        illustToggle,
         barBtn,
         h("button", { class: "br-close-btn", type: "button", title: "關閉閱讀模式（Esc）", onclick: () => close() }, "✕ 離開")));
     const syncBar = () => {
@@ -295,6 +300,26 @@
       applyPagePosition(false);
     }
 
+    function renderChapterContent({ keepRatio = false, landAtEnd = false, announce = false } = {}) {
+      const nodes = buildParagraphNodes(currentMd, currentTitle);
+      if (prefs.showIllust && currentIllustPath) {
+        const img = h("img", {
+          src: B("/illust/image?path=" + enc(currentIllustPath) + "&w=1000"),
+          alt: currentTitle || "章節插圖",
+          onload: () => reflow(keepRatio, landAtEnd),
+        });
+        nodes.push(h("figure", { class: "br-illust" }, img));
+      }
+      flow.replaceChildren(...nodes);
+      requestAnimationFrame(() => {
+        reflow(keepRatio, landAtEnd);
+        if (announce) {
+          const c = readable.find((x) => x.no === curNo);
+          if (c) FE.toast(`已切換至第${c.no}章${c.title ? " " + c.title : ""}`);
+        }
+      });
+    }
+
     async function loadChapter(no, { landAtEnd = false, announce = false } = {}) {
       if (loading) return;
       const c = readable.find((x) => x.no === no);
@@ -308,13 +333,16 @@
       titleEl.textContent = `第${c.no}章　${c.title || ""}${useCand ? "（候選稿）" : ""}`;
       flow.replaceChildren(h("div", { class: "br-loading" }, "載入章節中…"));
       try {
-        const f = await FE.api(B("/file?path=" + enc(path)));
-        currentNodes = buildParagraphNodes(f.text || "", `第${c.no}章　${c.title || ""}`);
-        flow.replaceChildren(...currentNodes);
-        requestAnimationFrame(() => {
-          reflow(false, landAtEnd);
-          if (announce) FE.toast(`已切換至第${c.no}章${c.title ? " " + c.title : ""}`);
-        });
+        const [f, ill] = await Promise.all([
+          FE.api(B("/file?path=" + enc(path))),
+          FE.api(B("/illust?target=" + enc("chapter:" + c.no))).catch(() => null),
+        ]);
+        currentMd = f.text || "";
+        currentTitle = `第${c.no}章　${c.title || ""}`;
+        const imgs = (ill && ill.images) || [];
+        const mainObj = imgs.find((x) => x.main) || imgs[0] || null;
+        currentIllustPath = mainObj ? mainObj.path : null;
+        renderChapterContent({ keepRatio: false, landAtEnd, announce });
       } catch (e) {
         FE.fail(e);
       } finally {
@@ -364,6 +392,11 @@
       reflow(true, false);
     }
 
+    illustChk.onchange = () => {
+      prefs.showIllust = illustChk.checked;
+      savePrefs(prefs);
+      renderChapterContent({ keepRatio: true, landAtEnd: false });
+    };
     barBtn.onclick = () => { prefs.barOpen = !prefs.barOpen; savePrefs(prefs); syncBar(); reflow(true, false); };
     btnSingle.onclick = () => { prefs.layout = "single"; savePrefs(prefs); reflow(true, false); };
     btnSpread.onclick = () => { prefs.layout = "spread"; savePrefs(prefs); reflow(true, false); };

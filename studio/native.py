@@ -404,7 +404,8 @@ def _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt)
                 f"Do NOT repeat the chapter title. Dramatize ONLY the plot points below in order:\n{pt_lines}\n"
                 f"Stop cleanly right after the last point above; do NOT write later plot points and do NOT output `{DELIM}` yet."
             )
-        return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+        anti = '\nAvoid "not X, but Y" negation-contrast constructions; state concrete actions and facts directly.'
+        return prev_block + head + anti + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
     if lang == "ja":
         prev_block = ("\n\n【ここまでに書いた本文（重複せず自然につなげて続けること）】\n" + written) if written else ""
         if is_first:
@@ -425,7 +426,8 @@ def _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt)
                 f"章見出しは繰り返さず、以下のプロットポイントだけを順に描写してください：\n{pt_lines}\n"
                 f"上記の最後の点まで書いたら自然に区切り、後半のプロットポイントや「{DELIM}」はまだ書かないでください。"
             )
-        return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+        anti = "\n「Aではなく、B」型の否定反転構文は避け、具体的な事実や動作を直接書いてください。"
+        return prev_block + head + anti + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
     prev_block = ("\n\n【本章目前已寫正文（請直接無縫接續，不要重複前文）】\n" + written) if written else ""
     if is_first:
         head = (
@@ -445,7 +447,8 @@ def _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt)
             f"**不要重複寫章標題**，只寫以下這些情節點，照順序展開成具體場景、動作與對白：\n{pt_lines}\n"
             f"寫完上面最後一點就自然收束本段，**不要提前寫後面還沒輪到的情節點，也不要輸出「{DELIM}」或匯報**。"
         )
-    return prev_block + head + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
+    anti = "\n避免使用「不是……而是……／並非……而是……」這類否定翻轉句式，直接正寫具體動作與事實。"
+    return prev_block + head + anti + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
 
 
 def _write_chunked(c, n, ctx_text, target, pts, pts_per_call, note, out_tok):
@@ -837,8 +840,13 @@ def act_reply(c, p):
         raise NativeError("找不到上一輪的對話紀錄，無法接續。")
     msgs = data["messages"]
     extra = data.get("extra") or {}
-    msgs.append({"role": "user", "content": p.get("text", "")})
-    out = c.call(msgs, max_tokens=_out_tokens(c), label="回覆", stage=extra.get("stage") or "plan")
+    user_text = p.get("text", "")
+    msgs.append({"role": "user", "content": user_text})
+    call_msgs = msgs
+    if extra.get("kind") == "files":
+        # 送給模型時附帶寫檔與路徑提醒（不疊進歷史，避免多輪膨脹）
+        call_msgs = msgs[:-1] + [{"role": "user", "content": user_text + prompts.cur()["reply_files_hint"]}]
+    out = c.call(call_msgs, max_tokens=_out_tokens(c), label="回覆", stage=extra.get("stage") or "plan")
     msgs.append({"role": "assistant", "content": out})
     c.save_messages(msgs, extra)
     if extra.get("kind") == "files":
@@ -1381,10 +1389,11 @@ HANDLERS = {"write": act_write, "reject": act_reject, "revise": act_revise, "des
             "glossary_org": lambda c, p: act_glossary_org(c, p),
             "consolidate_entry": lambda c, p: act_consolidate_entry(c, p)}
 for _k, _spec in native_files.SPECS.items():
-    if _k == "setup_new":
-        continue          # 開書訪談要先把題目問完（面板 ask 迴圈），不是一次呼叫
+    if _k in ("setup_new", "chapter_cards"):
+        continue          # 開書訪談要先問答；排章綱支援長範圍自動分批與截斷補排
     HANDLERS[_k] = (lambda s: (lambda c, p: native_files.run_spec(c, p, s, c.sys())))(_spec)
 HANDLERS["setup_new"] = lambda c, p: native_files.run_setup_new(c, p, c.sys())
+HANDLERS["chapter_cards"] = lambda c, p: native_files.run_chapter_cards(c, p, c.sys())
 
 
 def run(job, prov, home, plugin_dir, checker, opts=None):

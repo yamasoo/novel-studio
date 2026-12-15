@@ -251,7 +251,7 @@ class Queue:
             def tick(elapsed, state):
                 it["elapsed"], it["phase"] = int(elapsed), state
 
-            images, pid = comfy.run(base, wf, out_id, lambda: bool(it.get("cancel")), tick)
+            images, pid, upsampled_text = comfy.run_detailed(base, wf, out_id, lambda: bool(it.get("cancel")), tick)
         except comfy.ComfyError as e:
             if it.get("cancel"):
                 it["status"] = "cancelled"
@@ -263,7 +263,8 @@ class Queue:
             return
         files = []
         for i, data in enumerate(images):
-            meta = dict(it["meta"], origin="comfy", prompt=it["positive"], negative=it["negative"], seed=it["seed"],
+            meta = dict(it["meta"], origin="comfy", prompt=it["positive"], upsampled_prompt=upsampled_text,
+                        negative=it["negative"], seed=it["seed"],
                         batch_index=i, width=it["width"], height=it["height"], comfy_profile=prof.get("name"),
                         comfy_kind=prof.get("kind"), upsampler=bool(prof.get("upsampler")), comfy_prompt_id=pid,
                         loras=[{"name": x["name"], "strength": x["strength"]} for x in comfy.active_loras(prof)])

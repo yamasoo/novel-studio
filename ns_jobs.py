@@ -167,7 +167,7 @@ class View:
         # 任務結束後的「補充需求」框：不是正式流程的入口。
         title = self._get("title") or "這個任務"
         return {"id": "reply",
-                "prompt": "補充需求…（對「%s」再補一句；正式步驟請用上面的「下一步」或面板的動作按鈕）" % title,
+                "prompt": "追問／微調「%s」（會開新回覆任務；要更新檔案請直接說「照這樣寫入檔案」，開新步驟請用上方動作按鈕）" % title,
                 "allow_text": True}
 
     def fields(self):

@@ -503,6 +503,25 @@ def _gemini_headers(home, prov):
     return h
 
 
+def stage_temperature(prov, stage=None):
+    """依任務階段（draft/plan/review/structured）取得溫度；該階段未填時沿用供應商預設 temperature。"""
+    st_map = (prov or {}).get("stage_temperatures")
+    if stage and isinstance(st_map, dict):
+        v = st_map.get(stage)
+        if v not in (None, ""):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                pass
+    v = (prov or {}).get("temperature")
+    if v not in (None, ""):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
 def _gemini_build_body(prov, messages, json_mode=False, max_tokens=None, stage=None):
     """將 OpenAI 格式 messages 轉為 Google Gemini 原生 generateContent 請求體。"""
     sys_parts, contents = [], []
@@ -524,8 +543,9 @@ def _gemini_build_body(prov, messages, json_mode=False, max_tokens=None, stage=N
         contents = [{"role": "user", "parts": [{"text": ""}]}]
 
     gen_cfg = {"maxOutputTokens": int(max_tokens or prov.get("max_output") or 8192)}
-    if prov.get("temperature") not in (None, ""):
-        gen_cfg["temperature"] = float(prov["temperature"])
+    temp = stage_temperature(prov, stage)
+    if temp is not None:
+        gen_cfg["temperature"] = temp
     if json_mode and prov.get("json_mode", True):
         gen_cfg["responseMimeType"] = "application/json"
 
@@ -735,8 +755,9 @@ def chat(home, prov, messages, on_delta=None, on_thinking=None, json_mode=False,
         "stream_options": {"include_usage": True},
         "max_tokens": int(max_tokens or prov.get("max_output") or 4096),
     }
-    if prov.get("temperature") not in (None, ""):
-        body["temperature"] = float(prov["temperature"])
+    temp = stage_temperature(prov, stage)
+    if temp is not None:
+        body["temperature"] = temp
     if json_mode and prov.get("json_mode", True):
         body["response_format"] = {"type": "json_object"}
     apply_reasoning(body, prov, stage)

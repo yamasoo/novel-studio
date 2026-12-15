@@ -6,16 +6,11 @@
   "use strict";
 
   const { h } = FE;
-  const enc = encodeURIComponent;
-
-  const softOv = (promise) => promise.catch((e) => {
-    if (e && e.name === "AbortError") throw e;
-    return {};
-  });
+  const { soft } = nsShared;
 
   async function render(ctx) {
     const signal = ctx.signal;
-    const ov = await softOv(FE.api(B("/overview"), { signal }));
+    const ov = await soft(FE.api(B("/overview"), { signal }), {});
     const latest = ov.latest || 1;
     const from = parseInt(ctx.query.from || Math.max(1, latest - 9), 10);
     const to = parseInt(ctx.query.to || latest, 10);
@@ -30,7 +25,7 @@
         h("div", {},
           h("h1", {}, "卷末體檢"),
           h("div", { class: "sub" }, "拿設定回頭對正文：哪幾章沒寫到章綱、哪些角色久未登場、哪些伏筆欠帳、哪些章文風偏了。本機計算，不花錢。"))),
-      h("div", { class: "card" },
+      FE.section("卷末體檢", { color: "accent", id: "ns-drift-range" },
         h("div", { class: "row", style: "align-items:flex-end" },
           h("label", { class: "f", style: "width:120px" }, h("span", {}, "從第幾章"), fromInput),
           h("label", { class: "f", style: "width:120px" }, h("span", {}, "到第幾章"), toInput),
@@ -56,7 +51,7 @@
         const planBtn = h("button", { id: "dr-plan" }, `產生卷綱更新草稿（用 ${Panel.provName()}）`);
         const repNode = FE.md.render(r.report || "");
         repNode.setAttribute("data-i18n-skip", "");
-        out.replaceChildren(h("div", { class: "card" },
+        out.replaceChildren(FE.section(`第 ${a}–${b} 章`, { color: "warn", id: "ns-drift-report" },
           repNode,
           h("div", { class: "row", style: "margin-top:10px" },
             h("span", { class: "grow" }),

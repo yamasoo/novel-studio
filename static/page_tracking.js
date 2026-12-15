@@ -219,7 +219,7 @@
       h("div", {},
         h("h1", {}, "伏筆與時間線"),
         h("div", { class: "sub" }, `這裡是「已經發生的事實」，寫完章節後由 Claude 回寫。目前寫到第 ${latest} 章。`)),
-      h("div", { class: "row" }, h("button", { onclick: () => Panel.openForm("review_all") }, "伏筆與角色健康檢查")));
+      h("div", { class: "row" }, h("button", { class: "ai", onclick: () => Panel.openForm("review_all") }, "✨ 伏筆與角色健康檢查")));
 
     let body = null;
     let docEl = null;
@@ -242,8 +242,11 @@
           },
           cell: (r, x) => (x.key === "status" ? statusBadgeNode(r.status) : r[x.key]),
         });
-        body = h("div", { class: "card" },
-          h("div", { class: "row", style: "margin-bottom:8px" },
+        body = FE.section("伏筆", {
+          color: "warn", id: "ns-trk-fs",
+          badge: h("span", { class: "badge" }, String(rows.length)),
+        },
+          h("div", { class: "row" },
             h("label", { class: "cb", style: "margin:0" }, hideBox, " 隱藏已回收／廢棄"),
             h("span", { class: "grow" }),
             h("span", { class: "muted small" },
@@ -258,8 +261,11 @@
     } else if (t === "timeline") {
       const rows = d.timeline.rows;
       body = rows.length
-        ? h("div", { class: "card" },
-          h("div", { class: "muted small", style: "margin-bottom:8px" }, "「讀者目前知道」是寫作時的資訊邊界；揭示章為「未揭示」的列以黃底標示。"),
+        ? FE.section("時間線", {
+          color: "info", id: "ns-trk-tl",
+          badge: h("span", { class: "badge" }, String(rows.length)),
+        },
+          h("div", { class: "muted small" }, "「讀者目前知道」是寫作時的資訊邊界；揭示章為「未揭示」的列以黃底標示。"),
           tableNode(null, d.timeline.columns, rows, { rowClass: (r) => (/未/.test(r.revealed_in || "") ? "hl" : "") }))
         : h("div", { class: "card empty" }, "還沒有時間線。");
     } else if (t === "reader") {
@@ -279,10 +285,9 @@
       if (rd.rows.length) {
         const adoptBtn = h("button", { class: "sm primary", id: "rp-adopt" }, "採用草稿");
         const discardBtn = h("button", { class: "sm danger", id: "rp-discard" }, "捨棄");
-        parts.push(h("div", { class: "card", style: "margin-bottom:14px;border-color:var(--warn,#c90)" },
-          h("div", { class: "card-title" },
-            h("h2", {}, `草稿（${rd.rows.length} 條，尚未生效）`),
-            h("span", { class: "grow" }),
+        parts.push(FE.section(`草稿（${rd.rows.length} 條，尚未生效）`, {
+          color: "warn", id: "ns-trk-reader-draft",
+          badge: h("span", { class: "row", style: "gap:6px" },
             adoptBtn,
             h("button", {
               class: "sm",
@@ -291,7 +296,8 @@
             }, "比對回收"),
             h("button", { class: "sm", onclick: () => openCharState(LAYOUT.READER_KNOWLEDGE_DRAFT) }, "編輯草稿"),
             discardBtn),
-          h("div", { class: "muted small", style: "margin-bottom:8px" },
+        },
+          h("div", { class: "muted small" },
             `AI 產生的結果（從時間線轉換，或回收比對；比對的逐條理由在草稿最後，按「編輯草稿」可以看）。請檢查：有沒有把你的底牌寫成讀者已經在懷疑的懸念、有沒有漏掉你刻意埋的誤導、回收章對不對。${rl.rows.length ? "採用後會取代現在的帳本（舊的會先備份）。" : ""}`),
           readerTable(rd, "rp-draft")));
         after.push(() => {
@@ -314,8 +320,11 @@
       }
       if (rl.rows.length) {
         const hideBox = h("input", { type: "checkbox", id: "hide-done", checked: true });
-        const card = h("div", { class: "card" },
-          h("div", { class: "row", style: "margin-bottom:8px" },
+        const card = FE.section("讀者認知", {
+          color: "accent", id: "ns-trk-reader",
+          badge: h("span", { class: "badge" }, String(rl.rows.length)),
+        },
+          h("div", { class: "row" },
             h("label", { class: "cb", style: "margin:0" }, hideBox, " 隱藏已回收與已知"),
             h("span", { class: "grow" }),
             rd.rows.length ? null : h("button", {
@@ -375,15 +384,15 @@
         const discardBtn = h("button", { class: "sm danger", id: "rl-discard" }, "捨棄");
         const noteNode = REL_NOTE ? FE.md.render(REL_NOTE) : null;
         if (noteNode) { noteNode.classList.add("small"); noteNode.style.marginBottom = "8px"; }
-        parts.push(h("div", { class: "card", style: "margin-bottom:14px;border-color:var(--warn,#c90)" },
-          h("div", { class: "card-title" },
-            h("h2", {}, `草稿（${rd.rows.length} 列，尚未生效）`),
-            h("span", { class: "grow" }),
+        parts.push(FE.section(`草稿（${rd.rows.length} 列，尚未生效）`, {
+          color: "warn", id: "ns-trk-rel-draft",
+          badge: h("span", { class: "row", style: "gap:6px" },
             adoptBtn,
             h("button", { class: "sm", onclick: () => openCharState(LAYOUT.RELATIONS_DRAFT) }, "編輯草稿"),
             discardBtn),
+        },
           noteNode,
-          h("div", { class: "muted small", style: "margin-bottom:8px" },
+          h("div", { class: "muted small" },
             `從角色檔的「## 關係」整理出來的，「關係」欄是角色檔那句描述原文。請檢查：對象有沒有認錯人、方向對不對、要不要把描述拆成「關係」和「態度」。${rl.rows.length ? "採用後會取代現在的關係表（舊的會先備份）。" : ""}`),
           relTable(rd, "rl-draft")));
         after.push(() => {
@@ -427,8 +436,11 @@
       } else if (rl.rows.length) {
         const hideBox = h("input", { type: "checkbox", id: "hide-done", checked: true });
         const filterInput = h("input", { type: "text", id: "rl-filter", placeholder: "篩選角色或關鍵字", style: "max-width:200px;margin-left:10px" });
-        const card = h("div", { class: "card" },
-          h("div", { class: "row", style: "margin-bottom:8px" },
+        const card = FE.section("角色關係", {
+          color: "info", id: "ns-trk-rel",
+          badge: h("span", { class: "badge" }, String(rl.rows.length)),
+        },
+          h("div", { class: "row" },
             h("label", { class: "cb", style: "margin:0" }, hideBox, " 只看目前有效"),
             filterInput,
             h("span", { class: "grow" }),
@@ -481,10 +493,10 @@
     } else if (t === "glossary") {
       const g = d.glossary;
       body = g.rows.length
-        ? h("div", { class: "card" },
-          h("div", { class: "row", style: "margin-bottom:8px" },
-            h("span", { class: "muted small" }, `${g.rows.length} 條`),
-            h("span", { class: "grow" }),
+        ? FE.section("名詞表", {
+          color: "ok", id: "ns-trk-glossary",
+          sub: `${g.rows.length} 條`,
+          badge: h("span", { class: "row", style: "gap:6px" },
             h("button", {
               class: "sm",
               onclick: () => Panel.run("glossary_org", {}),
@@ -494,6 +506,7 @@
               class: "sm",
               onclick: () => FE.go("#/b/" + enc(S.book) + "/bible?t=core&f=" + enc(LAYOUT.GLOSSARY)),
             }, "編輯名詞表")),
+        },
           tableNode(null, g.columns, g.rows))
         : h("div", { class: "card empty" }, "名詞表是空的。");
     }

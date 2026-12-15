@@ -5,11 +5,8 @@
   "use strict";
 
   const { h } = FE;
+  const { bookPath, SEARCH_SCOPES } = nsShared;
   const enc = encodeURIComponent;
-  const bookPath = (rest) => "#/b/" + encodeURIComponent(S.book) + rest;
-
-  // [範圍 ID（studio/ids.py 的 SEARCH_SCOPES）, 顯示文字]
-  const SEARCH_SCOPES = [["manuscript", "正文"], ["candidates", "候選稿"], ["outline", "大綱與章綱"], ["bible", "設定集"], ["tracking", "追蹤"]];
 
   function searchScopes() {
     const v = FE.store.get("search-scopes", null);
@@ -85,7 +82,7 @@
         h("div", {},
           h("h1", {}, "搜尋前文"),
           h("div", { class: "sub" }, '在本機直接找，不用模型。多個詞用空白分開＝要出現在同一章；「」或 "" 包起來＝完整片語；不分繁簡。'))),
-      h("div", { class: "card", style: "margin-bottom:14px" }, form),
+      FE.section("搜尋前文", { color: "accent", id: "ns-search-form" }, form),
       box,
       docEl);
 

@@ -677,3 +677,21 @@ Rules:
     'drift_plan_head': '## Suggested outline changes',
     'drift_append_head': '## Volume outline update (check of chapters {a}–{b})',
 })
+
+# ---- Block 1: generic document revision (doc_revise) ----
+T.update({
+    "task_doc_revise": (
+        "[Task] Revise the document above according to the author's request. Output the complete revised document "
+        "(including frontmatter; leave everything not covered by the request unchanged, keeping the paragraph breaks). "
+        "If you add a report, put it after <<<匯報>>>. Do not modify the original file. {note}"
+    ),
+    "claude_doc_revise_at": (
+        "Revise this document: {rel} (read the original with Read; do not modify the original file).\n"
+        "Follow the author's request below and write the complete revised document (including frontmatter; "
+        "leave everything not covered unchanged) to {draft}.\n{note}\nFinally, briefly explain what you changed."
+    ),
+    "doc_revise_ready": (
+        "Revision draft created (the original file was not changed). Choose per paragraph whether to keep "
+        "the original or use the revision, then press Apply."
+    ),
+})

@@ -416,12 +416,15 @@ def scan_chapters(book_dir):
     cands = _scan_dir(layout.path(book_dir, layout.CANDIDATES))
     sums = _scan_dir(layout.path(book_dir, layout.SUMMARIES))
     nums = sorted(set(cards) | set(texts) | set(cands))
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    _orphans = {x["no"] for x in upstream.orphans(book_dir)}
     rows = []
     for n in nums:
         row = {"no": n, "title": "", "card_file": None, "card_status": None,
                "card_target": None, "text_file": None, "chars": 0,
                "candidate_file": None, "candidate_chars": 0,
-               "summary_file": None, "func": ""}
+               "summary_file": None, "func": "", "card_stale": False, "orphan_card": False}
         card_text = _read_maybe(layout.path(book_dir, layout.CHAPTER_CARDS, cards[n])) if n in cards else None
         if card_text is not None:
             p = layout.path(book_dir, layout.CHAPTER_CARDS, cards[n])
@@ -430,6 +433,9 @@ def scan_chapters(book_dir):
             row["card_status"] = fmkeys.disp("status", fm.get("status"))
             row["card_target"] = fm.get("target_length")
             row["title"] = str(fm.get("title") or "")
+            _chk = _idx.check(layout.CHAPTER_CARDS + "/" + cards[n])
+            row["card_stale"] = bool(_chk and _chk["stale"])
+            row["orphan_card"] = n in _orphans
             m = re.search(r"-\s*功能：([^\n<]*)", body)
             if m:
                 row["func"] = m.group(1).strip()
@@ -645,7 +651,13 @@ def list_entries(book_dir, rel_dir):
                 "first": fmkeys.ch_disp(fm.get("first_appearance")),
                 "summary": one[:80],
                 "mtime": os.path.getmtime(p),
+                "stale": False,
             })
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    for e in out:
+        _c = _idx.check(e["file"])
+        e["stale"] = bool(_c and _c["stale"])
     return out
 
 
@@ -682,6 +694,8 @@ def outline_files(book_dir):
     以前直接用檔名排序，中文字會排成「一、三、二」（碼位順序），看起來像亂的。
     """
     from . import volume
+    from . import upstream
+    _idx = upstream.Index(book_dir)
     rows = []
     for sub in (layout.OUTLINE, layout.VOLUMES_SUBDIR):
         d = layout.path(book_dir, sub)
@@ -710,6 +724,8 @@ def outline_files(book_dir):
                 else:
                     key = (2, 0)
             row = {"file": sub + "/" + f, "name": name}
+            _c = _idx.check(row["file"])
+            row["stale"] = bool(_c and _c["stale"])
             if sub == layout.VOLUMES_SUBDIR:
                 try:
                     t = split_frontmatter(read_text(os.path.join(d, f)))[0].get("title")
@@ -824,6 +840,25 @@ def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_charact
     if drafts:
         alerts.append({"level": "info", "kind": "設定草稿",
                        "text": "有 %d 份設定草稿等你確認。" % len(drafts)})
+    # 上游已變更（stale）與孤兒章綱（Block 1；只提示、不阻擋）
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    stale_items = []
+    for _rel in upstream.all_rels(book_dir):
+        _c = _idx.check(_rel)
+        if _c and _c["stale"]:
+            stale_items.append({"rel": _rel, "kind": _c["kind"]})
+    if stale_items:
+        alerts.append({"level": "warn", "kind": "上游已變更", "action": "stale",
+                       "text": "%d 份文件在產生之後上游被改過（橘色提示；不阻擋，可重新產生或按「維持現狀」）。" % len(stale_items),
+                       "details": [x["rel"] for x in stale_items], "items": stale_items})
+    _orph = upstream.orphans(book_dir)
+    if _orph:
+        alerts.append({"level": "warn", "kind": "孤兒章綱", "action": "orphans",
+                       "text": "%d 章章綱不在任何卷綱的章節範圍內（第 %s 章）。可到章節頁查看，或移到備份。" % (
+                           len(_orph), "、".join(str(x["no"]) for x in _orph)),
+                       "details": ["第%d章：%s" % (x["no"], x["rel"]) for x in _orph],
+                       "chapters": [x["no"] for x in _orph]})
 
     next_no = latest + 1
     next_card = next((c for c in chs if c["no"] == next_no and c["card_file"]), None)
@@ -862,6 +897,11 @@ def accept_candidate(book_dir, no):
         os.replace(old, os.path.join(bak_dir, "%s.%d.md" % (os.path.splitext(texts[no])[0], int(time.time()))))
     dst = os.path.join(dst_dir, layout.chapter_md(no))     # 一律存成 ch-0003.md（候選稿可能是舊檔名或 .v2）
     os.replace(src, dst)
+    try:
+        from . import cards
+        cards.mark_written(book_dir, no)     # 正文定稿 → 該章章綱 status: written（Block 1）
+    except Exception:
+        pass
     return rel_of(book_dir, dst)
 
 

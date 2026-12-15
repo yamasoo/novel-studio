@@ -445,4 +445,9 @@ def backup(book_dir, path, tag):
         seq += 1
     project.write_atomic(dst, project.read_text(path), newline="\n")
     prune_backups(d, os.path.basename(dst))
+    try:
+        from . import backups as backups_mod
+        backups_mod.record(book_dir, os.path.basename(dst), project.rel_of(book_dir, path), tag)
+    except Exception:
+        pass
     return dst

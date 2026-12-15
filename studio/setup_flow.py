@@ -494,6 +494,12 @@ def interview_state(book_dir, running_job=None):
         meta = (running_job.meta or {}) if hasattr(running_job, "meta") else (running_job.get("meta") or {})
         params = meta.get("params") or {}
     answers = params.get("answers") or {}
+    if not answers:
+        try:
+            from . import native_files
+            answers = native_files.load_setup_answers(book_dir)
+        except Exception:
+            answers = {}
     if running_job is not None and meta.get("action") == "setup_new":
         state = "interviewing"
     elif answers and not project.is_book(book_dir):

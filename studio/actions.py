@@ -52,6 +52,10 @@ ACTIONS = {
         "fields": [{"key": "volume", "label": "要修訂第幾卷（例如 2）", "type": "text"},
                    {"key": "note", "label": "想改什麼（選填）", "type": "textarea"}],
     },
+    "doc_revise": {
+        "group": "規劃", "label": "修訂文件", "hidden": True,
+        "fields": [{"key": "notes", "label": "想改什麼（選填）", "type": "textarea"}],
+    },
     "chapter_cards": {
         "group": "規劃", "label": "排章綱（自訂範圍）",
         "fields": [{"key": "from", "label": "從第幾章", "type": "number"},
@@ -184,6 +188,14 @@ def build(action, p, book_name, lang="zh-TW"):
         v = str(p.get("volume") or "").strip()
         f = layout.volume_revision_file(volume.no_of(v, 1))
         return ("修訂第%s卷卷綱" % v, tpl("volume_revise", v=v, file=f, extra=extra))
+    if action == "doc_revise":
+        from . import revision
+        rel = str(p.get("rel") or "").replace("\\", "/").lstrip("/")
+        draft = layout.STUDIO_REVISIONS + "/docs/" + revision._doc_key(rel) + ".draft.md"
+        notes = str(p.get("notes") or "").strip()
+        return ("修訂文件：%s" % rel.rsplit("/", 1)[-1],
+                tpl("claude_doc_revise_at", rel=rel, draft=draft,
+                    note=(P["author_req"] + notes) if notes else ""))
     if action == "chapter_cards":
         a, b = _r(p.get("from") or 1, p.get("to"))
         if p.get("auto"):   # 整章自動流程：不先給總覽，直接寫入
@@ -209,8 +221,6 @@ def build(action, p, book_name, lang="zh-TW"):
                                    urls=(p.get("urls") or "").strip()))
     if action == "intake":
         return ("整理入庫", tpl("intake", text=p.get("text", "")))
-    if action == "promote_drafts":
-        return ("草稿轉正式", tpl("promote", text=p.get("text", "")))
 
     if action == "write":
         a, b = _r(p.get("from"), p.get("to"))

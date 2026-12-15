@@ -32,7 +32,7 @@ from studio import tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from studio import actions, bible_index, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, kb, lang as lang_mod, native, native_files, project, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, visual_card, volume, wb_check, webdav as webdav_mod  # noqa: E402
+from studio import actions, backups, bible_index, cards, comfy, context, contract, drift, export, fidelity, fingerprint, forge, goals, illust, importer, jsonkeys, kb, lang as lang_mod, native, native_files, project, promote, prompts, providers, pipeline, reader_ledger, recovery, relations, reverse, revision, runner as runner_mod, sdna, search, setup_flow, shared, spawn, spinoff, style_design, textguard, tracking, upcheck, upstream, visual_card, volume, wb_check, webdav as webdav_mod  # noqa: E402
 # vendor/fekit/py 不是 site-packages，先加進 sys.path；要在 from fekit 之前
 sys.path.insert(0, os.path.join(HERE, "vendor", "fekit", "py"))
 from fekit import install as fekit_install  # noqa: E402
@@ -962,7 +962,7 @@ async def shared_structure_apply(name: str, req: Request):
     _guard_book(body.get("book"))
     d = book_dir(body.get("book") or "")
     return {"path": wrap(lambda: shared.apply_structure(library(), name, body.get("origin") or "mine", d,
-                                                        bool(body.get("default"))))}
+                                                        bool(body.get("default")), bool(body.get("overwrite"))))}
 
 
 @app.get("/api/books/{book_id}/structures")
@@ -2023,6 +2023,42 @@ CLAUDE_SPECIAL.update({"goal_check": claude_goal_job, "review_notes": claude_rev
                        "consolidate_entry": claude_consolidate_job})
 
 
+def claude_doc_revise_job(book_id, d, prov, params):
+    """Claude Code 通用文件修訂：修訂後的完整文件寫到暫存檔，工作台建立逐段對照（原檔不動）。"""
+    rel = str(params.get("rel") or "").replace("\\", "/").lstrip("/")
+    if not revision.doc_revisable(rel):
+        raise HTTPException(400, "這份文件不支援修訂：%s" % rel)
+    full = wrap(lambda: project.safe_path(d, rel))
+    if not os.path.isfile(full):
+        raise HTTPException(404, "找不到文件：%s" % rel)
+    base_text = project.read_text(full)
+    draft = layout.STUDIO_REVISIONS + "/docs/" + revision._doc_key(rel) + ".draft.md"
+    os.makedirs(os.path.dirname(layout.path(d, draft)), exist_ok=True)
+    lang = lang_mod.book_lang(d)
+    prompts.set_lang(lang)
+    notes = str(params.get("notes") or "").strip()
+    prompt = prompts.t(lang, "claude_doc_revise_at", rel=rel, draft=draft,
+                       note=(prompts.pack(lang)["author_req"] + notes) if notes else "")
+    job = runner_mod.Job(book_id, d, "修訂文件：%s" % rel.rsplit("/", 1)[-1], prompt, provider=prov,
+                         meta={"action": "doc_revise", "params": params})
+
+    def after(j):
+        p = layout.path(d, draft)
+        if not os.path.isfile(p):
+            raise RuntimeError("Claude 沒有產出修訂稿（%s）。" % draft)
+        new_text = project.read_text(p)
+        os.remove(p)
+        rec = revision.save_doc_revision(d, rel, base_text, new_text, notes, j.result or "", prov.get("id"))
+        n = sum(1 for b in revision.diff_blocks_full(base_text, rec["new_text"]) if b["type"] == "change")
+        j.result = prompts.t(lang, "doc_revise_ready") + "\n\n" + (j.result or "")
+        j.emit("result", text=j.result)
+    job.after = after
+    return job
+
+
+CLAUDE_SPECIAL.update({"doc_revise": claude_doc_revise_job})
+
+
 @app.get("/api/actions")
 def get_actions():
     cat = actions.catalog()
@@ -2248,16 +2284,17 @@ async def spinoff_start(book_id: str, req: Request):
         raise HTTPException(400, "產生骨架要走 API 的執行者（Claude Code 不行），請在右側面板上方切換。")
     note = (body.get("note") or "").strip()
     apply = bool(body.get("apply"))
+    fill_missing = bool(body.get("fill_missing"))
     if apply:
-        # 「用骨架直接開書」只給還沒有 CLAUDE.md 的新書；已經有專案的書不能整包覆蓋。
+        # 「用骨架直接開書」只給還沒有 CLAUDE.md 的新書；已經有專案的書要走 fill_missing（只補缺、不覆蓋既有）。
         p = os.path.join(d, "CLAUDE.md")
-        if os.path.isfile(p):
+        if os.path.isfile(p) and not fill_missing:
             try:
                 old = project.read_text(p)
             except OSError:
                 old = ""
             if "用參考書骨架直接開書" not in old:
-                raise HTTPException(409, "這本書已經是專案，不能用『直接開書』覆蓋。")
+                raise HTTPException(409, "這本書已經是專案，不能用『直接開書』覆蓋；重套骨架請帶 fill_missing（只補缺、不覆蓋）。")
         wrap(lambda: native_files.ensure_skeleton(d, PLUGIN_DIR))
     tid = secrets.token_hex(8)
     state = {"id": tid, "book": book_id, "status": "running", "stage": "排隊中…",
@@ -2270,7 +2307,7 @@ async def spinoff_start(book_id: str, req: Request):
             prompts.set_lang(lang)
             data = spinoff.generate(prov, src, note, lang=lang, progress=lambda msg: state.update(stage=msg))
             rel = spinoff.save(d, data)
-            applied = (spinoff.apply_new(d, data, title=book_id, lang=lang, source=source)
+            applied = (spinoff.apply_new(d, data, title=book_id, lang=lang, source=source, fill_missing=fill_missing)
                        if apply else None)
             state.update(status="done", stage="完成",
                          result={"draft": rel, "preview": spinoff.show(data),
@@ -2459,6 +2496,14 @@ async def set_book_language(book_id: str, req: Request):
     return {"lang": lang, "unit": lang_mod.count_unit(lang)}
 
 
+@app.post("/api/books/{book_id}/setup-answers/clear")
+def book_setup_answers_clear(book_id: str):
+    """重新開始訪談：清掉上次訪談存下來、供中斷續答重用的答案。"""
+    d = book_dir(book_id)
+    native_files.clear_setup_answers(d)
+    return {"ok": True}
+
+
 @app.get("/api/books/{book_id}/chapters")
 def book_chapters(book_id: str):
     d = book_dir(book_id)
@@ -2479,6 +2524,57 @@ def book_bible(book_id: str):
     # 反推草稿不併進「bible/drafts」清單（語意不同），只給張數讓草稿分頁顯示提示卡。
     data["reverse_drafts"] = sum(len(v) for v in reverse.draft_groups(d).values())
     return data
+
+
+@app.get("/api/books/{book_id}/drafts")
+def book_drafts(book_id: str):
+    """草稿轉正式（程式化）：每份草稿的目標路徑與同名衝突。"""
+    d = book_dir(book_id)
+    return JSONResponse({"drafts": promote.plan(d)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/books/{book_id}/drafts/promote")
+async def book_drafts_promote(book_id: str, req: Request):
+    """把勾選的草稿搬到正式資料夾（程式寫 status: canon）；同名衝突不覆蓋，除非 overwrite=true。"""
+    d = book_dir(book_id)
+    body = await req.json()
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再轉正式。")
+    files = body.get("files")
+    if files is not None and not isinstance(files, (list, str)):
+        raise HTTPException(400, "files 要是清單")
+    res = wrap(lambda: promote.promote(d, files, bool(body.get("overwrite"))))
+    try:
+        bible_index.rebuild(d)
+    except Exception:
+        pass
+    return res
+
+
+@app.get("/api/books/{book_id}/backups")
+def book_backups(book_id: str):
+    """.studio/backup 的備份清單（新→舊）＋子資料夾（illust、反推備份等）。"""
+    d = book_dir(book_id)
+    return JSONResponse(wrap(lambda: backups.list_backups(d)), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/books/{book_id}/backups/detail")
+def book_backup_detail(book_id: str, name: str):
+    """一份備份的內容與（對目前目標檔的）逐段差異。"""
+    d = book_dir(book_id)
+    return wrap(lambda: backups.detail(d, name))
+
+
+@app.post("/api/books/{book_id}/backups/restore")
+async def book_backup_restore(book_id: str, req: Request):
+    """還原一份備份：先備份目前的目標檔，再原子寫回。"""
+    d = book_dir(book_id)
+    body = await req.json()
+    name = str(body.get("name") or "")
+    target = str(body.get("target") or "")
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再還原。")
+    return wrap(lambda: backups.restore(d, name, target))
 
 
 @app.post("/api/books/{book_id}/bible/delete")
@@ -2523,7 +2619,12 @@ def book_outline(book_id: str):
 def book_volumes(book_id: str):
     """卷先行的狀態：正式卷綱、草稿、下一個卷號與建議起始章。"""
     d = book_dir(book_id)
-    data = {"volumes": volume.list_volumes(d), "drafts": volume.drafts(d),
+    vols = volume.list_volumes(d)
+    _idx = upstream.Index(d)
+    for _v in vols:
+        _c = _idx.check(_v["rel"])
+        _v["stale"] = bool(_c and _c["stale"])
+    data = {"volumes": vols, "drafts": volume.drafts(d),
             "plans": volume.plan_drafts(d), "revisions": volume.revisions(d),
             "next": volume.next_no(d), "from": volume.next_start(d)}
     # 草稿一產生就要看得到：不要讓瀏覽器拿舊的卷況
@@ -2564,7 +2665,8 @@ async def book_volume_revision_apply(book_id: str, req: Request):
         no = int(body.get("volume"))
     except (TypeError, ValueError):
         raise HTTPException(400, "缺少卷號")
-    res = wrap(lambda: volume.apply_revision(d, no))
+    choices = body.get("choices") if isinstance(body.get("choices"), dict) else None
+    res = wrap(lambda: volume.apply_revision(d, no, choices))
     return {"rel": res["rel"], "warnings": res["warnings"],
             "volumes": volume.list_volumes(d), "revisions": volume.revisions(d)}
 
@@ -2590,6 +2692,100 @@ def book_card_check(book_id: str, from_: int = Query(None, alias="from"), to: in
     a, b = min(a, b), max(a, b)
     rows = wrap(lambda: upcheck.findings(d, a, b, cards=True))
     return {"range": [a, b], "findings": rows, "count": len(rows)}
+
+
+# ---------------------------------------------------------------------------
+# Block 1：上游 stale、章綱核可、孤兒章綱、通用文件修訂
+# ---------------------------------------------------------------------------
+@app.get("/api/books/{book_id}/stale")
+def book_stale(book_id: str):
+    d = book_dir(book_id)
+    idx = upstream.Index(d)
+    out = []
+    for rel in upstream.all_rels(d):
+        chk = idx.check(rel)
+        if chk:
+            out.append({k: chk[k] for k in ("rel", "kind", "stale", "recorded", "current")})
+    return JSONResponse({"items": out}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/books/{book_id}/stale/ack")
+async def book_stale_ack(book_id: str, req: Request):
+    """作者按「維持現狀」：把目前的上游雜湊記成新基準（先備份原檔）。"""
+    d = book_dir(book_id)
+    body = await req.json()
+    rel = str(body.get("rel") or "").replace("\\", "/").lstrip("/")
+    if not upstream.kind_of(rel):
+        raise HTTPException(400, "這份文件不在上游雜湊追蹤範圍內")
+    wrap(lambda: project.safe_path(d, rel))
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再改。")
+    return wrap(lambda: upstream.ack(d, rel))
+
+
+@app.post("/api/books/{book_id}/cards/approve")
+async def book_cards_approve(book_id: str, req: Request):
+    """核可章綱：status → approved（省略 nos＝全部章綱）。"""
+    d = book_dir(book_id)
+    body = await req.json()
+    nos = body.get("nos")
+    if nos is not None and not isinstance(nos, list):
+        raise HTTPException(400, "nos 要是章號清單")
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再改章綱狀態。")
+    return wrap(lambda: cards.approve(d, nos))
+
+
+@app.post("/api/books/{book_id}/cards/orphan/remove")
+async def book_orphan_card_remove(book_id: str, req: Request):
+    """孤兒章綱一鍵移到備份（先備份、再移除正式檔）。"""
+    d = book_dir(book_id)
+    body = await req.json()
+    try:
+        no = int(body.get("no"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "缺少章號")
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再移章綱。")
+    if not any(x["no"] == no for x in cards.orphans(d)):
+        raise HTTPException(400, "第%d章的章綱不在孤兒章綱清單裡" % no)
+    return wrap(lambda: cards.move_to_backup(d, no))
+
+
+@app.get("/api/books/{book_id}/doc-revision")
+def book_doc_revision(book_id: str, rel: str = ""):
+    d = book_dir(book_id)
+    if not rel:
+        return {"pending": revision.pending_doc_revisions(d)}
+    rel = rel.replace("\\", "/").lstrip("/")
+    rec = revision.load_doc_revision(d, rel)
+    if not rec:
+        return {"revision": None}
+    for k in ("base_text", "new_text"):
+        rec.pop(k, None)
+    return {"revision": rec}
+
+
+@app.post("/api/books/{book_id}/doc-revision/apply")
+async def book_doc_revision_apply(book_id: str, req: Request):
+    d = book_dir(book_id)
+    body = await req.json()
+    rel = str(body.get("rel") or "").replace("\\", "/").lstrip("/")
+    choices = body.get("choices") or {}
+    if not isinstance(choices, dict):
+        raise HTTPException(400, "choices 格式錯誤")
+    if RUNNER.running_for(book_id):
+        raise HTTPException(409, "還有任務在執行，請等任務結束再套用。")
+    return wrap(lambda: revision.apply_doc_revision(d, rel, choices))
+
+
+@app.post("/api/books/{book_id}/doc-revision/discard")
+async def book_doc_revision_discard(book_id: str, req: Request):
+    d = book_dir(book_id)
+    body = await req.json()
+    rel = str(body.get("rel") or "").replace("\\", "/").lstrip("/")
+    wrap(lambda: revision.discard_doc_revision(d, rel))
+    return {"ok": True}
 
 
 @app.get("/api/books/{book_id}/tracking")

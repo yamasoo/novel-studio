@@ -569,13 +569,18 @@ def book_structures(book_dir):
     return out
 
 
-def apply_structure(library, name, origin, book_dir, make_default=False):
+def apply_structure(library, name, origin, book_dir, make_default=False, overwrite=False):
     src = structure_path(library, name, origin)
     d = os.path.join(book_dir, BOOK_STRUCT_DIR)
     os.makedirs(d, exist_ok=True)
     dst = os.path.join(d, name + ".md")
-    _backup(book_dir, dst, "章節結構")
     text = set_fm(set_fm(set_fm(project.read_text(src), "default", None), "name", None), "lang", None)
+    if os.path.isfile(dst) and not overwrite:
+        cur = project.read_text(dst)
+        if set_fm(cur, "default", None) != set_fm(text, "default", None):
+            raise SharedError("這本書已經有「%s」這個結構，而且內容不同（%s）；要覆蓋請明確確認（overwrite=true）。"
+                              % (name, layout.BIBLE_STRUCTURE + "/" + name + ".md"))
+    _backup(book_dir, dst, "章節結構")
     project.write_atomic(dst, text)
     if make_default or not any(s["default"] for s in book_structures(book_dir)):
         set_book_default(book_dir, name)

@@ -71,6 +71,34 @@ def find_claude(cmd=None):
 NATIVE_WITH_CLAUDE = ("reverse", "glossary_org")
 
 
+def _doc_snapshot(book_dir):
+    """Claude Code 直接寫檔前，先記下開書鏈文件的內容（用來判斷這次動了哪些檔）。"""
+    from . import project, upstream
+    out = {}
+    for rel in upstream.all_rels(book_dir):
+        p = layout.path(book_dir, rel)
+        if os.path.isfile(p):
+            out[rel] = project.read_text(p)
+    return out
+
+
+def _settle_ai_writes(book_dir, before):
+    """Claude Code 寫檔後的程式化收尾：章綱強制 status: draft；開書鏈文件記上游雜湊。"""
+    from . import cards, project, upstream
+    idx = upstream.Index(book_dir)
+    for rel in upstream.all_rels(book_dir):
+        p = layout.path(book_dir, rel)
+        if not os.path.isfile(p):
+            continue
+        text = project.read_text(p)
+        if before.get(rel) == text:
+            continue
+        new = cards.force_status(text, "draft") if cards.is_card(rel) else text
+        new = idx.stamp_text(rel, new)
+        if new != text:
+            project.write_atomic(p, new)
+
+
 class ClaudeOnceError(Exception):
     pass
 
@@ -402,6 +430,7 @@ class Runner:
         if IS_WIN and cmd[0].lower().endswith((".cmd", ".bat")):
             # 透過 cmd.exe 執行的批次檔：每個參數都加引號，避免 ( ) * 等字元被誤解
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
+        before_docs = _doc_snapshot(job.book_dir)
         try:
             job.proc = subprocess.Popen(cmd, cwd=job.book_dir, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
@@ -450,6 +479,11 @@ class Runner:
         elif job.status == "running":
             job.status = "done"
         job.ended = time.time()
+        if job.status == "done":
+            try:
+                _settle_ai_writes(job.book_dir, before_docs)
+            except Exception as e:
+                job.emit("log", text="收尾（章綱狀態／上游雜湊）失敗：%s" % e)
         if job.after and job.status == "done":
             try:
                 job.after(job)

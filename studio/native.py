@@ -1415,6 +1415,7 @@ for _k, _spec in native_files.SPECS.items():
     HANDLERS[_k] = (lambda s: (lambda c, p: native_files.run_spec(c, p, s, c.sys())))(_spec)
 HANDLERS["setup_new"] = lambda c, p: native_files.run_setup_new(c, p, c.sys())
 HANDLERS["chapter_cards"] = lambda c, p: native_files.run_chapter_cards(c, p, c.sys())
+HANDLERS["doc_revise"] = lambda c, p: native_files.run_doc_revise(c, p, c.sys())
 
 
 def run(job, prov, home, plugin_dir, checker, opts=None):

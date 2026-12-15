@@ -88,12 +88,12 @@ class ReverseApiTest(unittest.TestCase):
         self.assertEqual(len(OLD_OUTLINE), outline["chars_old"])
         self.assertEqual(len(NEW_OUTLINE), outline["chars_new"])
         self.assertTrue(outline["exists"])
-        self.assertEqual("keep", outline["default_mode"])
+        self.assertEqual("merge", outline["default_mode"])
         self.assertLess(outline["similarity"], 1.0)
         self.assertEqual("outline/volumes/vol-01.md", plan["outline/volumes/vol-01.md"]["target"])
         chapter = drafts["cards"][0]
-        self.assertEqual("copy", chapter["default_mode"])
-        self.assertEqual("outline/chapters/_reverse/ch-0001.md", chapter["target"])
+        self.assertEqual("merge", chapter["default_mode"])
+        self.assertEqual("outline/chapters/ch-0001.md", chapter["target"])
 
     def test_reverse_diff_returns_blocks(self):
         r = self.client.get(self.url("/reverse/diff"), params={"group": "outline", "rel": "outline/book.md"})

@@ -352,6 +352,8 @@ def adopt(book_dir, no):
         raise project.ProjectError("正式的 %s 已經存在，先確認是不是已經採用過。" % dst_rel)
     new_text, note = textguard.guard_text(book_dir, project.set_frontmatter_field(text, "status", "approved"))
     project.write_atomic(dst, new_text if new_text.endswith("\n") else new_text + "\n")
+    from . import upstream
+    upstream.stamp(book_dir, dst_rel)
     try:
         os.remove(src)
     except OSError:
@@ -410,10 +412,13 @@ def revision_info(book_dir, no):
     diff = "\n".join(difflib.unified_diff(
         old.splitlines(), text.splitlines(),
         fromfile=rel or "（沒有正式卷綱）", tofile=rev, lineterm="", n=3))
-    return {"rel": rev, "official": rel, "diff": diff, "text": text}
+    from . import revision
+    blocks = revision.diff_blocks_full(old, text)
+    return {"rel": rev, "official": rel, "diff": diff, "text": text, "blocks": blocks,
+            "changes": sum(1 for b in blocks if b["type"] == "change")}
 
 
-def apply_revision(book_dir, no):
+def apply_revision(book_dir, no, choices=None):
     """把修訂草稿套回正式卷綱：備份正式檔、狀態改「已確認」、同步全書大綱，刪掉草稿。"""
     v = official(book_dir, no)
     if not v:
@@ -427,6 +432,11 @@ def apply_revision(book_dir, no):
     if not str(fm.get("chapter_range") or "").strip():
         raise project.ProjectError("修訂草稿沒有「章節範圍」，先補上第幾章到第幾章再套用。")
     dst = project.safe_path(book_dir, v["rel"])
+    old_text = project.read_text(dst) if os.path.isfile(dst) else ""
+    from . import revision
+    if choices:
+        text, _used, _kept = revision.apply_blocks_text(old_text, text, choices, full=True)
+        fm, _body = project.split_frontmatter(text)
     old_checked = ""
     if os.path.isfile(dst):
         try:
@@ -444,6 +454,8 @@ def apply_revision(book_dir, no):
         out_text = project.set_frontmatter_field(out_text, "volume_checked", old_checked)
     new_text, note = textguard.guard_text(book_dir, out_text)
     project.write_atomic(dst, new_text if new_text.endswith("\n") else new_text + "\n")
+    from . import upstream
+    upstream.stamp(book_dir, v["rel"])
     try:
         os.remove(src)
     except OSError:

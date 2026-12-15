@@ -1014,7 +1014,8 @@ def run_chapter_cards(c, p, system):
     # 小範圍（單批即可完成）：沿用原本 run_spec，只有本輪確實落盤部分章綱卻漏章時才自動補排（尊重閘門跳過）
     if total_ch <= batch_size:
         wrote_done = run_spec(c, p, spec_chapter_cards, system) or []
-        if total_ch <= 1 or not wrote_done:
+        wrote_cards = [x for x in wrote_done if _done_rel(x).startswith(layout.CHAPTER_CARDS + "/")]
+        if total_ch <= 1 or not wrote_cards:
             return
         written = {n for n in range(a, b + 1) if context.card_text(c.book, n)[1]}
         missing = [n for n in range(a, b + 1) if n not in written]

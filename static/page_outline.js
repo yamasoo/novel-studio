@@ -115,7 +115,7 @@
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯"))));
 
-    const formalVols = (v.volumes || []).filter((x) => x.lo && x.hi);
+    const formalVols = (v.volumes || []).filter((x) => x.kind !== "幕" && x.lo && x.hi);
     const lastVol = formalVols.length ? formalVols[formalVols.length - 1] : null;
     const nextSpan = lastVol ? Math.max(1, Number(lastVol.hi) - Number(lastVol.lo) + 1) : 10;
 

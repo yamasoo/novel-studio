@@ -202,6 +202,6 @@ class VolumeSyncTest(unittest.TestCase):
         self.assertTrue(warn and "1" in warn[0])          # 範圍對不上：只警告、不改
 
     def test_existing_volume_adds_bullet(self):
-        volume._sync_book_outline(self.book, 1, {"title": "x", "chapter_range": [1, 30]}, ["- Payoff at the end: proof"])
+        volume._sync_book_outline(self.book, 1, {"title": "x", "chapter_range": [1, 30]}, ["- Selling point of this volume: map mystery"])
         text = project.read_text(layout.path(self.book, layout.BOOK_OUTLINE))
-        self.assertIn("- Length: chapters 1-30\n- Payoff at the end: proof\n", text)
+        self.assertIn("- Length: chapters 1-30\n- Selling point of this volume: map mystery\n", text)

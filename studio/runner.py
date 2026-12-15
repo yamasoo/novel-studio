@@ -23,7 +23,7 @@ def studio_system(book_dir):
 
 IS_WIN = os.name == "nt"
 KEEP_FINISHED = 30      # 記憶體裡保留最近幾個「已結束」的任務；執行中的永遠保留（磁碟另有完整紀錄）
-_JOB_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+_JOB_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}\Z")
 
 _CLAUDE_ENV_ALLOW = {
     "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC",
@@ -340,7 +340,7 @@ class Runner:
         tools = list(cfg.get("allowed_tools") or [])
         if tools:
             cmd += ["--allowedTools"] + tools
-        if not any(str(t).strip().startswith("Bash") for t in tools):
+        if not any(str(t).strip().lower().startswith("bash") for t in tools):
             cmd += ["--disallowedTools", "Bash"]
         if self.plugin_dir and os.path.isdir(self.plugin_dir):
             # 工作台內建的 novel-* skills（不依賴 ~/.claude/skills）；非中文的書改用該語言的 plugin-<語言>/

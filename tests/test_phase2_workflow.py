@@ -127,6 +127,11 @@ class TestPhase2Workflow(unittest.TestCase):
             nxt = setup_flow.next_step(book)
             self.assertEqual(nxt["id"], "review_candidate")
             self.assertEqual(nxt["prefill"]["chapter"], 4)
+            # P1-2：即使之後觸發 record_done("volume") 寫出 progress 檔，舊書的 draft 核心與大綱仍不可倒退
+            setup_flow.record_done(book, "volume")
+            self.assertTrue(setup_flow.steps(book)[1]["done"])
+            self.assertTrue(setup_flow.steps(book)[2]["done"])
+            self.assertEqual(setup_flow.next_step(book)["id"], "review_candidate")
 
     def test_apply_revision_preserves_volume_checked_and_en_ja_drift_heads(self):
         with tempfile.TemporaryDirectory() as book:
@@ -221,6 +226,82 @@ class TestPhase2Workflow(unittest.TestCase):
             self.assertIsNone(contract.ensure(book))
             _write(book, "tracking/characters/主角.md", "---\nname: 主角\nlast_appearance: 第001章\n---\n受傷\n")
             self.assertEqual(contract.ensure(book), layout.CONTRACT)
+
+    def test_act_write_rebuilds_contract_before_first_llm_call(self):
+        """P1-1：驗證 native.act_write 實際呼叫 contract.ensure 且在第一次 c.call 之前把新事實送進上下文。"""
+        from studio import native
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, "outline/chapters/ch-0001.md", "---\nstatus: approved\n---\n# 第1章 停電\n## 情節點\n- 電梯停電\n")
+            _write(book, "tracking/foreshadowing.md", (
+                "---\ntype: foreshadowing\n---\n"
+                "| 編號 | 內容 | 埋設章 | 預計回收 | 最後提及 | 狀態 | 重要度 |\n"
+                "|---|---|---|---|---|---|---|\n"
+                "| F001 | 舊伏筆 | 第001章 | 第010章 | 第001章 | 已埋 | 高 |\n"
+            ))
+            contract.ensure(book)
+            # 改寫伏筆表新增 F009，但不手動呼叫 contract.ensure
+            _write(book, "tracking/foreshadowing.md", (
+                "---\ntype: foreshadowing\n---\n"
+                "| 編號 | 內容 | 埋設章 | 預計回收 | 最後提及 | 狀態 | 重要度 |\n"
+                "|---|---|---|---|---|---|---|\n"
+                "| F001 | 舊伏筆 | 第001章 | 第010章 | 第001章 | 已埋 | 高 |\n"
+                "| F009 | 神祕通行證 | 第001章 | 第010章 | 第001章 | 已埋 | 高 |\n"
+            ))
+            seen_prompts = []
+
+            class _Job:
+                def __init__(self):
+                    self.status = "running"
+                    self.result = ""
+                def emit(self, *a, **k):
+                    pass
+
+            class _Ctx:
+                def __init__(self):
+                    self.job = _Job()
+                    self.book = book
+                    self.plugin_dir = ""
+                    self.home = "."
+                    self.prov = {"type": "openai", "max_output": 4096}
+                    self.opts = {"reconcile_before_write": False, "goal_check_after_write": False, "recall": False, "style_retry": False}
+                    self.truncated = False
+                    self.checker = type("_Chk", (), {
+                        "fix_punct": staticmethod(lambda t: (t, 0)),
+                        "load_whitelist": staticmethod(lambda b: set()),
+                        "check_file": staticmethod(lambda p, w: {"問題": [], "總數": 0, "中文字數": 10}),
+                    })()
+                def sys(self):
+                    return "sys"
+                def budget(self, n):
+                    return 8000
+                def call(self, msgs, **kw):
+                    seen_prompts.append("\n".join(m.get("content", "") for m in msgs))
+                    return "# 第1章 停電\n正文內容。\n<<<匯報>>>\n完成。"
+                def save_messages(self, *a, **k):
+                    pass
+
+            native.act_write(_Ctx(), {"from": 1, "to": 1})
+            self.assertTrue(seen_prompts)
+            self.assertIn("F009", seen_prompts[0])
+
+    def test_apply_revision_respects_explicit_false_and_volume_checked_heading_only(self):
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, "outline/volumes/vol-01.md", (
+                "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: approved\nvolume_checked: true\n---\n# 舊卷綱\n"
+            ))
+            _write(book, "outline/drafts/vol-01.revision.md", (
+                "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: draft\nvolume_checked: false\n---\n# 新卷綱\n"
+            ))
+            volume.apply_revision(book, 1)
+            fm, _ = project.split_frontmatter(project.read_text(layout.path(book, "outline/volumes/vol-01.md")))
+            self.assertEqual(str(fm.get("volume_checked")).lower(), "false")
+
+            # 正文註記提到關鍵字（非標題行）不可誤判為已體檢
+            _write(book, "outline/volumes/vol-02.md", "---\nchapter_range: [11, 20]\n---\n# 第二卷\n註記：之後要記得做卷綱更新（第11–20章）。\n")
+            self.assertFalse(setup_flow._volume_checked(book, {"rel": "outline/volumes/vol-02.md", "lo": 11, "hi": 20}))
+
 
 
 

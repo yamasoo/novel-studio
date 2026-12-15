@@ -10,7 +10,7 @@ import shutil
 import time
 import urllib.parse
 
-from . import lang as lang_mod, prompts, context, fidelity, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
+from . import lang as lang_mod, prompts, context, contract, fidelity, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
 from . import layout
 
 DELIM = "<<<匯報>>>"
@@ -495,6 +495,14 @@ def _write_chunked(c, n, ctx_text, target, pts, pts_per_call, note, out_tok):
     return combined, last_msgs
 
 
+def _ensure_contract(c):
+    """寫章／改稿前檢查來源雜湊，必要時重建續寫合約（失敗只記錄日誌，不阻斷寫作）。"""
+    try:
+        contract.ensure(c.book)
+    except Exception as e:
+        c.job.emit("log", text="續寫合約更新失敗（沿用現有合約）：%s" % e)
+
+
 def act_write(c, p):
     a = int(p.get("from") or 0)
     b = int(p.get("to") or a)
@@ -509,10 +517,7 @@ def act_write(c, p):
     except (TypeError, ValueError):
         ppc = 0
     reports = []
-    try:
-        contract.ensure(c.book)
-    except Exception:
-        pass
+    _ensure_contract(c)
     for n in range(a, b + 1):
         if c.job.status == "cancelled":
             return
@@ -615,6 +620,7 @@ def act_write(c, p):
 
 
 def _rewrite(c, no, src_text, instruction, label):
+    _ensure_contract(c)
     target = max(project.count_chars(src_text), 500)
     out_tok = _out_tokens(c, target)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(src_text)),
@@ -1017,6 +1023,7 @@ def act_revise_notes(c, p):
     text = context.read(c.book, rel) if rel else ""
     if not text:
         raise NativeError("第%d章沒有可以修訂的稿子" % no)
+    _ensure_contract(c)
     out_tok = _out_tokens(c)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(text)),
                                                   include_craft=False,
@@ -1042,6 +1049,7 @@ def act_recover_continue(c, p):
         raise NativeError("這份恢復稿不屬於任何章節，無法續寫；可以直接複製內容使用。")
     no = int(no)
     partial = rec["text"]
+    _ensure_contract(c)
     out_tok = _out_tokens(c)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(partial)),
                                                   include_craft=False, prev_from_candidate=True,

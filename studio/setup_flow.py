@@ -104,27 +104,49 @@ def _status_kind(fm):
     return low
 
 
-def _progress_done(book_dir):
+def _load_progress(book_dir):
     p = layout.path(book_dir, PROGRESS_FILE)
     if not os.path.isfile(p):
-        return set()
+        return None
     try:
         with open(p, encoding="utf-8") as fh:
             data = json.load(fh) or {}
-        return set(data.get("done") or [])
+        return {"done": set(data.get("done") or []), "legacy": bool(data.get("legacy"))}
     except (OSError, ValueError):
-        return set()
+        return {"done": set(), "legacy": False}
+
+
+def _progress_done(book_dir):
+    prog = _load_progress(book_dir)
+    return prog["done"] if prog is not None else set()
 
 
 def record_done(book_dir, step_id):
-    """記錄已完成的開書步驟（只由寫入／採用動作呼叫，維持單調不倒退）。"""
+    """記錄已完成的開書步驟（只由寫入／採用動作呼叫，維持單調不倒退）。
+
+    若為既有舊書（尚無進度檔但已有正文），首次寫入時會同時記錄 `legacy: true`
+    與已達標的舊步驟，避免單一步驟觸發 record_done 後讓其餘 draft 步驟倒退（P1-2）。
+    """
     p = layout.path(book_dir, PROGRESS_FILE)
-    done = _progress_done(book_dir)
-    if step_id in done:
+    prog = _load_progress(book_dir)
+    if prog is None:
+        legacy = _has_text(book_dir)
+        done = set()
+        if legacy:
+            for sid, rel, lmin in (("concept", CORE, 120), ("master", MASTER, 500)):
+                if _filled(_read(book_dir, rel), lmin):
+                    done.add(sid)
+    else:
+        legacy = prog["legacy"]
+        done = set(prog["done"])
+    if step_id in done and prog is not None:
         return
     done.add(step_id)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    project.write_atomic(p, json.dumps({"done": sorted(done)}, ensure_ascii=False, indent=2) + "\n")
+    payload = {"done": sorted(done)}
+    if legacy:
+        payload["legacy"] = True
+    project.write_atomic(p, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def _filled(text, min_chars):
@@ -136,24 +158,21 @@ def _filled(text, min_chars):
 
 
 def _doc_done(book_dir, rel, legacy_min, step_id=None):
-    """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；舊書相容過渡。
-
-    舊書（已有正文且尚未建立 .studio/setup-progress.json）其舊範本原本就帶 status: draft，
-    對這類舊書的 draft 退回實質字數門檻，避免升級後下一步倒退或架空候選稿提示（P1-B）。
-    """
+    """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；舊書相容過渡。"""
     text = _read(book_dir, rel)
     if text is None:
         return False
     fm, body = project.split_frontmatter(text)
     chars = _real_chars(body)
-    prog_exists = os.path.isfile(layout.path(book_dir, PROGRESS_FILE))
-    if step_id and step_id in _progress_done(book_dir) and chars >= 10:
+    prog = _load_progress(book_dir)
+    if prog is not None and step_id and step_id in prog["done"] and chars >= 10:
         return True
     st = _status_kind(fm)
     if st == "approved":
         return chars >= 10
     if st == "draft":
-        if not prog_exists and _has_text(book_dir):
+        is_legacy = prog["legacy"] if prog is not None else _has_text(book_dir)
+        if is_legacy:
             return chars >= legacy_min
         return False
     return chars >= legacy_min
@@ -301,16 +320,18 @@ def volume_state(book_dir):
     }
 
 
-_DRIFT_HEAD_MARKS = ("卷綱更新草稿", "卷綱更新（", "Volume outline update (", "巻プロットの更新（")
+_DRIFT_HEAD_RE = re.compile(
+    r"(?m)^#{1,3}\s*(?:卷綱更新草稿|卷綱更新（|Volume outline update \(|巻プロットの更新（)"
+)
 
 
 def _volume_checked(book_dir, vol):
-    """這一卷做過卷末體檢了嗎：語言中立 frontmatter `volume_checked`、三語檔尾更新標題，或範圍重疊的體檢草稿。"""
+    """這一卷做過卷末體檢了嗎：語言中立 frontmatter `volume_checked`、三語行首更新標題，或範圍重疊的體檢草稿。"""
     text = _read(book_dir, vol["rel"]) if vol.get("rel") else None
     if text:
         fm, _ = project.split_frontmatter(text)
         vc = str((fm or {}).get("volume_checked") or "").strip().lower()
-        if vc in ("true", "yes", "1") or any(m in text for m in _DRIFT_HEAD_MARKS):
+        if vc in ("true", "yes", "1") or _DRIFT_HEAD_RE.search(text):
             return True
     lo, hi = vol.get("lo"), vol.get("hi")
     if lo and hi:

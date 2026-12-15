@@ -87,24 +87,27 @@ def _safe_host(host):
     return h if h in _LOOPBACK_HOSTS else "127.0.0.1"
 
 
+def _safe_int(val, default=0):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def _migrate_config_security(cfg):
     """一次性安全遷移（P1-C）：收緊舊版 config.json 預設的 acceptEdits／Bash 授權與舊伏筆門檻 10。"""
-    if int(cfg.get("security_migration_v") or 0) >= 1:
+    if _safe_int(cfg.get("security_migration_v"), 0) >= 1:
         return False
-    changed = False
     if cfg.get("permission_mode") == "acceptEdits":
         cfg["permission_mode"] = "default"
-        changed = True
     tools = list(cfg.get("allowed_tools") or [])
-    cleaned = [t for t in tools if not str(t).strip().startswith("Bash")]
+    cleaned = [t for t in tools if not str(t).strip().lower().startswith("bash")]
     if cleaned != tools:
         cfg["allowed_tools"] = cleaned or ["Skill"]
-        changed = True
-    if int(cfg.get("stale_foreshadow") or 0) == 10:
+    if _safe_int(cfg.get("stale_foreshadow"), 0) == 10:
         cfg["stale_foreshadow"] = project.STALE_FORESHADOW_CHAPTERS
-        changed = True
     cfg["security_migration_v"] = 1
-    return changed
+    return True
 
 
 def load_config():
@@ -297,7 +300,11 @@ async def set_config(req: Request):
               "pipeline_profile", "pipeline_style_check", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
               "autopilot_every", "autopilot_stop_must", "autopilot_stop_style"):
         if k in body:
-            CONFIG[k] = body[k]
+            if k == "allowed_tools" and not body.get("allow_bash_explicit"):
+                cleaned = [t for t in (body[k] or []) if not str(t).strip().lower().startswith("bash")]
+                CONFIG[k] = cleaned or ["Skill"]
+            else:
+                CONFIG[k] = body[k]
     if "pipeline_providers" in body:
         CONFIG["pipeline_providers"] = pipeline.clean_step_providers(body.get("pipeline_providers"), provider_ids())
     if "port" in body:
@@ -3080,8 +3087,12 @@ async def start_job(book_id: str, req: Request):
     body = await req.json()
     action = body.get("action", "free")
     resume = body.get("resume")
-    if resume and not runner_mod.is_valid_job_id(str(resume)):
-        raise HTTPException(400, "無效的接續任務編號")
+    if resume not in (None, ""):
+        resume = str(resume)
+        if not runner_mod.is_valid_job_id(resume):
+            raise HTTPException(400, "無效的接續任務編號")
+    else:
+        resume = None
     prov = get_provider(body.get("provider"))
     if resume and body.get("resume_provider") and body["resume_provider"] != prov["id"]:
         prov = get_provider(body["resume_provider"])   # 接續對話一定用原本的執行者

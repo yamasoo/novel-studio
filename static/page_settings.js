@@ -14,8 +14,8 @@
 
   const EFFORT_LABEL = { off: "關閉", low: "低", medium: "中", high: "高", max: "最高" };
   const PERM_OPTIONS = [
-    ["acceptEdits", "acceptEdits：可自動讀寫書目錄內的檔案（建議）"],
     ["default", "default：需要權限的動作會被拒絕"],
+    ["acceptEdits", "acceptEdits：可自動讀寫書目錄內的檔案（建議）"],
     ["bypassPermissions", "bypassPermissions：全部放行（風險較高）"],
   ];
 
@@ -550,7 +550,7 @@
             autopilot_stop_must: parseInt(apsmInput.value, 10) || 1,
             autopilot_stop_style: parseFloat(apssInput.value) || 2.4,
             pipeline_providers: Object.fromEntries(Array.from(document.querySelectorAll("#c-pprov select")).map((x) => [x.dataset.step, x.value])),
-            stale_foreshadow: parseInt(sfInput.value, 10) || 10, stale_character: parseInt(scInput.value, 10) || 15, create_library: true,
+            stale_foreshadow: Math.max(1, parseInt(sfInput.value, 10) || 20), stale_character: Math.max(1, parseInt(scInput.value, 10) || 15), create_library: true,
             port: parseInt(portInput.value, 10) || r.port,
           },
         });

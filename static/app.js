@@ -1696,7 +1696,7 @@ const Panel = {
             }, "前往大綱頁 →"),
             FE.h("button", {
               class: "primary sm",
-              onclick: () => { Panel.closeForm(); Panel.openForm("volume_draft", { volume: 1, from: 1, to: 20 }); },
+              onclick: () => { Panel.closeForm(); Panel.openForm("volume_draft", { volume: 1, from: 1, to: 10 }); },
             }, "下一步：開第一卷"))));
       }
     }

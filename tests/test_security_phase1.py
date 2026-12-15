@@ -40,7 +40,7 @@ class TestPhase1Security(unittest.TestCase):
         self.assertEqual(env.get("PYTHONIOENCODING"), "utf-8")
 
     def test_job_id_traversal_blocked(self):
-        for bad in ("..\\..\\outside", "../secrets", "a/b", "a\\b", "", "x" * 65, "id.json"):
+        for bad in ("..\\..\\outside", "../secrets", "a/b", "a\\b", "", "x" * 65, "id.json", "abc\n"):
             self.assertFalse(runner.is_valid_job_id(bad), msg=bad)
         for good in ("20261215-140000-abcdef", "job_123"):
             self.assertTrue(runner.is_valid_job_id(good), msg=good)
@@ -135,6 +135,11 @@ class TestPhase1Security(unittest.TestCase):
         old_cfg["allowed_tools"] = ["Skill", "Bash(python:*)"]
         self.assertFalse(app_mod._migrate_config_security(old_cfg))
         self.assertEqual(old_cfg["allowed_tools"], ["Skill", "Bash(python:*)"])
+        # 非數字版本與小寫 bash 也不拋 ValueError
+        weird_cfg = {"security_migration_v": "oops", "allowed_tools": ["Skill", "bash(python:*)"], "stale_foreshadow": "bad"}
+        self.assertTrue(app_mod._migrate_config_security(weird_cfg))
+        self.assertEqual(weird_cfg["allowed_tools"], ["Skill"])
+        self.assertEqual(weird_cfg["security_migration_v"], 1)
 
     def test_load_messages_blocks_traversal(self):
         import tempfile

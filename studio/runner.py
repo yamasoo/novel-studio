@@ -98,6 +98,35 @@ def _settle_ai_writes(book_dir, before):
             project.write_atomic(p, new)
 
 
+def _clean_cards_before(book_dir):
+    """AI 寫檔前「上游還對得上」的章綱清單（Claude Code 回寫自動登記名詞／角色後，不該害它們跳 stale）。"""
+    from . import cards, upstream
+    idx = upstream.Index(book_dir)
+    out = []
+    for rel in upstream.all_rels(book_dir):
+        if not cards.is_card(rel):
+            continue
+        chk = idx.check(rel)
+        if chk and chk["recorded"] and not chk["stale"]:
+            out.append(rel)
+    return out
+
+
+def _rebase_clean_cards(book_dir, clean_before):
+    from . import project, upstream
+    if not clean_before:
+        return
+    idx = upstream.Index(book_dir)
+    for rel in clean_before:
+        p = layout.path(book_dir, rel)
+        if not os.path.isfile(p):
+            continue
+        text = project.read_text(p)
+        new = idx.stamp_text(rel, text)
+        if new != text:
+            project.write_atomic(p, new)
+
+
 class ClaudeOnceError(Exception):
     pass
 
@@ -430,6 +459,7 @@ class Runner:
             # 透過 cmd.exe 執行的批次檔：每個參數都加引號，避免 ( ) * 等字元被誤解
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
         before_docs = _doc_snapshot(job.book_dir)
+        before_clean_cards = _clean_cards_before(job.book_dir)
         try:
             job.proc = subprocess.Popen(cmd, cwd=job.book_dir, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
@@ -481,6 +511,7 @@ class Runner:
         if job.status == "done":
             try:
                 _settle_ai_writes(job.book_dir, before_docs)
+                _rebase_clean_cards(job.book_dir, before_clean_cards)
             except Exception as e:
                 job.emit("log", text="收尾（章綱狀態／上游雜湊）失敗：%s" % e)
         if job.after and job.status == "done":

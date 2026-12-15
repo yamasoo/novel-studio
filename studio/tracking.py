@@ -194,6 +194,17 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
     label = chapter_label(no)
     log = []
     lang = lang_mod.book_lang(book_dir)
+    # 回寫的自動登記（名詞表新列、新角色檔）會改到章綱的上游來源；先記下『回寫前還是乾淨的章綱』，
+    # 回寫完再把它們的 upstream_hash 重記為基準，避免寫完一章就全部跳「上游已變更」。
+    # 回寫前就已經 stale 的章綱不動（不掩蓋真正的上游變更）。
+    from . import upstream as _upstream
+    _idx0 = _upstream.Index(book_dir)
+    _clean_cards = []
+    for _f in project._scan_dir(layout.path(book_dir, layout.CHAPTER_CARDS)).values():
+        _rel = layout.CHAPTER_CARDS + "/" + _f
+        _c = _idx0.check(_rel)
+        if _c and _c["recorded"] and not _c["stale"]:
+            _clean_cards.append(_rel)
     from . import trackjson
     trackjson.sync(book_dir)            # 先讓 .md 與 JSON 一致（只在 JSON 改過時重寫 .md；沒有 JSON 的補上）
     data, note = textguard.guard_data(book_dir, data)
@@ -345,6 +356,16 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
         if t2 != t:
             _write(p, t2)
             log.append("章綱狀態→已寫")
+    if _clean_cards:
+        idx = _upstream.Index(book_dir)
+        for rel in _clean_cards:
+            p = layout.path(book_dir, rel)
+            if not os.path.isfile(p):
+                continue
+            t = project.read_text(p)
+            nt = idx.stamp_text(rel, t)
+            if nt != t:
+                project.write_atomic(p, nt)
     return log
 
 

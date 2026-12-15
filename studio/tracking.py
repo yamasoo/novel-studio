@@ -19,6 +19,10 @@ SUMMARY_KEYS = (("what_happened", "發生了什麼"), ("situation_change", "局�
 STATE_KEYS = (("current_position", "目前位置"), ("main_progress", "主線進度"), ("present_characters", "在場角色"),
               ("next_chapter_promises", "下一章承諾"), ("long_term_constraints", "長期約束"),
               ("continuity_risks", "連續性風險"), ("active_foreshadowing", "活躍伏筆"))
+# 回寫只更新「本章快照」的六欄；長期約束（不可變更事實）由作者維護，從舊檔原樣保留。
+STATE_SNAPSHOT_KEYS = tuple((k, label) for k, label in STATE_KEYS if k != "long_term_constraints")
+STATE_FACTS_HEAD = {"zh-TW": "不可變更事實", "en": "Immutable facts", "ja": "変更不可の事実"}
+STATE_SNAPSHOT_HEAD = {"zh-TW": "本章快照", "en": "Chapter snapshot", "ja": "本章のスナップショット"}
 CHAR_KEYS = (("identity", "身分"), ("location", "位置"), ("goal", "目標"), ("physical_state", "身體狀態"),
              ("emotional_state", "情緒狀態"), ("abilities_resources", "能力與資源"), ("relationship_changes", "關係變化"),
              ("known_secrets", "知道的秘密"), ("unfinished_business", "未了結的事"))
@@ -167,6 +171,24 @@ def chapter_label(no):
     return "第%03d章" % int(no)
 
 
+def _state_head(mapping, lang):
+    return mapping.get(sections.write_lang(lang), mapping["zh-TW"])
+
+
+def _state_facts_body(path, lang):
+    """狀態卡「不可變更事實」的原文：新段落優先，舊格式沿用「長期約束」段；都沒有就用預設。
+    只去掉段落頭尾空行，段內文字（含註解、列點）原樣保留。"""
+    default = "- %s\n" % sections.none(lang)
+    if not os.path.isfile(path):
+        return default
+    text = project.read_text(path)
+    alts = "|".join(re.escape(x) for x in STATE_FACTS_HEAD.values())
+    m = re.search(r"(?mi)^##[ \t]*(?:%s)[ \t]*$\n?(.*?)(?=^#{1,2}[ \t]|\Z)" % alts, text, re.S)
+    body = m.group(1) if m else sections.find(text, "state-card", "long_term_constraints")
+    body = body.strip("\n")
+    return (body + "\n") if body.strip() else default
+
+
 def apply_writeback(book_dir, no, title, chars, data, revision=False):
     """回寫一章的追蹤資料。data 是英文鍵（jsonkeys.to_keys 換過）。回傳變更摘要（給匯報用）。"""
     label = chapter_label(no)
@@ -191,9 +213,12 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
     sc = data.get("state_card") or {}
     if sc and not revision:
         p = layout.path(book_dir, layout.STATE_CARD)
+        facts = _state_facts_body(p, lang)        # 先讀舊檔，再整份改寫成新格式
         text = "---\ntype: state-card\nupdated_through: %s\n---\n\n# %s\n" % (fmkeys.ch_value(label), sections.title("state-card", lang))
-        for i, (k, _) in enumerate(STATE_KEYS, 1):
-            text += "\n## %d. %s\n" % (i, sections.label("state-card", k, lang))
+        text += "\n## %s\n%s" % (_state_head(STATE_FACTS_HEAD, lang), facts)
+        text += "\n## %s\n" % _state_head(STATE_SNAPSHOT_HEAD, lang)
+        for k, _ in STATE_SNAPSHOT_KEYS:
+            text += "\n### %s\n" % sections.label("state-card", k, lang)
             items = _lines(sc.get(k))
             text += "".join("- %s\n" % x for x in items) if items else "- %s\n" % sections.none(lang)
         _write(p, text)

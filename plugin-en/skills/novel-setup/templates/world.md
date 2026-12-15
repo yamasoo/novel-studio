@@ -19,8 +19,16 @@ status: draft
 ## Costs and limits
 <!-- The stronger the ability, the clearer the limits must be. A setting with no cost makes conflict collapse -->
 
-## When the reader learns it
-<!-- Which rules are explained from the opening, which are held back until later -->
+## Information reveal ladder
+<!-- Layer what the reader learns and when, then reveal in that order; never spoil early. One or two lines per tier, write "none" for an empty tier. Example:
+- Told from the opening: the basic rules of the world and the lead's situation (e.g. cultivation has nine grades)
+- Revealed mid-story: rules first hinted at, confirmed halfway (e.g. the true cost of crossing grades)
+- Revealed only at the end: setting tied to the ending or a big reversal; plant clues but no answers (e.g. where the other half of the pendant came from)
+- Never told: author-level logic the text never explains (e.g. the ultimate source of power) -->
+- Told from the opening:
+- Revealed mid-story:
+- Revealed only at the end:
+- Never told:
 
 ## Relevance to the plot
 <!-- At which plot points this setting will be used -->

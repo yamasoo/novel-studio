@@ -450,6 +450,14 @@
 
     if (tab === "candidate" && acceptBtn) {
       acceptBtn.onclick = async () => {
+        // 這份候選稿的審查還有「必須修」時，先多問一次；不阻擋，沒有就不多問
+        let must = 0;
+        try {
+          const rec = (await FE.api(B("/review/" + no), { signal })).review;
+          if (rec && rec.path === (cur && cur[2]) && Array.isArray(rec.items))
+            must = rec.items.filter((x) => x.severity === "必須修").length;
+        } catch (e) { /* 讀不到審查結果時照常採用 */ }
+        if (must && !(await FE.confirm(`這章審查還有 ${must} 條『必須修』意見。要先採用嗎？（之後仍可回來修訂）`))) return;
         if (!(await FE.confirm(`採用第${no}章？候選稿會移到正文，並請 ${Panel.provName()} 回寫追蹤資料。`))) return;
         try {
           const r = await FE.api(B("/candidate/" + no + "/accept?provider=" + enc(stepProv("accept"))), { method: "POST", signal });

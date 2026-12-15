@@ -24,6 +24,71 @@
     return /^(前後|左右)/.test(rest) ? n + 2 : n;
   }
 
+  // ---------------------------------------------------------------- 伏筆列的一鍵操作
+  // 直接改 tracking/foreshadowing.md：先用既有的 GET /file 拿 mtime，再 PUT /file 存回（後端會同步 .json）。
+  // 只換目標列的那一格，其他列與表格前後文字原樣。
+  const FS_COLS = {
+    id: ["編號", "ID", "番号", "id"],
+    planned_payoff: ["預計回收", "Planned payoff", "回収予定", "planned_payoff"],
+    status: ["狀態", "Status", "状態", "status"],
+  };
+
+  // 「預計回收」→ 章號（中文「第N章」與英文「Ch. N」都認；「起推進」「呼應」不算）
+  function payoffNo(s) {
+    const t = String(s || "").trim();
+    let m = t.match(/^第\s*(\d+)\s*(?:章)?(?:\s*[～~\-–至到]\s*第?\s*(\d+))?\s*章([\s\S]*)$/);
+    if (m) {
+      if (/^(起|開始|呼應|推進|再|埋|提及)/.test(m[3].trim())) return null;
+      return parseInt(m[2] || m[1], 10);
+    }
+    m = t.match(/^(?:ch(?:apter)?\.?|ch-)\s*(\d+)(?:\s*[-–~]\s*(?:ch\.?\s*)?(\d+))?([\s\S]*)$/i);
+    if (m) {
+      if (/^(advance|advancing|echo|mention|from)/i.test(m[3].trim())) return null;
+      return parseInt(m[2] || m[1], 10);
+    }
+    return null;
+  }
+  const fsChapterLabel = (n) => (bookLang() === "en" ? "Ch. " + n : "第" + n + "章");
+  const fsDropped = () => ({ en: "dropped", ja: "破棄" }[bookLang()] || "廢棄");
+
+  // 找到檔案裡第一張表；回傳 { lines, start, end, headers, cells(line) }
+  function firstMdTable(text) {
+    const lines = text.split("\n");
+    const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((s) => s.trim());
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (!lines[i].trim().startsWith("|") || !/^\s*\|[\s:\-|]+\|\s*$/.test(lines[i + 1])) continue;
+      let j = i + 2;
+      while (j < lines.length && lines[j].trim().startsWith("|")) j++;
+      return { lines, start: i + 2, end: j, headers: cells(lines[i]), cells };
+    }
+    return null;
+  }
+  function colOf(headers, labels) {
+    const want = labels.map((x) => x.toLowerCase());
+    return headers.findIndex((h) => want.includes(String(h).trim().toLowerCase()));
+  }
+  // 只改 id 那一列、key 那一格；找不到回 null
+  function setFsCell(text, id, key, value) {
+    const t = firstMdTable(text);
+    if (!t) return null;
+    const ic = colOf(t.headers, FS_COLS.id), vc = colOf(t.headers, FS_COLS[key]);
+    if (ic < 0 || vc < 0) return null;
+    for (let i = t.start; i < t.end; i++) {
+      const parts = t.cells(t.lines[i]);
+      if (parts[ic] !== String(id)) continue;
+      parts[vc] = value;
+      t.lines[i] = "| " + parts.join(" | ") + " |";
+      return t.lines.join("\n");
+    }
+    return null;
+  }
+  async function writeFsCell(id, key, value, signal) {
+    const f = await FE.api(B("/file?path=" + enc(LAYOUT.FORESHADOWING)), { signal });
+    const text = setFsCell(f.text, id, key, value);
+    if (text == null) throw new Error("找不到這條伏筆或表格欄位；請直接編輯伏筆表。");
+    await FE.api(B("/file"), { method: "PUT", body: { path: LAYOUT.FORESHADOWING, text, mtime: f.mtime }, signal });
+  }
+
   // headers：表頭字串（列以表頭為鍵），或後端 tables.columns() 的 {key, label}（列以英文鍵為鍵、表頭顯示 label）
   function tableNode(id, headers, rows, opts) {
     const o = opts || {};
@@ -231,8 +296,33 @@
         body = h("div", { class: "card empty" }, h("div", { class: "big" }, "⟲"), "還沒有伏筆紀錄。寫完章節後 Claude 會自動登記。");
       } else {
         const hideBox = h("input", { type: "checkbox", id: "hide-done", checked: true });
+        const fsOps = (r) => {
+          if (["已回收", "廢棄"].includes(r.status)) return h("span", { class: "muted small" }, "已結束");
+          const postpone = async () => {
+            const n = payoffNo(r.planned_payoff);
+            const next = n ? n + 10 : latest + 1 + 20;   // 沒寫就填「下一章再加 20 章」
+            const from = n ? String(r.planned_payoff || "") : "尚未排定";
+            if (!(await FE.confirm(`把 ${r.id} 的預計回收往後延？\n${from} → ${fsChapterLabel(next)}\n（伏筆沒有「延後」狀態，改的是「預計回收」欄）`))) return;
+            try {
+              await writeFsCell(r.id, "planned_payoff", fsChapterLabel(next), signal);
+              FE.toast(`已延後 ${r.id}：預計回收 ${fsChapterLabel(next)}（伏筆沒有「延後」狀態，已往後挪 10 章）`, "ok");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          };
+          const drop = async () => {
+            if (!(await FE.confirm(`把 ${r.id}「${r.content || ""}」標成「廢棄」？\n之後不再提醒這條伏筆，需要時仍可改回來。`))) return;
+            try {
+              await writeFsCell(r.id, "status", fsDropped(), signal);
+              FE.toast(`已把 ${r.id} 標成廢棄`, "ok");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          };
+          return h("span", { class: "row", style: "gap:4px" },
+            h("button", { class: "sm", type: "button", onclick: postpone }, "延後"),
+            h("button", { class: "sm danger", type: "button", onclick: drop }, "廢棄"));
+        };
         // 列是英文鍵（studio/tables.py），表頭用 columns 的 label
-        const table = tableNode("fs-table", d.foreshadow.columns, rows, {
+        const table = tableNode("fs-table", d.foreshadow.columns.concat([{ key: "__ops", label: "操作" }]), rows, {
           rowClass: (r) => {
             const done = ["已回收", "廢棄"].includes(r.status);
             const last = chn(r.last_seen) || chn(r.planted_in);
@@ -240,7 +330,8 @@
             const stale = !done && ((["高", "中"].includes(r.priority) && last && latest - last > d.stale_foreshadow) || (due && latest > due));
             return (done ? "dim done " : "") + (stale ? "hl" : "");
           },
-          cell: (r, x) => (x.key === "status" ? statusBadgeNode(r.status) : r[x.key]),
+          cell: (r, x) => (x.key === "status" ? statusBadgeNode(r.status)
+            : x.key === "__ops" ? fsOps(r) : r[x.key]),
         });
         body = FE.section("伏筆", {
           color: "warn", id: "ns-trk-fs",

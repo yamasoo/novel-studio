@@ -560,6 +560,11 @@ def render_core(c, title):
 
 
 CN_VOL = "一二三四五六七八九十"
+VOL_STRUCT_HEADS = {
+    "zh-TW": ("中點反轉章", "最低點", "高潮章"),
+    "en": ("Midpoint reversal chapter", "Low point", "Climax chapter"),
+    "ja": ("中点反転章", "最低点", "クライマックス章"),
+}
 
 
 def _vol_name(i):
@@ -589,10 +594,16 @@ def render_outline(book, vols, arcs):
             j + 1, _v(u.get("name")), _clean(u.get("chapter_range")), _v(u.get("starting_situation")), _v(u.get("conflict")),
             _v(u.get("mini_climax")), _v(u.get("outcome_cost"))) for j, u in enumerate(units)) or unknown()
         arcs_in = [x for x in arcs if x["start"] <= b and x["end"] >= a]
+        # 結構節點：欄位名先照書的語言寫好（sections.localize 不認得的欄位會原樣保留）
+        lang = prompts.cur_lang()
+        heads = VOL_STRUCT_HEADS.get(lang, VOL_STRUCT_HEADS["zh-TW"])
+        sep = ": " if lang == "en" else "："
+        nodes = "".join("- %s%s%s\n" % (h, sep, _v(v.get(k))) for h, k in
+                        zip(heads, ("midpoint_reversal_chapter", "low_point", "climax_chapter")))
         vt = ("---\ntype: volume-outline\ntitle: %s\nchapter_range: %s\nstatus: draft\nsource: 從正文反推\n---\n\n# 卷綱：%s\n\n## 卷契約\n- 本卷賣點：%s\n"
-              "- 主角本卷目標：%s\n- 本卷對手：%s\n- 卷末兌現：%s\n- 卷末新鉤子：%s\n\n## 本卷摘要\n%s\n\n## 劇情單元\n\n%s\n\n## 人物弧線\n%s\n") % (
+              "- 主角本卷目標：%s\n- 本卷對手：%s\n- 卷末兌現：%s\n- 卷末新鉤子：%s\n%s\n## 本卷摘要\n%s\n\n## 劇情單元\n\n%s\n\n## 人物弧線\n%s\n") % (
             nm, fmkeys.range_value(a, b), nm, unknown(), _v(v.get("volume_goal")), _v(v.get("main_opponent")), _v(v.get("volume_climax")),
-            _v(v.get("volume_new_hook")), "\n\n".join(x.get("segment_summary", "") for x in arcs_in) or unknown(), ut,
+            _v(v.get("volume_new_hook")), nodes, "\n\n".join(x.get("segment_summary", "") for x in arcs_in) or unknown(), ut,
             "\n".join("- " + _v(x) for x in (v.get("character_arcs") or [])) or "- " + unknown())
         files.append((layout.volume_file(i + 1), vt))
     if _flag(book):

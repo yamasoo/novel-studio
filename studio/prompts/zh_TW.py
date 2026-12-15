@@ -233,7 +233,6 @@ T.update({
         "    \"main_progress\": [\"走到哪一步：…\", \"下一個目標：…\"],\n"
         "    \"present_characters\": [\"角色名：一句近況\"],\n"
         "    \"next_chapter_promises\": [\"…\"],\n"
-        "    \"long_term_constraints\": [\"…\"],\n"
         "    \"continuity_risks\": [\"…\"],\n"
         "    \"active_foreshadowing\": [\"F001 一句說明\"]\n"
         "  },\n"
@@ -258,7 +257,7 @@ T.update({
         "  \"report\": \"給作者的白話匯報，2～5 句：這章更新了哪些追蹤資料、有什麼要作者注意\"\n"
         "}\n"
         "規則：\n"
-        "- state_card 是本章結束後的「現在」狀態，七欄都要給完整內容（會整份覆寫），過時的內容拿掉。\n"
+        "- state_card 是本章結束後的「現在」快照，六欄都要給完整內容（本章快照會整份改寫），過時的內容拿掉；長期約束（不可變更事實）由作者維護，不要輸出，工作台會原樣保留。\n"
         "- characters 只列本章有登場或有變化的角色；「known_secrets」只寫角色在故事裡已經知道的事。\n"
         "- foreshadow 與 timeline 只列本章新增或有變動的列，既有列要保留原編號。\n"
         "- reader 是讀者認知帳本：本章讓讀者開始等答案的事記「懸念」、讓讀者誤以為的事記「誤認」、讀者新知道且會影響後續閱讀的關鍵資訊記「已知」；本章揭曉或澄清了舊的懸念、誤認，就用原編號填「resolved_in」。作者真相沒有把握就留空，不要自己編答案。\n"
@@ -448,7 +447,7 @@ T.update({
     "task_concept": "做故事核心診斷，用方法第六節的格式在匯報裡給作者看（最小骨架、賣點、故事引擎、建議篇幅、缺口與建議）。{note}\n同時更新 bible/story-core.md（輸出完整檔案）：把作者已說過或已確認的內容填進對應欄位並移除該欄位的 <!-- … --> 範本註解；尚未確認的提案寫在匯報裡，不要寫進檔案。",
     "task_master_outline": "規劃全書大綱。先給作者看分卷總覽（每卷：篇幅、目標、對手、卷末變化、大高潮），作者確認後再輸出 outline/book.md 完整檔案。不要輸出或改動 tracking/ 底下的追蹤檔。需要的角色或設定不存在時，列出來問作者，不要自己定案。{note}",
     "task_volume_outline": "規劃第{v}卷的卷綱。先給作者看卷契約和劇情單元總覽（一個單元一段），作者確認後再輸出 {file} 完整檔案。已經寫成正文的部分要接得上狀態卡與伏筆。{note}",
-    "task_volume_draft": "寫第{v}卷（第{a}～{b}章）的卷綱草稿：直接輸出 {file}（frontmatter：type: volume-outline、title、chapter_range: [{a}, {b}]、status: draft），內容要有卷契約（賣點、目標、對手、卷末兌現、新鉤子）與劇情單元表（每個單元：起點、衝突、小高潮、結果）。這是交給作者看過再決定的草稿：不要寫正式卷綱，也不要改別的檔案。{note}",
+    "task_volume_draft": "寫第{v}卷（第{a}～{b}章）的卷綱草稿：直接輸出 {file}（frontmatter：type: volume-outline、title、chapter_range: [{a}, {b}]、status: draft），內容要有卷契約（賣點、目標、對手、卷末兌現、新鉤子、中點反轉章、最低點、高潮章）與劇情單元表（每個單元：起點、衝突、小高潮、結果）。這是交給作者看過再決定的草稿：不要寫正式卷綱，也不要改別的檔案。{note}",
     "task_volume_revise": "修訂第{v}卷（第{a}～{b}章）的卷綱：讀現有正式卷綱、全書大綱、章綱清單、狀態卡與伏筆，保留已寫正文對得上的內容，只改需要改的地方；直接輸出完整檔案到 {file}（frontmatter：type: volume-outline、title、chapter_range: [{a}, {b}]、status: draft）。不要改正式卷綱或其他檔案。{note}",
     "contract_rule": "續寫合約列出的事實優先於大綱與任何安排：不能讓已退場的角色重新登場、不能提前說破「未揭示」的秘密；合約與大綱衝突時以合約為準，並在匯報說明。",
     "task_cards_auto": "寫第{a}～{b}章的章綱，直接為每一章輸出一個 outline/chapters/ch-NNNN.md（章號補零到四位數，例如 ch-0001.md，照範本，四問、情節點、伏筆操作、禁止事項、章末鉤子都要填；frontmatter 的 status 填「approved」）。依卷綱與前一章章綱接續；回收重要伏筆、新的大反轉或新角色時，選最保守、和既有設定一致的做法，在匯報列出。{note}",

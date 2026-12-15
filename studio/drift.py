@@ -294,6 +294,8 @@ def findings(d, lang="zh-TW"):
 def report_md(book_dir, d=None, title=None, lang="zh-TW"):
     d = d or drift(book_dir)
     t = _t(lang)
+    if d.get("error"):
+        return t["no_text"]
     a, b = d["range"]
     L = [t["title"] % (a, b, d["chapters"]), ""]
     fs = findings(d, lang)
@@ -325,6 +327,8 @@ def llm_pass(prov, book_dir, d, max_chars=4000):
     要求更嚴），並把回覆片段放進錯誤訊息，方便判斷是「空回覆」還是「回傳了散文」。
     """
     from . import providers
+    if d.get("error"):
+        return {"error": d["error"]}
     a, b = d["range"]
     P = prompts.cur()          # 呼叫端已經 set_lang(書的語言)
     volume = contract.volume_outline(book_dir, a) or ""

@@ -252,7 +252,7 @@ def drift_report(book_id: str, from_: int = Query(None, alias="from"), to: int =
     ui = lang if lang in drift.T else "zh-TW"
     fs = drift.findings(info, ui)
     return {"report": drift.report_md(d, info, lang=ui), "findings": fs,
-            "range": info["range"], "count": len(fs)}
+            "range": info.get("range") or [], "count": len(fs)}
 
 
 async def drift_plan(book_id: str, req: Request):

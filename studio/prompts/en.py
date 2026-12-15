@@ -219,7 +219,7 @@ Copy the JSON keys exactly as written. For fields with listed options (such as p
     "active_foreshadowing": ["F001 one-line description"]
   },
   "foreshadow": [
-    {"id": "existing ID; write new for a new foreshadowing", "content": "…", "planted_in": "Ch. N", "planned_payoff": "the chapter in which you intend to pay it off, written only as Ch. N; leave empty if not decided (chapters that merely advance or echo it do not go here)", "last_seen": "Ch. N", "status": "planted|developing|paid off|dropped", "priority": "high|medium|low"}
+    {"id": "existing ID; write new for a new foreshadowing", "content": "…", "planted_in": "Ch. N", "planned_payoff": "target payoff chapter (Ch. N) or rough volume (Vol. N); leave empty if not decided yet (chapters that merely advance or echo it do not go here)", "last_seen": "Ch. N", "status": "planted|developing|paid off|dropped", "priority": "high|medium|low"}
   ],
   "timeline": [
     {"id": "existing ID; write new for a new event", "story_time": "…", "what_really_happened": "the author's truth: …", "reader_knows_now": "…", "revealed_in": "Ch. N, or not revealed", "related_characters": "…"}
@@ -333,7 +333,19 @@ Pick severity and category from the listed options. Rules: every item needs grou
             {"key": "title", "q": "Keep the folder name as the title, or pick another one?", "options": [
                 {"id": "A", "label": "Keep the name it has now", "recommended": True},
                 {"id": "B", "label": "I will think about it, leave it blank for now"},
-                {"id": "C", "label": "I will describe it myself"}]}]},
+                {"id": "C", "label": "I will describe it myself"}]},
+            {"key": "story_dna", "q": "Core story DNA: what does the lead want, what blocks them, and what is at stake if they fail?", "options": [
+                {"id": "A", "label": "Survival / escape (failure means death or captivity)"},
+                {"id": "B", "label": "Revenge / reversal (failure means ruin or disgrace)", "recommended": True},
+                {"id": "C", "label": "Mystery / truth (failure means living under a lie or threat)"},
+                {"id": "D", "label": "Protection / faction building (failure means losing loved ones or home)"},
+                {"id": "E", "label": "I will describe it myself (lead / goal / obstacle / stakes)"}]},
+            {"key": "ending_shift", "q": "By the final chapter, what irreversible shift should the ending leave behind?", "options": [
+                {"id": "A", "label": "The lead overturns or rewrites the rules that trapped them", "recommended": True},
+                {"id": "B", "label": "The lead pays a real price for the truth and cannot go back"},
+                {"id": "C", "label": "The lead and key allies earn a hard-won new standing"},
+                {"id": "D", "label": "Open or resonant ending with a lingering question"},
+                {"id": "E", "label": "I will describe it myself"}]}]},
         {"round": 2, "title": "Round 2: How it gets written", "optional": False, "questions": [
             {"key": "pov", "q": "Which point of view?", "options": [
                 {"id": "A", "label": "First person"},
@@ -443,6 +455,7 @@ Pick severity and category from the listed options. Rules: every item needs grou
     "cut_tail": "\n... (rest omitted)",
     "cut_head": "... (beginning omitted)\n",
     "fs_none": "(no foreshadowing to handle soon)",
+    "due_fs_head": "Foreshadowing due or overdue to consider in this batch (advisory only; author may skip or defer)",
     "fs_index_head": "\n\nOther foreshadowing not yet paid off (index only; do not pay it off in this chapter on your own; where the chapter card requires it, the card prevails)\n| 編號 | 內容 | 預計回收 | 重要度 |\n|---|---|---|---|\n",
     "tl_open_head": "\n\nThings not yet revealed (not directly related to this chapter; only the part the reader does not know yet is listed; do not give it away in this chapter. Where the chapter card has a reveal, the card prevails)\n| 編號 | 揭示章 | 讀者還不知道 |\n|---|---|---|\n",
     "reader_open_head": "\n\nOther suspense and misbeliefs not yet revealed (not directly related to this chapter; only what the reader currently believes is listed; do not give it away in this chapter. Where the chapter card has a reveal, the card prevails)\n| 編號 | 類型 | 內容 |\n|---|---|---|\n",

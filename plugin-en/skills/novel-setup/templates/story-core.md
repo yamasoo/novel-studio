@@ -39,7 +39,10 @@ status: draft
 -
 
 ## Endgame
-<!-- No detail needed, but know where the story is heading, to avoid stalling in the middle and late stages. -->
+<!-- Anchor at least three concrete points so the middle and late stages never drift. -->
+- Final image (the closing scene the reader should remember):
+- Irreversible final choice (the cost or decision the lead must make):
+- End state (how the world or the lead is permanently changed):
 
 ## Escalation steps
 <!-- A long book needs the lead's stage to grow layer by layer. List the rough stages. -->

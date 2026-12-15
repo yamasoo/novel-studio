@@ -414,25 +414,39 @@ def _validate_public_url(url):
     if p.scheme not in ("http", "https") or not p.hostname:
         raise RefImageError("只支援 http:// 或 https:// 圖片網址")
     host = p.hostname.lower()
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith(".local"):
         raise RefImageError("不允許下載本機位址")
     try:
-        ip = ipaddress.ip_address(socket.gethostbyname(host))
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            raise RefImageError("不允許下載內部網路位址")
+        infos = socket.getaddrinfo(host, None)
     except OSError:
-        pass
+        raise RefImageError("無法解析圖片主機名稱")
+    if not infos:
+        raise RefImageError("無法解析圖片主機名稱")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise RefImageError("不允許下載內部網路位址")
     return p.geturl()
+
+
+class _PublicOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_public_url(target)
+        return super().redirect_request(req, fp, code, msg, headers, target)
 
 
 def download_ref_image(url):
     """下載遠端參考圖並驗證為圖片格式，回傳 (bytes, ext)。"""
     safe_url = _validate_public_url(url)
     req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"})
+    opener = urllib.request.build_opener(_PublicOnlyRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with opener.open(req, timeout=15) as resp:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             raw = resp.read(MAX_IMAGE_BYTES + 1)
+    except RefImageError:
+        raise
     except Exception as err:
         raise RefImageError("下載圖片失敗：%s" % err)
     if not raw:

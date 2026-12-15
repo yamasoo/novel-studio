@@ -12,7 +12,7 @@ from . import fmkeys, layout, sections
 from . import tables
 
 MIN_MENTIONS = 3        # 正文提到幾次以上的角色，才要求角色狀態更新
-STALE_SUSPENSE = 30     # 懸念、誤認種下超過幾章還沒回收就提醒
+STALE_SUSPENSE = project.STALE_FORESHADOW_CHAPTERS     # 懸念、誤認種下超過幾章還沒回收就提醒（與總覽統一）
 CHECK_DIR = os.path.join(*layout.parts(layout.STUDIO_WRITEBACK_CHECK))
 _DONE_FS = ("已回收", "廢棄")
 _DONE_CARD = ("已寫", "定稿", "完成")

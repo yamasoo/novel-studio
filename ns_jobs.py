@@ -296,6 +296,9 @@ def install(app, runner, book_dir, load_history, load_job_file, launch_reply):
 
     @app.get("/api/fe/books/{book_id}/jobs/{job_id}")
     def fe_detail(book_id: str, job_id: str, since: int = 0):
+        from studio.runner import is_valid_job_id
+        if not is_valid_job_id(job_id):
+            raise HTTPException(400, "無效的任務編號")
         book_dir(book_id)
         job = runner.get(job_id) or load_job_file(book_dir(book_id), job_id)
         if not job:
@@ -304,6 +307,9 @@ def install(app, runner, book_dir, load_history, load_job_file, launch_reply):
 
     @app.get("/api/fe/books/{book_id}/jobs/{job_id}/events")
     async def fe_events(book_id: str, job_id: str, request: Request, since: int = 0):
+        from studio.runner import is_valid_job_id
+        if not is_valid_job_id(job_id):
+            raise HTTPException(400, "無效的任務編號")
         book_dir(book_id)
         job = runner.get(job_id) or load_job_file(book_dir(book_id), job_id)
         if not job:

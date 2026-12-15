@@ -28,8 +28,11 @@ class ProjectError(Exception):
 # 基本工具
 # ---------------------------------------------------------------------------
 def read_text(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError as e:
+        raise ProjectError("檔案不是 UTF-8 編碼，無法讀取：%s" % os.path.basename(path)) from e
 
 
 def write_atomic(path, text, newline="\n"):
@@ -319,31 +322,34 @@ def list_books(library):
                 continue
             info = {"id": name, "name": name, "is_book": is_book(d)}
             from . import migrate
-            if info["is_book"] and migrate.needs_migration(d):
-                info["needs_migration"] = True      # 舊格式（v2）：要先轉換才能開，不算統計
-                books.append(info)
-                continue
             if info["is_book"]:
-                fp = _scan_fingerprint(d)
-                hit = cache.get(d)
-                if hit and hit.get("v") == _CACHE_VERSION and hit.get("fp") == fp:
-                    info.update(hit.get("info") or {})
-                else:
-                    chs = scan_chapters(d)
-                    written = [c for c in chs if c["text_file"]]
-                    stats = {
-                        "chapters_written": len(written),
-                        "chapters_planned": len(chs),
-                        "chars": sum(c["chars"] for c in written),
-                        "hook": read_hook(d),
-                        "pending_candidates": sum(1 for c in chs if c["candidate_file"]),
-                    }
-                    info.update(stats)
-                    cache[d] = {"v": _CACHE_VERSION, "fp": fp, "info": stats}
-                    dirty = True
-                info["updated"] = fp[2]          # 最新 mtime（跟 latest_mtime 同義）
-                info["lang"] = lang_mod.book_lang(d)
-                info["unit"] = lang_mod.count_unit(info["lang"])
+                try:
+                    if migrate.needs_migration(d):
+                        info["needs_migration"] = True      # 舊格式（v2）：要先轉換才能開，不算統計
+                        books.append(info)
+                        continue
+                    fp = _scan_fingerprint(d)
+                    hit = cache.get(d)
+                    if hit and hit.get("v") == _CACHE_VERSION and hit.get("fp") == fp:
+                        info.update(hit.get("info") or {})
+                    else:
+                        chs = scan_chapters(d)
+                        written = [c for c in chs if c["text_file"]]
+                        stats = {
+                            "chapters_written": len(written),
+                            "chapters_planned": len(chs),
+                            "chars": sum(c["chars"] for c in written),
+                            "hook": read_hook(d),
+                            "pending_candidates": sum(1 for c in chs if c["candidate_file"]),
+                        }
+                        info.update(stats)
+                        cache[d] = {"v": _CACHE_VERSION, "fp": fp, "info": stats}
+                        dirty = True
+                    info["updated"] = fp[2]          # 最新 mtime（跟 latest_mtime 同義）
+                    info["lang"] = lang_mod.book_lang(d)
+                    info["unit"] = lang_mod.count_unit(info["lang"])
+                except (ProjectError, OSError, UnicodeDecodeError) as e:
+                    info["error"] = str(e)
             books.append(info)
         if dirty:
             _cache_save()
@@ -730,9 +736,10 @@ def _ch(s):
 
 
 ONE_OFF_MARKS = ("不具名", "一次性")   # 角色名稱含這些字：一次性配角，不提醒久未登場
+STALE_FORESHADOW_CHAPTERS = 20        # 伏筆久未推進／逾期提醒的統一預設門檻（只提醒、不硬擋寫作）
 
 
-def overview(book_dir, stale_foreshadow=10, stale_character=15):
+def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
     chs = scan_chapters(book_dir)
     written = [c for c in chs if c["text_file"]]
     latest = max((c["no"] for c in written), default=0)

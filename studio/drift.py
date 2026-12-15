@@ -17,7 +17,7 @@ from . import contract, datakeys, enums, project, prompts, recall, shared, style
 from . import layout, sections, tables
 
 IDLE_CHARS = 20      # 幾章沒登場算「消失」
-THREAD_AGE = 30      # 伏筆埋設後幾章還沒回收算「欠帳」
+THREAD_AGE = project.STALE_FORESHADOW_CHAPTERS      # 伏筆埋設後幾章還沒回收算「欠帳」（與總覽統一）
 LOW_COVER = 0.20     # 章綱覆蓋率低於這個就列出
 KEEP_ROLES = ("主角", "主要配角", "配角")     # 反派／怪物／一次性角色不算「消失」
 # 章綱分段：情節點是「要寫到的內容」；出場角色與伏筆操作另外處理（一個查名字、一個是簿記）

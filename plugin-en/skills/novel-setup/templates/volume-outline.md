@@ -12,6 +12,7 @@ status: draft
 - The lead's goal this volume:
 - Opponent this volume:
 - Payoff at the end: <!-- the big satisfaction the reader must get by the end of the volume -->
+- Irreversible shift at volume end: <!-- situation, lead state, or relationship/resource cost that cannot be undone -->
 - New hook at the end: <!-- what makes readers want the next volume -->
 
 ## Standing rules

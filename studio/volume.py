@@ -324,6 +324,8 @@ def adopt(book_dir, no):
         os.remove(src)
     except OSError:
         pass
+    from . import setup_flow
+    setup_flow.record_done(book_dir, "volume")
     warnings = [note] if note else []
     return {"rel": dst_rel,
             "warnings": warnings + list(_sync_book_outline(book_dir, no, fm, contract_bullets(text)) or [])}

@@ -405,11 +405,29 @@ def _is_local(url):
     return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")
 
 
+def _origin_of(url):
+    p = urllib.parse.urlparse(url)
+    scheme = (p.scheme or "").lower()
+    host = (p.hostname or "").lower()
+    port = p.port or (443 if scheme == "https" else (80 if scheme == "http" else None))
+    return (scheme, host, port)
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """拒絕 3xx 跨源重新導向，防止 urllib 把 Authorization 金鑰轉送給第三方主機。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if _origin_of(req.full_url) != _origin_of(target):
+            raise urllib.error.HTTPError(target, code, "拒絕跨源重新導向（防止金鑰外洩）", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
 def _opener(url):
-    # 本機服務不走代理
+    # 本機服務不走代理；所有呼叫一律禁止跨源重導向
     if _is_local(url):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginRedirectHandler())
+    return urllib.request.build_opener(_SameOriginRedirectHandler())
 
 
 def _endpoint(prov, path):

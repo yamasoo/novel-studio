@@ -239,6 +239,49 @@ def foreshadow_for(book_dir, scope, a, b=None, pk=None):
     return out
 
 
+def due_foreshadow_brief(book_dir, a, b):
+    """排章綱 [a, b] 時的軟性伏筆歸還清單（只供排綱參考，不強制也不擋出章）。
+
+    挑出：預計回收章落在 b 之前（含已逾期或本批到期），或高／中重要度已超過統一門檻久未出現的未結案伏筆。
+    """
+    tbl = tables.read(book_dir, "foreshadow", layout.FORESHADOWING)
+    rows = tbl.get("rows") or []
+    if not rows:
+        return ""
+    lang = lang_mod.book_lang(book_dir)
+    stale_gap = project.STALE_FORESHADOW_CHAPTERS
+    lines = []
+    for r in rows:
+        st = str(r.get("status") or "").strip()
+        if st in FS_DONE:
+            continue
+        rid = str(r.get("id") or "").strip()
+        content = str(r.get("content") or "").strip().replace("\n", " ")
+        due = project.due_chapter(r.get("planned_payoff"))
+        last_nums = _nums(r.get("last_seen")) or _nums(r.get("planted_in"))
+        last = max(last_nums) if last_nums else 0
+        imp = str(r.get("priority") or "").strip().lower()
+        reason = None
+        if due and due <= b:
+            if lang == "en":
+                reason = "overdue (planned Ch. %d)" % due if due < a else "planned payoff Ch. %d" % due
+            elif lang == "ja":
+                reason = "回収予定超過（第%d章予定）" % due if due < a else "第%d章回収予定" % due
+            else:
+                reason = "已過預計回收（第%d章）" % due if due < a else "預計第%d章回收" % due
+        elif imp in ("高", "中", "high", "medium") and last and (a - last) >= stale_gap:
+            gap = a - last
+            if lang == "en":
+                reason = "not mentioned for %d chapters" % gap
+            elif lang == "ja":
+                reason = "%d章未登場" % gap
+            else:
+                reason = "已 %d 章未推進" % gap
+        if reason:
+            lines.append("- %s（%s）：%s" % (rid, reason, content[:80]))
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # 會一直長大的表：只帶和這一章有關的列
 # ---------------------------------------------------------------------------

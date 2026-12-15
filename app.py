@@ -46,8 +46,8 @@ DEFAULT_CONFIG = {
     "library": "",
     "claude_cmd": "",
     "model": "",
-    "permission_mode": "acceptEdits",
-    "allowed_tools": ["Skill", "Bash(python:*)", "Bash(python3:*)", "Bash(py:*)", "Bash(git:*)"],
+    "permission_mode": "default",
+    "allowed_tools": ["Skill"],
     # 額外允許 Claude Code 讀取的資料夾（內建 skills 會自動加入，不用填）
     "add_dirs": [],
     "providers": providers.DEFAULT_PROVIDERS,
@@ -68,14 +68,23 @@ DEFAULT_CONFIG = {
     "autopilot_stop_must": 1,           # 檢查點：累計幾個「必須修」就停
     "autopilot_stop_style": 2.4,        # 檢查點：文風偏離幾倍就停（閘門 1.2 的兩倍）
     "pipeline_providers": {},           # 整章自動流程：各步驟的執行者（空白＝跟流程的執行者）；面板按鈕也預設帶入
-    "stale_foreshadow": 10,
+    "stale_foreshadow": project.STALE_FORESHADOW_CHAPTERS,
     "stale_character": 15,
     "host": "127.0.0.1",
     "port": 8765,
-    "allowed_hosts": [],                 # 綁 0.0.0.0 給 LAN 用時，額外允許的 Host（例如內網名稱）
+    "allowed_hosts": [],                 # 僅允許本機 loopback 連線（5-1A）
 }
 
 _cfg_lock = threading.Lock()
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _safe_host(host):
+    """5-1A：嚴守本機定位，禁止綁定 0.0.0.0 或非 loopback 位址。"""
+    h = str(host or "").strip()
+    return h if h in _LOOPBACK_HOSTS else "127.0.0.1"
 
 
 def load_config():
@@ -86,6 +95,8 @@ def load_config():
                 cfg.update(json.load(f))
         except Exception:
             pass
+    cfg["host"] = _safe_host(cfg.get("host"))
+    cfg["allowed_hosts"] = []
     # 舊版設定：移除指向 ~/.claude/skills 的額外資料夾（skills 已內建在工作台）
     cfg["add_dirs"] = [d for d in cfg.get("add_dirs") or [] if not os.path.normpath(d).endswith(os.path.join(".claude", "skills"))]
     for p in cfg.get("providers") or []:
@@ -783,19 +794,30 @@ async def shared_style_new(req: Request):
     return wrap(lambda: shared.create_style(lib, body.get("name"), sample_text=text, exclude=names, lang=lang))
 
 
+def _shared_style_path(name):
+    safe_name = wrap(lambda: shared._name_ok(name))
+    styles_dir = os.path.realpath(os.path.join(shared.shared_dir(library()), layout.SHARED_STYLES))
+    p = os.path.realpath(os.path.join(styles_dir, safe_name + ".md"))
+    try:
+        if os.path.commonpath([styles_dir, p]) != styles_dir or p == styles_dir:
+            raise HTTPException(400, "無效的文風名稱")
+    except ValueError:
+        raise HTTPException(400, "無效的文風名稱")
+    return p
+
+
 @app.post("/api/shared/styles/{name}/restat")
 async def shared_style_restat(name: str, req: Request):
     body = await req.json()
     text, names = _sample_text(body)
     if not text:
         raise HTTPException(400, "請提供樣本文字")
-    p = os.path.join(shared.shared_dir(library()), layout.SHARED_STYLES, name + ".md")
+    p = _shared_style_path(name)
     if not os.path.isfile(p):
         raise HTTPException(404, "找不到這個文風")
     m = wrap(lambda: shared.analyze(text, names))
     t = shared.put_metrics(project.read_text(p), m)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(t)
+    project.write_atomic(p, t)
     return {"metrics": m}
 
 
@@ -809,7 +831,7 @@ async def shared_style_apply(name: str, req: Request):
 @app.post("/api/shared/styles/{name}/compare")
 async def shared_style_compare(name: str, req: Request):
     body = await req.json()
-    p = os.path.join(shared.shared_dir(library()), layout.SHARED_STYLES, name + ".md")
+    p = _shared_style_path(name)
     if not os.path.isfile(p):
         raise HTTPException(404, "找不到這個文風")
     target = shared.parse_metrics(project.read_text(p))
@@ -3230,6 +3252,8 @@ def job_history(book_id: str):
 
 @app.get("/api/books/{book_id}/jobs/{job_id}")
 def job_detail(book_id: str, job_id: str):
+    if not runner_mod.is_valid_job_id(job_id):
+        raise HTTPException(400, "無效的任務編號")
     j = RUNNER.get(job_id)
     if j:
         return j.to_dict(True)
@@ -3328,7 +3352,16 @@ app.include_router(build_picwrite_router(
 # fs=False：/api/fs/list 這支工作台已經有自己的實作，再讓 fekit 掛一次會撞路由。
 # allowed_hosts：綁 0.0.0.0 給同一個區網的其他電腦用時，把它的 Host 名稱填進設定才進得來。
 fe = fekit_install(app, app_name="novel-studio", fs=False,
-                   allowed_hosts=tuple(CONFIG.get("allowed_hosts") or ()))
+                   allowed_hosts=())
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    return resp
 
 
 # ---------------------------------------------------------------------------
@@ -3389,9 +3422,9 @@ def index():
 def serve():
     """實際執行伺服器。要求重新啟動時以 RESTART_CODE 結束，由外層再啟動一次。"""
     global SERVER, RUNNING_PORT
-    host = CONFIG.get("host", "127.0.0.1")
+    host = _safe_host(CONFIG.get("host", "127.0.0.1"))
     port = int(CONFIG.get("port", 8765))
-    url = "http://%s:%d" % ("127.0.0.1" if host in ("0.0.0.0", "") else host, port)
+    url = "http://%s:%d" % (host, port)
     if "--open-browser" in sys.argv:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     preflight()

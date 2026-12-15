@@ -558,11 +558,14 @@
      "title": "The First Milestone"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -605,8 +608,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -617,16 +620,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "words",
@@ -925,11 +928,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -946,8 +952,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -958,16 +964,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -1353,7 +1359,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {
@@ -2732,11 +2738,14 @@
      "title": "月涙草の沼"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -2779,8 +2788,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -2791,16 +2800,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "chars",
@@ -3060,11 +3069,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -3081,8 +3093,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -3093,16 +3105,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -3500,7 +3512,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {
@@ -4095,11 +4107,14 @@
      "title": "鋪子裡的帳"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -4142,8 +4157,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -4154,16 +4169,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "chars",
@@ -4460,11 +4475,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -4481,8 +4499,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -4493,16 +4511,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -4872,7 +4890,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {

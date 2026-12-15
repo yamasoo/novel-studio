@@ -2,6 +2,7 @@
 """在背景執行 Claude Code（非互動模式），把輸出整理成事件串流。"""
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -22,6 +23,32 @@ def studio_system(book_dir):
 
 IS_WIN = os.name == "nt"
 KEEP_FINISHED = 30      # 記憶體裡保留最近幾個「已結束」的任務；執行中的永遠保留（磁碟另有完整紀錄）
+_JOB_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
+
+_CLAUDE_ENV_ALLOW = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+    "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM", "NO_COLOR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+    "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+}
+
+
+def is_valid_job_id(job_id):
+    return isinstance(job_id, str) and bool(_JOB_ID_RE.match(job_id))
+
+
+def _claude_env():
+    """僅傳遞執行 Claude Code 所需的白名單環境變數，避免洩漏本機其他金鑰。"""
+    env = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku in _CLAUDE_ENV_ALLOW or ku.startswith("CLAUDE_"):
+            env[k] = v
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
 
 
 def find_claude(cmd=None):
@@ -307,11 +334,13 @@ class Runner:
         from . import shared
         cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
                "--append-system-prompt", studio_system(job.book_dir) + shared.claude_note(job.book_dir)]
-        mode = cfg.get("permission_mode") or "acceptEdits"
+        mode = cfg.get("permission_mode") or "default"
         cmd += ["--permission-mode", mode]
-        tools = cfg.get("allowed_tools") or []
+        tools = list(cfg.get("allowed_tools") or [])
         if tools:
-            cmd += ["--allowedTools"] + list(tools)
+            cmd += ["--allowedTools"] + tools
+        if not any(str(t).strip().startswith("Bash") for t in tools):
+            cmd += ["--disallowedTools", "Bash"]
         if self.plugin_dir and os.path.isdir(self.plugin_dir):
             # 工作台內建的 novel-* skills（不依賴 ~/.claude/skills）；非中文的書改用該語言的 plugin-<語言>/
             from . import context, lang as lang_mod
@@ -368,8 +397,7 @@ class Runner:
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
             kw["start_new_session"] = True
-        env = dict(os.environ)
-        env.setdefault("PYTHONIOENCODING", "utf-8")
+        env = _claude_env()
         if IS_WIN and cmd[0].lower().endswith((".cmd", ".bat")):
             # 透過 cmd.exe 執行的批次檔：每個參數都加引號，避免 ( ) * 等字元被誤解
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
@@ -480,7 +508,15 @@ def load_history(book_dir, limit=30):
 
 
 def load_job_file(book_dir, job_id):
-    p = layout.path(book_dir, layout.STUDIO, "jobs", job_id + ".json")
+    if not is_valid_job_id(job_id):
+        return None
+    jobs_dir = os.path.realpath(layout.path(book_dir, layout.STUDIO, "jobs"))
+    p = os.path.realpath(os.path.join(jobs_dir, job_id + ".json"))
+    try:
+        if os.path.commonpath([jobs_dir, p]) != jobs_dir or p == jobs_dir:
+            return None
+    except ValueError:
+        return None
     if not os.path.isfile(p):
         return None
     with open(p, encoding="utf-8") as f:

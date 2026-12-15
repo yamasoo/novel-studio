@@ -63,9 +63,9 @@
     return h("div", { class: "row", style: "margin-top:6px" }, kids);
   }
 
-  // 六步之後的「卷層轉折」：只有這幾種 id 會把 primary 從 page-head 搶到下一步卡。
+  // 六步之後的「卷層轉折」與待審閱／待採用動作：這些 id 會把 primary 從 page-head 搶到下一步卡。
   // 單純「寫第 N 章」不算轉折：舊書的寫文 primary 留在 page-head，行為與改版前一樣。
-  const VOLUME_STEPS = ["volume_end", "volume_next", "cards"];
+  const VOLUME_STEPS = ["volume_end", "volume_next", "cards", "review_candidate", "volume_adopt", "settings_promote"];
 
   // 「開始{0}」是太泛用的範本（會套到書的內容），所以不加語言檔；改成：繁中照舊，
   // 其他語言用專用鍵的前後綴（標 skip），中間的步驟名照一般規則翻（精確鍵或「第{0}卷卷綱」這類範本）。
@@ -94,8 +94,10 @@
       extra.push(h("button", { onclick: () => Panel.openForm("promote_drafts", {}) },
         `草稿轉正式（${st.drafts} 份草稿）`));
       extra.push(h("button", { onclick: () => FE.go(bookPath("/bible")) }, "去設定集看看"));
+    } else if (ns.id === "settings_promote" && st) {
+      extra.push(h("button", { onclick: () => FE.go(bookPath("/bible?t=drafts")) }, "去設定集看看"));
     }
-    const now = ns.id === "settings" && st
+    const now = (ns.id === "settings" || ns.id === "settings_promote") && st
       ? `現在：角色 ${st.characters} 個、勢力 ${st.factions} 個、世界觀 ${st.worlds} 個正式檔（門檻：角色 ≥ ${st.min_characters}，且勢力或世界觀 ≥ 1）。`
       : null;
     return FE.section(`下一步：${ns.label}`, { color: "accent", id: "ns-ov-next" },
@@ -259,6 +261,15 @@
         h("div", { class: "ov-stats-2x2" }, statsCards))
       : h("div", { class: "grid g4" }, statsCards);
 
+    const hasCandForNext = (ov.alerts || []).some((a) => a.kind === "候選稿" && Number(a.chapter) === Number(next.no));
+    const openWriteNext = async () => {
+      if (hasCandForNext) {
+        const ok = await FE.confirm(FE.t("第{0}章已有候選稿，重寫會覆蓋現有候選稿，要繼續嗎？", next.no));
+        if (!ok) return;
+      }
+      Panel.openForm("write", { from: next.no, to: next.no });
+    };
+
     ctx.view(
       h("div", { class: "page-head" },
         h("div", {},
@@ -269,7 +280,7 @@
           newBook ? stepsBar(ov.steps) : null),
         h("div", { class: "row" },
           next.has_card
-            ? h("button", { class: showNext ? null : "primary", onclick: () => Panel.openForm("write", { from: next.no, to: next.no }) },
+            ? h("button", { class: showNext ? null : "primary", onclick: openWriteNext },
               FE.t(`寫第${next.no}章`) + (next.title ? "《" + next.title + "》" : ""))   // 只翻「寫第N章」；章名是書的內容
             : h("button", { class: showNext ? null : "primary", onclick: () => Panel.openForm("chapter_cards", { from: next.no, to: next.no + 9 }) },
               `排第${next.no}–${next.no + 9}章的章綱`),

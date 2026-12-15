@@ -442,6 +442,21 @@ def spec_preference(c, p):
     return "記錄偏好", task, pk, False
 
 
+def _approve_written(book_dir, done, rel, step_id):
+    """作者於閘門確認寫入後，由程式標記 status: approved 並記錄完成（2A：狀態由程式設定、不倒退）。"""
+    if not any(x.replace("\\", "/").endswith(rel) for x in (done or [])):
+        return
+    fp = layout.path(book_dir, rel)
+    if not os.path.isfile(fp):
+        return
+    text = project.read_text(fp)
+    updated = project.set_frontmatter_field(text, "status", "approved")
+    if updated != text:
+        project.write_atomic(fp, updated)
+    from . import setup_flow
+    setup_flow.record_done(book_dir, step_id)
+
+
 def spec_concept(c, p):
     pk = _pack(c)
     pk.add(0, "故事核心診斷方法", ref(c, "novel-outline/references/concept.md"))
@@ -449,6 +464,7 @@ def spec_concept(c, p):
     add_book_core(pk, c, light=True)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_concept"].format(note=prompts.cur()["note_inline_files"].format(note=note) if note else "")
+    c.after_files = lambda done: _approve_written(c.book, done, layout.STORY_CORE, "concept")
     return "故事核心診斷", task, pk, True
 
 
@@ -460,6 +476,7 @@ def spec_master_outline(c, p):
     add_book_core(pk, c)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_master_outline"].format(note=prompts.cur()["note_line_files"].format(note=note) if note else "")
+    c.after_files = lambda done: _approve_written(c.book, done, layout.BOOK_OUTLINE, "master")
     return "全書大綱", task, pk, True
 
 
@@ -660,6 +677,9 @@ def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=Fa
             if card:
                 pk.add(1, "既有的第%d章章綱" % n, context.body(card))
     scope = "\n".join(x for x in (target_vol, overview_plan, context.body(prev)) if x)
+    due_fs = context.due_foreshadow_brief(c.book, a, b)
+    if due_fs:
+        pk.add(1, prompts.cur()["due_fs_head"], due_fs)
     pk.add(2, "伏筆總表", context.foreshadow_for(c.book, scope, a, b, pk=pk))
     cat = shared.book_structure_catalog(c.book)
     if cat:

@@ -16,7 +16,7 @@ import json
 import os
 import re
 
-from . import project, volume
+from . import fmkeys, project, volume
 from . import layout
 
 CORE = layout.STORY_CORE
@@ -29,8 +29,13 @@ FACTION_DIR = layout.FACTIONS
 WORLD_DIR = layout.WORLD
 BIBLE_DRAFT_DIR = layout.BIBLE_DRAFTS
 MIN_CHARACTERS = 3          # 初始設定過關的角色正式檔門檻
+DEFAULT_VOLUME_LEN = 10     # 第一卷與無前卷參考時的預設卷長（4A）
+PROGRESS_FILE = layout.STUDIO + "/setup-progress.json"
 
-# 六步：id 給前端當 key，action／prefill 給 Panel.openForm 用（go 給換頁型步驟用）
+_APPROVED_STATUSES = {"approved", "locked", "已確認", "正式", "已鎖定", "定稿", "完成"}
+_DRAFT_STATUSES = {"draft", "草稿"}
+
+# 六步（1A：先初始設定再排章綱）：id 給前端當 key，action／prefill 給 Panel.openForm 用（go 給換頁型步驟用）
 STEPS = [
     {"id": "setup", "label": "開書訪談", "action": "setup_new", "prefill": {},
      "desc": "三份核心檔案要先有內容：CLAUDE.md、故事核心、文風。"},
@@ -39,12 +44,13 @@ STEPS = [
     {"id": "master", "label": "全書大綱", "action": "master_outline", "prefill": {},
      "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。"},
     {"id": "volume", "label": "第一卷卷綱", "action": "volume_draft",
-     "prefill": {"volume": "一", "from": 1, "to": 10},
+     "prefill": {"volume": 1, "from": 1, "to": DEFAULT_VOLUME_LEN},
      "desc": "第一卷的對手、卷末變化與劇情單元。"},
-    {"id": "cards", "label": "前 10 章章綱", "action": "chapter_cards", "prefill": {"from": 1, "to": 10},
-     "desc": "排第 1–10 章的章綱，排完就能開始寫。"},
     {"id": "settings", "label": "初始設定", "action": "bible_from_outline", "prefill": {},
      "desc": "角色至少 3 個正式檔、勢力或世界觀至少一個：先從大綱長設定草稿，再把草稿轉正式。"},
+    {"id": "cards", "label": "前 10 章章綱", "action": "chapter_cards",
+     "prefill": {"from": 1, "to": DEFAULT_VOLUME_LEN},
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。"},
 ]
 
 WRITE_STEP = {"id": "write", "label": "寫第 1 章", "action": "write", "prefill": {"from": 1, "to": 1},
@@ -62,15 +68,88 @@ def _read(book_dir, rel):
 
 
 _HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+_HEADING_RE = re.compile(r"^\s*#+.*$")
+_TABLE_SEP_RE = re.compile(r"^\s*\|[-:\s|]+\|\s*$")
+_PLACEHOLDER_LINE_RE = re.compile(
+    r"^\s*(?:[-*+]|\d+\.)?\s*(?:[^：:\n]{0,20}[：:])?\s*"
+    r"(?:待補|待填|待定|未填|未定|TBD|TODO|N/A|（待補）|（未填）|\(TBD\)|\(TODO\)|\.{2,}|…+)?\s*$",
+    re.I,
+)
+
+
+def _real_chars(body):
+    """扣除範本註解、純標題、表格分隔線與純佔位符（「待補」/TBD）後的實質字數。"""
+    if not body:
+        return 0
+    clean = _HTML_COMMENT_RE.sub("", body)
+    kept = []
+    for line in clean.splitlines():
+        s = line.strip()
+        if not s or _HEADING_RE.match(s) or _TABLE_SEP_RE.match(s) or _PLACEHOLDER_LINE_RE.match(s):
+            continue
+        kept.append(s)
+    return project.count_chars("\n".join(kept))
+
+
+def _status_kind(fm):
+    raw = str((fm or {}).get("status") or "").strip()
+    if not raw:
+        return ""
+    disp = str(fmkeys.disp("status", raw) or "").strip().lower()
+    low = raw.lower()
+    if disp in _APPROVED_STATUSES or low in _APPROVED_STATUSES:
+        return "approved"
+    if disp in _DRAFT_STATUSES or low in _DRAFT_STATUSES:
+        return "draft"
+    return low
+
+
+def _progress_done(book_dir):
+    p = layout.path(book_dir, PROGRESS_FILE)
+    if not os.path.isfile(p):
+        return set()
+    try:
+        with open(p, encoding="utf-8") as fh:
+            data = json.load(fh) or {}
+        return set(data.get("done") or [])
+    except (OSError, ValueError):
+        return set()
+
+
+def record_done(book_dir, step_id):
+    """記錄已完成的開書步驟（只由寫入／採用動作呼叫，維持單調不倒退）。"""
+    p = layout.path(book_dir, PROGRESS_FILE)
+    done = _progress_done(book_dir)
+    if step_id in done:
+        return
+    done.add(step_id)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    project.write_atomic(p, json.dumps({"done": sorted(done)}, ensure_ascii=False, indent=2) + "\n")
 
 
 def _filled(text, min_chars):
-    """有實質內容：先剝除範本註解（<!-- … -->）再算字數，避免殘留一行未刪註解就整份判未完成。"""
+    """有實質內容：先剝除範本註解與純佔位符再算字數。"""
     if text is None:
         return False
     _, body = project.split_frontmatter(text)
-    clean = _HTML_COMMENT_RE.sub("", body)
-    return project.count_chars(clean) >= min_chars
+    return _real_chars(body) >= min_chars
+
+
+def _doc_done(book_dir, rel, legacy_min, step_id=None):
+    """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；無 status 的舊書相容過渡。"""
+    text = _read(book_dir, rel)
+    if text is None:
+        return False
+    fm, body = project.split_frontmatter(text)
+    chars = _real_chars(body)
+    if step_id and step_id in _progress_done(book_dir) and chars >= 10:
+        return True
+    st = _status_kind(fm)
+    if st == "approved":
+        return chars >= 10
+    if st == "draft":
+        return False
+    return chars >= legacy_min
 
 
 def _entries(book_dir, rel):
@@ -81,15 +160,31 @@ def _entries(book_dir, rel):
     return sorted(f for f in os.listdir(d) if f.endswith(".md"))
 
 
+def _formal_entries(book_dir, rel):
+    """有效正式設定檔：排除 status: draft 與純空／純佔位符檔案。"""
+    out = []
+    for f in _entries(book_dir, rel):
+        text = _read(book_dir, "%s/%s" % (rel, f))
+        if not text:
+            continue
+        fm, body = project.split_frontmatter(text)
+        if _status_kind(fm) == "draft":
+            continue
+        if _real_chars(body) < 1:
+            continue
+        out.append(f)
+    return out
+
+
 def settings_state(book_dir):
     """初始設定：角色正式檔 ≥ 3，且勢力或世界觀至少一個非空檔。
 
     草稿（bible/drafts/）不算完成——要按「草稿轉正式」才會變成角色／勢力／世界觀；
     這裡同時回草稿數，讓下一步卡可以說「N 份草稿等你轉正式」。
     """
-    chars = _entries(book_dir, CHAR_DIR)
-    factions = _entries(book_dir, FACTION_DIR)
-    worlds = _entries(book_dir, WORLD_DIR)
+    chars = _formal_entries(book_dir, CHAR_DIR)
+    factions = _formal_entries(book_dir, FACTION_DIR)
+    worlds = _formal_entries(book_dir, WORLD_DIR)
     return {
         "characters": len(chars),
         "factions": len(factions),
@@ -101,9 +196,9 @@ def settings_state(book_dir):
 
 
 def _volume_step_done(book_dir):
-    for rel in VOLUME_FILES:
-        text = _read(book_dir, rel)
-        if text and project.count_chars(text) >= 120:
+    """正式卷綱完成判定：支援自命名卷綱（透過 volume.list_volumes）與明確狀態。"""
+    for v in volume.list_volumes(book_dir):
+        if _doc_done(book_dir, v["rel"], 120, step_id="volume"):
             return True
     return False
 
@@ -116,7 +211,7 @@ def _cards_step_done(book_dir):
     """
     d = os.path.join(book_dir, *CARD_DIR.split("/"))
     have = {c["no"] for c in project.scan_chapters(book_dir) if c.get("card_file")}
-    if os.path.isdir(d) and len([f for f in os.listdir(d) if f.endswith(".md")]) >= 10:
+    if os.path.isdir(d) and len([f for f in os.listdir(d) if f.endswith(".md")]) >= DEFAULT_VOLUME_LEN:
         return True
     if not have:
         return False
@@ -130,15 +225,15 @@ def _step_done(book_dir, step_id):
     if step_id == "setup":
         return project.is_book(book_dir)
     if step_id == "concept":
-        return _filled(_read(book_dir, CORE), 120)
+        return _doc_done(book_dir, CORE, 120, step_id="concept")
     if step_id == "master":
-        return _filled(_read(book_dir, MASTER), 500)
+        return _doc_done(book_dir, MASTER, 500, step_id="master")
     if step_id == "volume":
         return _volume_step_done(book_dir)
-    if step_id == "cards":
-        return _cards_step_done(book_dir)
     if step_id == "settings":
         return settings_state(book_dir)["done"]
+    if step_id == "cards":
+        return _cards_step_done(book_dir)
     return False
 
 
@@ -207,8 +302,43 @@ def _volume_checked(book_dir, vol):
     return _read(book_dir, layout.volume_update_draft(vol["lo"], vol["hi"])) is not None
 
 
+def _pending_candidate_step(book_dir):
+    """若已有未採用候選稿（candidates/），優先引導作者審閱，避免主按鈕直接重寫覆蓋（P0-1）。"""
+    chs = project.scan_chapters(book_dir)
+    unwritten = sorted(c["no"] for c in chs if c.get("candidate_file") and not c.get("text_file"))
+    any_cand = unwritten or sorted(c["no"] for c in chs if c.get("candidate_file"))
+    if not any_cand:
+        return None
+    no = any_cand[0]
+    return {
+        "id": "review_candidate",
+        "label": "審閱第 %d 章候選稿" % no,
+        "action": None,
+        "go": "/ch/%d?tab=candidate" % no,
+        "cta": "審閱第 %d 章候選稿" % no,
+        "prefill": {"chapter": no},
+        "desc": "第 %d 章已有候選稿，先審閱並決定採用或改寫，避免直接重寫覆蓋。" % no,
+    }
+
+
+def _volume_adopt_step(draft):
+    no = draft.get("no") or 1
+    return {
+        "id": "volume_adopt",
+        "label": "採用第%d卷卷綱草稿" % no,
+        "action": None,
+        "go": "/outline",
+        "cta": "採用第%d卷卷綱草稿" % no,
+        "prefill": {"volume": no},
+        "desc": "已有第%d卷卷綱草稿（%s），確認內容後按下「採用」就會成為正式卷綱。" % (no, draft["rel"]),
+    }
+
+
 def _plain_write_next(book_dir):
-    """舊書（已經有正文）而且沒有正式卷綱：沿用原本的「寫第 N 章」，不要冒出章綱或卷層步驟。"""
+    """舊書（已經有正文）而且沒有正式卷綱：先認候選稿，沒有再沿用「寫第 N 章」。"""
+    cand = _pending_candidate_step(book_dir)
+    if cand:
+        return cand
     nxt = dict(WRITE_STEP)
     chs = project.scan_chapters(book_dir)
     written = [c["no"] for c in chs if c.get("text_file")]
@@ -219,7 +349,10 @@ def _plain_write_next(book_dir):
 
 
 def _volume_next(book_dir):
-    """六步之後的下一步：卷末體檢 → 下一卷卷綱 → 排章綱 → 寫第 N 章（依序）。"""
+    """六步之後的下一步：候選稿 → 卷末體檢 → 下一卷卷綱（含草稿採用）→ 排章綱 → 寫第 N 章。"""
+    cand = _pending_candidate_step(book_dir)
+    if cand:
+        return cand
     vol = volume_state(book_dir)
     if vol["mode"] != "卷綱" and _has_text(book_dir):
         return _plain_write_next(book_dir)
@@ -230,10 +363,12 @@ def _volume_next(book_dir):
                 "desc": "這一卷寫滿了。先看漂移與伏筆，需要時再用更新草稿改卷綱。"}
     if vol["full"]:
         no, start = (vol["no"] or 0) + 1, vol["hi"] + 1
-        cn = volume.cn_no(no)
-        # 標籤用阿拉伯數字（跟總覽卷卡的「第1卷」一致，介面翻譯才對得上）；表單的卷號照舊收中文數字
+        for d in volume.drafts(book_dir):
+            if (d.get("no") or 0) == no:
+                return _volume_adopt_step(d)
+        span = max(1, vol["hi"] - vol["lo"] + 1) if (vol.get("lo") and vol.get("hi")) else DEFAULT_VOLUME_LEN
         return {"id": "volume_next", "label": "第%d卷卷綱" % no,
-                "action": "volume_draft", "prefill": {"volume": cn, "from": start, "to": start + 9},
+                "action": "volume_draft", "prefill": {"volume": no, "from": start, "to": start + span - 1},
                 "desc": "上一卷寫滿了。先把第%d卷的卷綱定下來（第%d 章起），再排這一卷的章綱。" % (no, start)}
     chs = project.scan_chapters(book_dir)
     have = {c["no"] for c in chs if c.get("card_file") or c.get("text_file")}
@@ -241,7 +376,7 @@ def _volume_next(book_dir):
     gap = [n for n in range(vol["lo"], vol["hi"] + 1) if n not in have]
     if gap:
         a = gap[0]
-        b = min(vol["hi"], a + 9)
+        b = min(vol["hi"], a + DEFAULT_VOLUME_LEN - 1)
         return {"id": "cards", "label": "排第%d–%d章的章綱" % (a, b),
                 "action": "chapter_cards", "prefill": {"from": a, "to": b},
                 "desc": "這一卷（第%d–%d章）還有 %d 章沒有章綱。" % (vol["lo"], vol["hi"], len(gap))}
@@ -255,7 +390,7 @@ def _volume_next(book_dir):
 
 
 def next_step(book_dir):
-    """下一步：第一個沒完成的步驟；六步都完成就交給卷層（體檢／下一卷／章綱／寫文）。
+    """下一步：第一個沒完成的步驟（含待採用的卷綱／設定草稿）；六步完成後交給卷層（含候選稿審閱）。
 
     已經有正文的書（舊書）不讓「初始設定」擋路：那一步只在還沒開始寫的書上排隊。
     """
@@ -264,6 +399,21 @@ def next_step(book_dir):
         if s["id"] == "settings" and writing:
             continue
         if not _step_done(book_dir, s["id"]):
+            if s["id"] == "volume":
+                v_drafts = volume.drafts(book_dir)
+                if v_drafts:
+                    return _volume_adopt_step(v_drafts[0])
+            if s["id"] == "settings":
+                st = settings_state(book_dir)
+                if st["drafts"] > 0:
+                    return {
+                        "id": "settings_promote",
+                        "label": "設定草稿轉正式",
+                        "action": "promote_drafts",
+                        "cta": "草稿轉正式（%d 份草稿）" % st["drafts"],
+                        "prefill": {},
+                        "desc": "已有 %d 份設定草稿等你確認；轉為正式後就能依正式角色排章綱。" % st["drafts"],
+                    }
             return dict(s)
     return _volume_next(book_dir)
 

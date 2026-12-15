@@ -45,7 +45,7 @@ def write_atomic(path, text, newline="\n"):
     d = os.path.dirname(path)
     if d:
         os.makedirs(d, exist_ok=True)
-    tmp = "%s.%d.tmp" % (path, os.getpid())
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
     try:
         with open(tmp, "w", encoding="utf-8", newline=newline) as f:
             f.write(text)

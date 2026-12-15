@@ -420,6 +420,7 @@ def apply_plan(book_dir, no, text, a=None, b=None, notes=None):
     p = project.safe_path(book_dir, rel)
     bak = tracking.backup(book_dir, p, "卷綱更新前")
     old = project.read_text(p) if os.path.isfile(p) else ("---\ntype: volume-outline\n---\n\n# 卷綱\n")
+    old = project.set_frontmatter_field(old, "volume_checked", "true")
     from . import lang as lang_mod
     head = "\n\n---\n\n" + prompts.t(lang_mod.book_lang(book_dir), "drift_append_head", a=a or "?", b=b or "?") + "\n\n"
     body = text.strip()

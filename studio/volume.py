@@ -26,23 +26,29 @@ def _kind(f):
     if m:
         return "幕" if m.group(1).lower() == "act" else "卷"
     return "幕" if "幕" in f else "卷"
-CN_NUM = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+CN_NUM = {"零": 0, "〇": 0, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
 
 def _cn_int(s):
-    """把『一』『十二』『二十一』『兩』這類卷號轉成整數；認不出就回 None。"""
+    """把『一』『十二』『二十』『二十一』『兩』這類卷號轉成整數；認不出就回 None。"""
     s = (s or "").strip()
     if not s:
         return None
     if s.isdigit():
         return int(s)
-    total = 0
-    for ch in s:
-        v = CN_NUM.get(ch)
-        if v is None:
+    if "十" in s:
+        head, _, tail = s.partition("十")
+        if "十" in tail:
             return None
-        total = total * 10 + v if total < 10 else total + v
-    return total or None
+        tens = CN_NUM.get(head) if head else 1
+        ones = CN_NUM.get(tail) if tail else 0
+        if tens is None or ones is None:
+            return None
+        return tens * 10 + ones
+    if len(s) == 1:
+        v = CN_NUM.get(s)
+        return v if v else None
+    return None
 
 
 def no_of(raw, default=None):
@@ -214,10 +220,21 @@ def contract_bullets(text):
     return out
 
 
+_BULLET_SYNONYMS = {
+    "賣點": "selling", "本卷賣點": "selling", "selling point": "selling", "selling point of this volume": "selling", "この巻の売り": "selling", "売り": "selling",
+    "目標": "goal", "主角目標": "goal", "主角本卷目標": "goal", "本卷目標": "goal", "goal": "goal", "the lead's goal this volume": "goal", "この巻での主人公の目標": "goal", "目標": "goal",
+    "對手": "opponent", "本卷對手": "opponent", "主要對手": "opponent", "opponent": "opponent", "opponent this volume": "opponent", "この巻の敵": "opponent",
+    "卷末兌現": "payoff", "大高潮": "payoff", "高潮": "payoff", "payoff at the end": "payoff", "巻末のカタルシス": "payoff",
+    "卷末變化": "shift", "卷末不可逆變化": "shift", "irreversible shift at volume end": "shift", "巻末の不可逆な変化": "shift",
+    "卷末新鉤子": "hook", "新鉤子": "hook", "new hook at the end": "hook", "巻末の新しい引き": "hook",
+}
+
+
 def _bullet_key(line):
     s = (line or "").strip().lstrip("-").strip()
     parts = re.split(r"[：:]", s, maxsplit=1)
-    return parts[0].strip() if len(parts) > 1 else s
+    raw = (parts[0].strip() if len(parts) > 1 else s).strip("* ").lower()
+    return _BULLET_SYNONYMS.get(raw, raw)
 
 
 def _sync_book_outline(book_dir, no, fm, bullets=None):
@@ -241,6 +258,8 @@ def _sync_book_outline(book_dir, no, fm, bullets=None):
     lo, hi = (nums[0], nums[-1]) if len(nums) >= 2 else (None, None)
     bullets = [b for b in (bullets or []) if b]
     name = str(fm.get("title") or ("第%d卷" % no))
+    lang = sections.write_lang(lang_mod.book_lang(book_dir))
+    vol_file = layout.volume_file(no)
 
     for i in range(start, end):
         if _heading_volume(lines[i]) != no:
@@ -253,17 +272,26 @@ def _sync_book_outline(book_dir, no, fm, bullets=None):
                     % (no, other[0], other[1], lo, hi)]
         have = {_bullet_key(x) for x in lines[i:sec_end] if x.strip().startswith("- ")}
         add = [b for b in bullets if _bullet_key(b) not in have]
-        if not add:
+        has_link = any(vol_file in x for x in lines[i:sec_end])
+        if not add and has_link:
             return []
-        # 插在「篇幅」那行後面（沒有就插在標題後面），卷綱連結留在最後
-        at = next((j for j in range(i + 1, sec_end) if _is_span(lines[j])), i + 1)
-        new = lines[:at + 1] + add + lines[at + 1:]
+        new = list(lines)
+        if add:
+            # 插在「篇幅」那行後面（沒有就插在標題後面），卷綱連結留在最後
+            at = next((j for j in range(i + 1, sec_end) if _is_span(lines[j])), i + 1)
+            new = new[:at + 1] + add + new[at + 1:]
+            sec_end += len(add)
+        if not has_link:
+            link_line = "- " + OUTLINE_VOL_LINK[lang] % vol_file
+            insert_at = sec_end
+            while insert_at > i + 1 and not new[insert_at - 1].strip():
+                insert_at -= 1
+            new = new[:insert_at] + [link_line] + new[insert_at:]
         return _write_outline(book_dir, p, new)
 
-    lang = sections.write_lang(lang_mod.book_lang(book_dir))
     block = ["### " + OUTLINE_VOL_HEAD[lang] % (no, name), "",
              "- " + OUTLINE_SPAN[lang] % (lo or 0, hi or 0)] + bullets + \
-            ["- " + OUTLINE_VOL_LINK[lang] % layout.volume_file(no), ""]
+            ["- " + OUTLINE_VOL_LINK[lang] % vol_file, ""]
     return _write_outline(book_dir, p, lines[:end] + [""] + block + lines[end:])
 
 
@@ -274,10 +302,7 @@ def _write_outline(book_dir, p, lines):
     except Exception:
         pass
     text, note = textguard.guard_text(book_dir, "\n".join(lines).rstrip() + "\n")
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    os.replace(tmp, p)
+    project.write_atomic(p, text)
     return [note] if note else []
 
 
@@ -296,8 +321,7 @@ def sync_outline(book_dir, no):
 def adopt(book_dir, no):
     """把 `outline/drafts/vol-01.md` 變成正式卷綱（狀態改「已確認」），成功後刪掉草稿。
 
-    採用前只檢查最基本的東西（有 frontmatter、有章節範圍、正式檔不存在）：
-    章節範圍要不要和前一卷接得起來、內容好不好，是作者看過才算的事，不在這裡自動判斷。
+    採用前驗證：有 frontmatter、章節範圍合法（lo >= 1 且 lo <= hi）、不與既有正式卷綱重疊、正式檔不存在。
     """
     no = int(no)
     src_rel = draft_rel(no)
@@ -308,18 +332,26 @@ def adopt(book_dir, no):
     fm, _body = project.split_frontmatter(text)
     if not fm:
         raise project.ProjectError("草稿沒有 frontmatter（類型、卷名、章節範圍），不能採用。")
-    if not str(fm.get("chapter_range") or "").strip():
+    rng_raw = str(fm.get("chapter_range") or "").strip()
+    if not rng_raw:
         raise project.ProjectError("草稿沒有「章節範圍」，不能採用；先補上第幾章到第幾章。")
+    nums = [int(x) for x in re.findall(r"\d+", rng_raw)]
+    if len(nums) < 2 or nums[0] < 1 or nums[0] > nums[-1]:
+        raise project.ProjectError("草稿的「章節範圍」（%s）不合法：起點須 ≥ 1 且不可大於終點。" % rng_raw)
+    lo, hi = nums[0], nums[-1]
+    for existing in list_volumes(book_dir):
+        if existing.get("kind") != "卷" or not existing.get("lo") or not existing.get("hi"):
+            continue
+        if max(lo, existing["lo"]) <= min(hi, existing["hi"]):
+            raise project.ProjectError(
+                "章節範圍（第 %d–%d 章）與既有的 %s（第 %d–%d 章）重疊，請調整後再採用。"
+                % (lo, hi, existing["rel"], existing["lo"], existing["hi"]))
     dst_rel = layout.volume_file(no)
     dst = project.safe_path(book_dir, dst_rel)
     if os.path.isfile(dst):
         raise project.ProjectError("正式的 %s 已經存在，先確認是不是已經採用過。" % dst_rel)
     new_text, note = textguard.guard_text(book_dir, project.set_frontmatter_field(text, "status", "approved"))
-    os.makedirs(os.path.dirname(dst), exist_ok=True)
-    tmp = dst + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(new_text if new_text.endswith("\n") else new_text + "\n")
-    os.replace(tmp, dst)
+    project.write_atomic(dst, new_text if new_text.endswith("\n") else new_text + "\n")
     try:
         os.remove(src)
     except OSError:

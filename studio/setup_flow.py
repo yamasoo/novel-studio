@@ -295,11 +295,22 @@ def volume_state(book_dir):
 
 
 def _volume_checked(book_dir, vol):
-    """這一卷做過卷末體檢了嗎：卷綱檔尾已有更新草稿，或 outline/drafts/ 裡有對應的更新草稿。"""
+    """這一卷做過卷末體檢了嗎：語言中立 frontmatter `volume_checked`、檔尾更新草稿，或範圍重疊的體檢草稿。"""
     text = _read(book_dir, vol["rel"]) if vol.get("rel") else None
-    if text and "卷綱更新草稿" in text:
-        return True
-    return _read(book_dir, layout.volume_update_draft(vol["lo"], vol["hi"])) is not None
+    if text:
+        fm, _ = project.split_frontmatter(text)
+        vc = str((fm or {}).get("volume_checked") or "").strip().lower()
+        if vc in ("true", "yes", "1") or "卷綱更新草稿" in text or "卷綱更新（" in text:
+            return True
+    lo, hi = vol.get("lo"), vol.get("hi")
+    if lo and hi:
+        if _read(book_dir, layout.volume_update_draft(lo, hi)) is not None:
+            return True
+        for pd in volume.plan_drafts(book_dir):
+            plo, phi = pd.get("lo"), pd.get("hi")
+            if plo and phi and max(lo, plo) <= min(hi, phi):
+                return True
+    return False
 
 
 def _pending_candidate_step(book_dir):

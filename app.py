@@ -716,8 +716,8 @@ def _sample_text(body):
 
 
 def _guard_book(book_id):
-    if RUNNER.running_for(book_id):
-        raise HTTPException(409, "這本書有任務在執行，請等它結束再套用。")
+    if RUNNER.running_for(book_id) or PIPES.active(book_id):
+        raise HTTPException(409, "這本書有任務或自動流程在執行，請等它結束再套用。")
 
 
 @app.get("/api/shared")
@@ -2487,6 +2487,7 @@ def book_volumes(book_id: str):
 @app.post("/api/books/{book_id}/volumes/adopt")
 async def book_volume_adopt(book_id: str, req: Request):
     """採用卷綱草稿：搬到正式卷綱、狀態改「已確認」。"""
+    _guard_book(book_id)
     d = book_dir(book_id)
     body = await req.json()
     try:

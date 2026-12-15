@@ -277,9 +277,10 @@ class Runner:
         return None
 
     def start(self, job):
-        if self.running_for(job.book_id):
-            raise RuntimeError("這本書已經有任務在執行，請等它結束或先停止它。")
         with self.lock:
+            for j in self.jobs.values():
+                if j.book_id == job.book_id and j.status == "running":
+                    raise RuntimeError("這本書已經有任務在執行，請等它結束或先停止它。")
             self.jobs[job.id] = job
         t = threading.Thread(target=self._run, args=(job,), daemon=True)
         t.start()

@@ -736,7 +736,7 @@ def spec_volume_draft(c, p):
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_volume_draft"].format(
         v=v, a=a, b=b, file=layout.volume_file(volume.no_of(v, 1), base=layout.VOLUME_DRAFTS), note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-    return "第%s卷卷綱草稿" % v, task + "\n\n" + prompts.cur()["contract_rule"], pk, True
+    return "第%s卷卷綱草稿" % v, task + "\n\n" + prompts.cur()["contract_rule"], pk, False
 
 
 def spec_volume_revise(c, p):
@@ -997,16 +997,17 @@ def run_chapter_cards(c, p, system):
     total_ch = b - a + 1
     batch_size = _cards_batch_size(c, c.book, p)
 
-    # 小範圍（單批即可完成）：沿用原本 run_spec，若意外截斷且多章時自動補排缺章
+    # 小範圍（單批即可完成）：沿用原本 run_spec，無論是否截斷，只要部分落盤卻漏章就自動補排缺章
     if total_ch <= batch_size:
         run_spec(c, p, spec_chapter_cards, system)
-        if not c.truncated or total_ch <= 1:
+        if total_ch <= 1:
             return
         written = {n for n in range(a, b + 1) if context.card_text(c.book, n)[1]}
         missing = [n for n in range(a, b + 1) if n not in written]
         if not missing or len(missing) == total_ch:
             return
-        c.job.emit("log", text="單批輸出被截斷，自動補排未完成的章綱：%s" % "、".join("第%d章" % n for n in missing))
+        reason = "單批輸出被截斷" if c.truncated else "模型漏寫部分章綱"
+        c.job.emit("log", text="%s，自動補排未完成的章綱：%s" % (reason, "、".join("第%d章" % n for n in missing)))
         sub_sz = max(1, total_ch // 2)
         extra_done, extra_skipped, still_missing = _run_card_batches(
             c, p, system, a, b, _group_ranges(missing, sub_sz), overview_plan="", start_depth=1

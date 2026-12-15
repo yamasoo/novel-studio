@@ -10,7 +10,6 @@
 import os
 import re
 
-from . import project
 from . import layout
 
 DEFAULT = "zh-TW"

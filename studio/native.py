@@ -1036,7 +1036,7 @@ def act_revise_notes(c, p):
     msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=out_tok, label="修訂第%d章" % no, stage="draft", recover={"chapter": no, "kind": "chapter"})
     title, new_text, report = _split_output(out, no, _card_title(c.book, no))
-    rec = revision.save_revision(c.book, no, rel, text, title, new_text, notes, report, c.prov.get("id"))
+    revision.save_revision(c.book, no, rel, text, title, new_text, notes, report, c.prov.get("id"))
     n = sum(1 for b in revision.diff_blocks(text, new_text) if b["type"] == "change")
     c.job.result = ("**第%d章修訂好了**：共 %d 處段落變更，原稿沒有被改動。請到章節頁逐段選擇要保留原文還是採用修訂，再按「套用」。\n\n%s"
                     % (no, n, report or ""))

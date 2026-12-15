@@ -872,7 +872,6 @@ def start(
     host = str(host_override or cfg["host"]).strip() or "127.0.0.1"
     port = int(port_override or cfg["port"] or 8080)
     _LAST_HOST, _LAST_PORT = host, port
-    server_bin = str(server_bin_override or cfg["server_bin"]).strip()
     role_key = role if role in cfg["roles"] else "writing"
     rcfg = cfg["roles"][role_key]
 

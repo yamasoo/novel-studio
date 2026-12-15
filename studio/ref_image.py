@@ -7,17 +7,15 @@
      自動將外觀標籤拆分為 body_tags 與 outfit_tags，寫入結構化視覺卡與繪圖提示。
 """
 import concurrent.futures
-import ipaddress
 import json
 import os
 import re
-import socket
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import illust, layout, project, tracking, visual_card
+from . import illust, layout, netsafe, project, tracking, visual_card
 
 USER_AGENT = "NovelStudio-RefImage/1.0 (+https://github.com/yamasoo/novel-studio)"
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -53,6 +51,18 @@ class RefImageError(Exception):
     pass
 
 
+_NETSAFE_REF_ERRORS = {
+    "只支援 http:// 或 https:// 網址": "只支援 http:// 或 https:// 圖片網址",
+    "不允許下載本機位址": "不允許下載本機位址",
+    "不允許下載內部網路位址": "不允許下載內部網路位址",
+    "無法解析主機名稱": "無法解析圖片主機名稱",
+}
+
+
+def _as_ref_image_error(err):
+    return RefImageError(_NETSAFE_REF_ERRORS.get(str(err), "不允許下載此網址：%s" % err))
+
+
 def _http_json(url, *, method="GET", body=None, headers=None, timeout=8):
     hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if headers:
@@ -62,8 +72,11 @@ def _http_json(url, *, method="GET", body=None, headers=None, timeout=8):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
+    try:
+        with netsafe.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+    except netsafe.UnsafeURLError as err:
+        raise _as_ref_image_error(err)
 
 
 def _normalize_wiki_api_urls(wiki_url):
@@ -410,23 +423,10 @@ def search_ref_images(query, *, wiki_url="", sources=("bangumi", "wiki", "anilis
 
 
 def _validate_public_url(url):
-    p = urllib.parse.urlparse(str(url or "").strip())
-    if p.scheme not in ("http", "https") or not p.hostname:
-        raise RefImageError("只支援 http:// 或 https:// 圖片網址")
-    host = p.hostname.lower()
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith(".local"):
-        raise RefImageError("不允許下載本機位址")
     try:
-        infos = socket.getaddrinfo(host, None)
-    except OSError:
-        raise RefImageError("無法解析圖片主機名稱")
-    if not infos:
-        raise RefImageError("無法解析圖片主機名稱")
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise RefImageError("不允許下載內部網路位址")
-    return p.geturl()
+        return netsafe.validate_url(url)
+    except netsafe.UnsafeURLError as err:
+        raise _as_ref_image_error(err)
 
 
 class _PublicOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -442,11 +442,13 @@ def download_ref_image(url):
     req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"})
     opener = urllib.request.build_opener(_PublicOnlyRedirectHandler())
     try:
-        with opener.open(req, timeout=15) as resp:
+        with netsafe.urlopen(req, timeout=15, opener=opener) as resp:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             raw = resp.read(MAX_IMAGE_BYTES + 1)
     except RefImageError:
         raise
+    except netsafe.UnsafeURLError as err:
+        raise _as_ref_image_error(err)
     except Exception as err:
         raise RefImageError("下載圖片失敗：%s" % err)
     if not raw:

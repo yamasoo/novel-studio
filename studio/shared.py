@@ -13,7 +13,6 @@ import os
 import re
 import shutil
 import time
-from collections import Counter
 
 from . import lang as lang_mod, project
 from . import fmkeys, layout, sections

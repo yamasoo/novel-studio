@@ -34,7 +34,6 @@ def _count(text, names):
 def check(book_dir, no, revision=False, data=None):
     """回傳問題清單（每項一句話）。data 是回寫用的 JSON（有的話多檢查新增物）。"""
     issues = []
-    label = tracking.chapter_label(no)
     _, text = context.chapter_text(book_dir, no, (layout.MANUSCRIPT,))
     text = context.body(text)
     _, card = context.card_text(book_dir, no)

@@ -16,7 +16,7 @@ import shutil
 import time
 import urllib.request
 
-from . import cards, contract, context, kb, lang as lang_mod, migrate, project, prompts, revision, setup_flow, shared, textguard, tracking, upstream, volume
+from . import cards, contract, context, kb, lang as lang_mod, migrate, netsafe, project, prompts, revision, setup_flow, shared, textguard, tracking, upstream, volume
 from . import fmkeys, layout, sections
 
 # 相容模型偶爾漏寫「檔案」（例如直接寫 <<<CLAUDE.md>>> 或 <<<bible/story-core.md>>>）、
@@ -857,7 +857,7 @@ def fetch_urls(raw, limit=3, max_chars=6000):
     for u in urls:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "novel-studio/1.17"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with netsafe.urlopen(req, timeout=10) as resp:
                 data = resp.read(300 * 1024).decode("utf-8", "replace")
             data = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", data, flags=re.S | re.I)
             txt = re.sub(r"<[^>]+>", " ", data)
@@ -1082,7 +1082,6 @@ def run_doc_revise(c, p, system):
 def run_chapter_cards(c, p, system):
     """連續排章綱：超過單次安全上限時自動分批生成、每批重建捲動上下文並即時落盤，
     若單批仍被截斷或漏章則自動縮小批次續排。"""
-    from . import runner as runner_mod
     p = dict(p or {})
     a0 = int(p.get("from") or 1)
     b0 = int(p.get("to") or a0)

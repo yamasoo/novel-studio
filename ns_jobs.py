@@ -9,7 +9,6 @@
 import asyncio
 import json
 import threading
-import time
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse

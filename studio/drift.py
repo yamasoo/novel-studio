@@ -13,7 +13,7 @@
 import os
 import re
 
-from . import contract, datakeys, enums, project, prompts, recall, shared, style_loop, textguard, volume
+from . import contract, datakeys, enums, project, prompts, recall, style_loop, textguard, volume
 from . import layout, sections, tables
 
 IDLE_CHARS = 20      # 幾章沒登場算「消失」

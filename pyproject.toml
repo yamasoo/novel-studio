@@ -1,0 +1,14 @@
+# ruff 設定（Block 4 工程長尾）。只開最小、抓真的錯的規則。
+# E402（刻意延後的 import）、E741（既有程式用 l 當變數）、E731（既有 lambda 指定）為既有風格，先不擋。
+[tool.ruff]
+line-length = 160
+target-version = "py310"
+exclude = [".venv", "vendor", "demo", "eval", "i18n", "models", "docs", "examples",
+           "tests", "tools", "ntrans", "picwrite", "plugin", "plugin-en", "plugin-ja", "_shared"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E402", "E741", "E731"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["F401", "F841"]

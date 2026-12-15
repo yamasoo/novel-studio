@@ -13,7 +13,7 @@ import json
 import os
 import statistics
 
-from . import contract, datakeys, lang as lang_mod, project, prompts, shared
+from . import contract, datakeys, lang as lang_mod, project, prompts
 from . import layout
 
 REL = layout.STYLE_FINGERPRINT

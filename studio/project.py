@@ -5,12 +5,12 @@ import re
 import time
 import json
 import threading
+import copy
 
 import yaml
 
 from . import enums
 from . import fmkeys, layout, sections
-from . import ids
 
 CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]")
 # 章號：v3 的 ch-0001（也收 ch-001、ch1、CH-1），以及舊的「第001章」（技能或手寫的舊檔名照樣認得）
@@ -229,13 +229,20 @@ def chapter_title(name, text=None):
 
 
 def safe_path(book_dir, rel):
-    """把相對路徑解析到書目錄內，防止跳出。"""
+    """把相對路徑解析到書目錄內，防止跳出（含符號連結指到書外）。"""
     if rel is None:
         raise ProjectError("缺少路徑")
     rel = rel.replace("\\", "/").lstrip("/")
     full = os.path.normpath(os.path.join(book_dir, rel))
     root = os.path.normpath(book_dir)
-    if os.path.commonpath([full, root]) != root:
+    try:
+        if os.path.commonpath([full, root]) != root:
+            raise ProjectError("路徑超出書目錄")
+        real_root = os.path.realpath(root)
+        real_full = os.path.realpath(full)
+        if os.path.commonpath([real_full, real_root]) != real_root:
+            raise ProjectError("路徑超出書目錄")
+    except ValueError:
         raise ProjectError("路徑超出書目錄")
     return full
 
@@ -755,7 +762,50 @@ ONE_OFF_MARKS = ("不具名", "一次性")   # 角色名稱含這些字：一次
 STALE_FORESHADOW_CHAPTERS = 20        # 伏筆久未推進／逾期提醒的統一預設門檻（只提醒、不硬擋寫作）
 
 
-def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
+_OVERVIEW_CACHE = {}
+_OVERVIEW_CACHE_MAX = 32
+_OVERVIEW_LOCK = threading.Lock()
+_OVERVIEW_FP_DIRS = (layout.CHAPTER_CARDS, layout.MANUSCRIPT, layout.CANDIDATES, layout.SUMMARIES,
+                     layout.CHARACTER_STATES, layout.CHARACTERS, layout.FACTIONS, layout.WORLD,
+                     layout.VOLUMES_SUBDIR, layout.BIBLE_DRAFTS)
+_OVERVIEW_FP_FILES = (layout.STATE_CARD, layout.FORESHADOWING, layout.TIMELINE, layout.RELATIONS,
+                      layout.READER_KNOWLEDGE, layout.BOOK_OUTLINE, layout.STORY_CORE, layout.GLOSSARY)
+
+
+def _overview_fingerprint(book_dir):
+    """只用 stat 的總覽指紋：目錄內 .md 的 (檔名, mtime_ns, 大小)＋單檔的 (mtime_ns, 大小)。"""
+    parts = []
+    for rel in _OVERVIEW_FP_DIRS:
+        d = layout.path(book_dir, rel)
+        items = []
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            names = []
+        for f in names:
+            if not f.endswith(".md"):
+                continue
+            try:
+                st = os.stat(os.path.join(d, f))
+            except OSError:
+                continue
+            items.append((f, st.st_mtime_ns, st.st_size))
+        parts.append(tuple(items))
+    for rel in _OVERVIEW_FP_FILES:
+        try:
+            st = os.stat(layout.path(book_dir, rel))
+            parts.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            parts.append(None)
+    return tuple(parts)
+
+
+def clear_overview_cache():
+    with _OVERVIEW_LOCK:
+        _OVERVIEW_CACHE.clear()
+
+
+def _overview_uncached(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
     chs = scan_chapters(book_dir)
     written = [c for c in chs if c["text_file"]]
     latest = max((c["no"] for c in written), default=0)
@@ -876,6 +926,23 @@ def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_charact
         "hook": read_hook(book_dir),
         "recent": [{"no": c["no"], "title": c["title"], "chars": c["chars"]} for c in written[-5:]][::-1],
     }
+
+
+def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
+    """總覽：以書目錄＋門檻為鍵做記憶體快取，指紋沒變就回 deepcopy（呼叫端可任意改）。"""
+    key = (os.path.abspath(book_dir), stale_foreshadow, stale_character)
+    fp = _overview_fingerprint(book_dir)
+    with _OVERVIEW_LOCK:
+        hit = _OVERVIEW_CACHE.get(key)
+        if hit is not None and hit[0] == fp:
+            return copy.deepcopy(hit[1])
+    data = _overview_uncached(book_dir, stale_foreshadow, stale_character)
+    with _OVERVIEW_LOCK:
+        _OVERVIEW_CACHE.pop(key, None)
+        _OVERVIEW_CACHE[key] = (fp, data)
+        while len(_OVERVIEW_CACHE) > _OVERVIEW_CACHE_MAX:
+            _OVERVIEW_CACHE.pop(next(iter(_OVERVIEW_CACHE)))
+    return copy.deepcopy(data)
 
 
 # ---------------------------------------------------------------------------

@@ -514,13 +514,31 @@
                 class: "btn btn-primary", type: "button", id: "sa-go",
                 onclick: async () => {
                   try {
+                    const book = bookSel.value;
+                    // 先查這本書是否已有同名結構；有才問要不要用共用庫版本覆蓋（後端會先備份）。
+                    let same = false;
+                    try {
+                      const bs = await FE.api("/api/books/" + enc(book) + "/structures", { signal });
+                      same = (bs.list || []).some((s) => s.name === name);
+                    } catch (e) {
+                      if (e && e.name === "AbortError") throw e;
+                      // 清單讀不到就照常送出，讓後端的同名檢查（400）擋下內容不同的覆蓋。
+                    }
+                    let overwrite = false;
+                    if (same) {
+                      const ok = await FE.confirm(`這本書已經有「${name}」這個結構，要用共用庫的版本覆蓋嗎？（會先備份）`);
+                      if (!ok) return;
+                      overwrite = true;
+                    }
+                    const body = { book, origin, default: defBox.checked };
+                    if (overwrite) body.overwrite = true;
                     await FE.api("/api/shared/structures/" + enc(name) + "/apply", {
                       method: "POST",
-                      body: { book: bookSel.value, origin, default: defBox.checked },
+                      body,
                       signal,
                     });
                     close();
-                    FE.toast(`已套用到《${bookSel.value}》`);
+                    FE.toast(`已套用到《${book}》`);
                   } catch (e) { FE.fail(e); }
                 },
               }, "套用"),

@@ -8,7 +8,7 @@
   "use strict";
 
   const { h } = FE;
-  const { fmtNum, fmtTime } = nsShared;
+  const { fmtNum, fmtTime, statusBadgeNode } = nsShared;
   const enc = encodeURIComponent;
 
   const GOAL_ICON = { completed: ["✓", "b-ok"], unmet: ["✗", "b-bad"], unverified: ["？", "b-warn"], unknown: ["－", ""] };
@@ -281,6 +281,8 @@
     }
     const cur = tabs.find((t) => t[0] === tab);
     const base = "#/b/" + enc(S.book) + "/ch/" + no;
+    // 章綱分頁的檔案路徑：優先用 /chapters 回傳的 card_file，沒有就用版面常數拼（ch-0001.md）
+    const cardRel = c.card_file || (LAYOUT.CHAPTER_CARDS + "/ch-" + String(no).padStart(4, "0") + ".md");
 
     // ── 頁首 ──
     const headRow = h("div", { class: "row" },
@@ -323,6 +325,37 @@
         onclick: () => FE.go(base + "?tab=" + k),
       }, l)))
       : null;
+
+    // ── 章綱分頁：狀態徽章、核可、修訂、上游變更提示 ──
+    let cardOpsBox = null, cardRevBox = null;
+    if (tab === "card" && cardRel) {
+      const cardApproved = c.card_status === "已確認" || c.card_status === "已寫";
+      cardOpsBox = h("div", { class: "row", id: "card-ops", style: "margin-bottom:10px;flex-wrap:wrap;gap:6px;align-items:center" },
+        h("span", { class: "muted small" }, "章綱狀態："),
+        statusBadgeNode(c.card_status || "草稿"),
+        NSRevision.staleBadge(!!c.card_stale, { rel: cardRel, onAck: () => FE.route() }),
+        cardApproved ? null : h("button", {
+          class: "ok sm",
+          type: "button",
+          id: "card-approve",
+          onclick: async () => {
+            try {
+              const r = await FE.api(B("/cards/approve"), { method: "POST", body: { nos: [no] }, signal });
+              const miss = (r && r.missing) || [];
+              if (miss.length) FE.toast(`找不到第${no}章的章綱，沒有核可`, "warn");
+              else FE.toast(`已核可第${no}章章綱`, "ok");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          },
+        }, "核可章綱"),
+        h("button", {
+          class: "sm",
+          type: "button",
+          id: "card-revise",
+          onclick: () => NSRevision.reviseDialog(cardRel, { onDone: () => FE.route() }),
+        }, "✨ 修訂章綱"));
+      cardRevBox = h("div", { id: "card-rev-box" });
+    }
 
     let acceptBtn = null, rejectBtn = null, discardBtn = null;
     const candidateAlert = tab === "candidate"
@@ -378,6 +411,8 @@
       structBox,
       goalBox,
       reviewBox,
+      cardOpsBox,
+      cardRevBox,
       docEl);
 
     renderPipe();
@@ -400,6 +435,10 @@
       } else {
         docEl.replaceChildren(h("div", { class: "card empty" }, "這章還沒有任何檔案。"));
       }
+    }
+
+    if (tab === "card" && cardRevBox) {
+      await NSRevision.show(cardRevBox, cardRel, { signal, onDone: () => FE.route() });
     }
 
     // 搜尋頁跳過來的高亮：舊版是 route() 的 finally 做的，FE.PAGES 之後要由本頁自己收

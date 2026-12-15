@@ -115,6 +115,7 @@
       h("div", { class: "row" },
         cb,
         h("span", { class: "nm" }, e.name),
+        NSRevision.staleBadge(e.stale, { rel: e.file, onAck: () => FE.route() }),
         h("span", { class: "grow" }),
         badge ? h("span", { class: "badge" }, badge) : null,
         e.status === "草稿" ? statusBadgeNode("草稿") : null),
@@ -867,7 +868,20 @@
       let subTab = FE.store.get("bible.subtab", "doc");
       if (!SUB_TABS.some(([id]) => id === subTab)) subTab = "doc";
       activeSubTab = subTab;
-      const paneDoc = h("div", { class: "tab-pane" + (subTab === "doc" ? "" : " hidden"), "data-sp": "doc" }, docEl, entMeta);
+      const curEnt = list.find((e) => e.file === file) || {};
+      const canRevise = !!file && file.startsWith((BIBLE_FOLDER[t] || "") + "/");
+      const reviseBtn = canRevise
+        ? h("button", {
+          class: "sm ai", type: "button",
+          onclick: () => NSRevision.reviseDialog(file, { onDone: () => FE.route() }),
+        }, FE.t("✨ 修訂這份文件"))
+        : null;
+      const staleNode = NSRevision.staleBadge(curEnt.stale, { rel: file, onAck: () => FE.route() });
+      const entDocBar = (reviseBtn || staleNode)
+        ? h("div", { class: "row", style: "gap:6px;margin-bottom:8px;flex-wrap:wrap" }, reviseBtn, staleNode)
+        : null;
+      const entRevHost = h("div", { id: "ent-revision" });
+      const paneDoc = h("div", { class: "tab-pane" + (subTab === "doc" ? "" : " hidden"), "data-sp": "doc" }, entDocBar, entRevHost, docEl, entMeta);
       const paneCard = h("div", { class: "tab-pane" + (subTab === "card" ? "" : " hidden"), "data-sp": "card" }, entCard);
       const paneIll = h("div", { class: "tab-pane" + (subTab === "illust" ? "" : " hidden"), "data-sp": "illust" }, entIll);
       const panes = [paneDoc, paneCard, paneIll];
@@ -933,6 +947,7 @@
         try {
           if (id === "doc") {
             await docView(docEl, file, { signal });
+            await NSRevision.show(entRevHost, file, { signal, onDone: () => FE.route() });
           } else if (id === "card") {
             const text = await getFileText();
             await renderCard(entCard, file, text);

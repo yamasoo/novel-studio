@@ -19,6 +19,10 @@
       }, a.tab === "revision" ? "確認" : "審閱");
     } else if (a.action === "recoveries") {
       btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/jobs")) }, "查看");
+    } else if (a.action === "stale") {
+      btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/outline")) }, "查看");
+    } else if (a.action === "orphans") {
+      btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/chapters")) }, "查看");
     } else if (a.action === "sync_tracking") {
       btn = h("button", { class: "sm", onclick: () => Panel.run("sync_tracking", {}) }, "補齊");
     } else if (a.action === "rewriteback") {
@@ -206,13 +210,19 @@
         h("button", {
           onclick: async () => {
             const ok = await FE.confirm("重新開始訪談會蓋掉目前答過的題目，要繼續嗎？");
-            if (ok) Panel.openForm("setup_new");
+            if (!ok) return;
+            try {
+              await FE.api(B("/setup-answers/clear"), { method: "POST", body: {} });
+              Panel.openForm("setup_new");
+            } catch (e) { FE.fail(e); }
           },
         }, "重新開始訪談"),
       ];
     } else if (state === "interrupted") {
       title = "開書訪談還沒完成";
-      desc = "訪談開始過但沒有做完，所以還沒產生 CLAUDE.md。把剩下的問題答完就會有進度與資料。";
+      const answered = Number(setup.answered) || 0;
+      desc = "訪談開始過但沒有做完，所以還沒產生 CLAUDE.md。把剩下的問題答完就會有進度與資料。"
+        + (answered ? `已答 ${answered} 題會沿用、不重問。` : "");
       buttons = [h("button", { class: "primary", onclick: () => Panel.openForm("setup_new") }, "繼續開書訪談")];
     } else {
       title = "這個資料夾還不是小說專案";

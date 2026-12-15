@@ -12,6 +12,74 @@
     return "/api/books/" + enc(S.book) + "/illust/image?path=" + enc(c.cover.path) + "&w=360&v=" + (c.cover.mtime || 0);
   }
 
+  const CARD_DONE_STATUS = ["已確認", "已寫"];
+
+  function cardNeedsApprove(c) {
+    return !!c.card_file && CARD_DONE_STATUS.indexOf(c.card_status) < 0;
+  }
+
+  function orphanBadgeNode(c) {
+    if (!c.orphan_card) return null;
+    return h("span", { class: "badge b-warn", title: "章號不在任何卷綱範圍內" }, "孤兒章綱");
+  }
+
+  function cardStaleNode(c) {
+    if (!c.card_stale || !c.card_file) return null;
+    return NSRevision.staleBadge(true, { rel: c.card_file, onAck: () => FE.route() });
+  }
+
+  async function approveCards(nos, singleLabel) {
+    let r;
+    try {
+      r = await FE.api(B("/cards/approve"), { method: "POST", body: { nos } });
+    } catch (e) { FE.fail(e); return; }
+    const ok = (r && r.approved) || [];
+    const miss = (r && r.missing) || [];
+    let msg = singleLabel || `已核可 ${ok.length} 章`;
+    if (miss.length) msg += `；其中 ${miss.length} 章找不到章綱，沒有核可`;
+    FE.toast(msg, miss.length ? "warn" : "ok");
+    FE.route();
+  }
+
+  function approveBtnNode(c) {
+    return h("button", {
+      class: "sm",
+      type: "button",
+      title: "把這章的章綱標為已確認",
+      onclick: (e) => { e.stopPropagation(); approveCards([c.no], `已核可第${c.no}章章綱`); },
+    }, "核可");
+  }
+
+  function orphanRemoveBtnNode(c) {
+    return h("button", {
+      class: "sm danger",
+      type: "button",
+      title: "先備份，再把這份孤兒章綱移出正式章綱",
+      onclick: (e) => {
+        e.stopPropagation();
+        (async () => {
+          if (!(await FE.confirm(`確定把第${c.no}章的孤兒章綱移到備份？（會先備份，再移除正式章綱檔）`))) return;
+          try {
+            const r = await FE.api(B("/cards/orphan/remove"), { method: "POST", body: { no: c.no } });
+            FE.toast(`已把第${c.no}章的孤兒章綱移到備份` + (r && r.backup ? `（${r.backup}）` : ""), "ok");
+            FE.route();
+          } catch (err) { FE.fail(err); }
+        })();
+      },
+    }, "移孤兒章綱到備份");
+  }
+
+  function cardCellNodes(c) {
+    return h("span", { class: "row", style: "gap:4px;display:inline-flex;flex-wrap:wrap;align-items:center" },
+      c.card_file
+        ? statusBadgeNode(c.card_status || "草稿")
+        : h("span", { class: "badge b-bad" }, "無"),
+      orphanBadgeNode(c),
+      cardStaleNode(c),
+      cardNeedsApprove(c) ? approveBtnNode(c) : null,
+      c.orphan_card ? orphanRemoveBtnNode(c) : null);
+  }
+
   function chapterRow(c, wu, selected, onToggle) {
     const chk = h("input", {
       type: "checkbox",
@@ -29,9 +97,7 @@
       h("td", {}, `第${c.no}章`),
       h("td", {}, c.title),
       h("td", { class: "muted" }, c.func),
-      h("td", {}, c.card_file
-        ? statusBadgeNode(c.card_status || "草稿")
-        : h("span", { class: "badge b-bad" }, "無")),
+      h("td", {}, cardCellNodes(c)),
       h("td", { class: "num" }, c.text_file ? fmtNum(c.chars) : h("span", { class: "muted" }, "—")),
       h("td", {}, c.candidate_file
         ? h("span", { class: "badge b-accent" }, `待審 ${fmtNum(c.candidate_chars)} ${unitCh(wu)}`)
@@ -59,7 +125,9 @@
         coverNode,
         h("label", { class: "ch-card-chk", title: "勾選此章", onclick: (e) => e.stopPropagation() }, chk),
         h("div", { class: "ch-card-tags" },
-          c.candidate_file ? h("span", { class: "badge b-accent" }, `待審 ${fmtNum(c.candidate_chars)} ${unitCh(wu)}`) : null)),
+          c.candidate_file ? h("span", { class: "badge b-accent" }, `待審 ${fmtNum(c.candidate_chars)} ${unitCh(wu)}`) : null,
+          orphanBadgeNode(c),
+          cardStaleNode(c))),
       h("div", { class: "ch-card-body" },
         h("div", { class: "ch-card-title", title: `第${c.no}章 ${c.title || ""}` },
           `第${c.no}章`, c.title ? `　${c.title}` : ""),
@@ -69,7 +137,12 @@
           h("span", { class: "grow" }),
           c.card_file
             ? statusBadgeNode(c.card_status || "草稿")
-            : h("span", { class: "badge b-bad" }, "無"))));
+            : h("span", { class: "badge b-bad" }, "無")),
+        (cardNeedsApprove(c) || c.orphan_card)
+          ? h("div", { class: "row", style: "gap:4px;flex-wrap:wrap" },
+            cardNeedsApprove(c) ? approveBtnNode(c) : null,
+            c.orphan_card ? orphanRemoveBtnNode(c) : null)
+          : null));
     chk.onchange = (e) => {
       card.classList.toggle("selected", e.target.checked);
       onToggle(c.no, e.target.checked);
@@ -151,6 +224,7 @@
     const btnIllust = h("button", { class: "sm", type: "button", disabled: true }, "🎨 產生章節圖");
     const btnDiscard = h("button", { class: "sm danger", type: "button", disabled: true }, "捨棄");
     const btnPickCand = h("button", { class: "sm", type: "button" }, "全選候選稿");
+    const btnApprove = h("button", { class: "sm", type: "button", disabled: true, title: "把勾選章節的章綱標為已確認" }, "核可章綱");
     const btnClear = h("button", { class: "sm", type: "button", disabled: true }, "清除");
     const btnList = h("button", { type: "button", title: "列表檢視" }, "☰ 列表");
     const btnCard = h("button", { type: "button", title: "卡片檢視（顯示章節選定封面圖）" }, "▦ 卡片");
@@ -177,6 +251,7 @@
       btnIllust.disabled = busy || readableCount === 0;
       btnDiscard.disabled = busy || candCount === 0;
       btnClear.disabled = busy || n === 0;
+      btnApprove.disabled = busy || n === 0;
       btnPickCand.disabled = busy || !chs.some((c) => c.candidate_file);
       btnList.classList.toggle("active", viewMode === "list");
       btnCard.classList.toggle("active", viewMode === "card");
@@ -352,6 +427,11 @@
       selected.clear();
       chs.forEach((c) => { if (c.candidate_file) selected.add(c.no); });
       drawRows();
+    };
+    btnApprove.onclick = () => {
+      const targets = selectedList().filter((c) => c.card_file);
+      if (!targets.length) return FE.toast("勾選的章節裡沒有章綱可以核可", "warn");
+      approveCards(targets.map((c) => c.no), null);
     };
     btnClear.onclick = () => {
       selected.clear();
@@ -637,6 +717,7 @@
               h("label", { class: "row small", style: "gap:5px;cursor:pointer;user-select:none" }, masterChk, countLabel),
               buildQuickPickSelect(chs, "全書", true),
               btnPickCand,
+              btnApprove,
               btnClear,
               volGroups
                 ? [

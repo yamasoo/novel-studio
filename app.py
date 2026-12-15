@@ -87,14 +87,37 @@ def _safe_host(host):
     return h if h in _LOOPBACK_HOSTS else "127.0.0.1"
 
 
+def _migrate_config_security(cfg):
+    """一次性安全遷移（P1-C）：收緊舊版 config.json 預設的 acceptEdits／Bash 授權與舊伏筆門檻 10。"""
+    if int(cfg.get("security_migration_v") or 0) >= 1:
+        return False
+    changed = False
+    if cfg.get("permission_mode") == "acceptEdits":
+        cfg["permission_mode"] = "default"
+        changed = True
+    tools = list(cfg.get("allowed_tools") or [])
+    cleaned = [t for t in tools if not str(t).strip().startswith("Bash")]
+    if cleaned != tools:
+        cfg["allowed_tools"] = cleaned or ["Skill"]
+        changed = True
+    if int(cfg.get("stale_foreshadow") or 0) == 10:
+        cfg["stale_foreshadow"] = project.STALE_FORESHADOW_CHAPTERS
+        changed = True
+    cfg["security_migration_v"] = 1
+    return changed
+
+
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
+    loaded_from_disk = False
     if os.path.isfile(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, encoding="utf-8") as f:
                 cfg.update(json.load(f))
+            loaded_from_disk = True
         except Exception:
             pass
+    migrated = _migrate_config_security(cfg)
     cfg["host"] = _safe_host(cfg.get("host"))
     cfg["allowed_hosts"] = []
     # 舊版設定：移除指向 ~/.claude/skills 的額外資料夾（skills 已內建在工作台）
@@ -112,6 +135,11 @@ def load_config():
         env_lib = os.environ.get("T2X_LIBRARY_DIR", "").strip()
         if env_lib:
             cfg["library"] = env_lib
+    if loaded_from_disk and migrated:
+        try:
+            save_config(cfg)
+        except OSError:
+            pass
     return cfg
 
 
@@ -2348,7 +2376,7 @@ async def add_demo(req: Request):
 @app.get("/api/books/{book_id}/overview")
 def book_overview(book_id: str):
     d = book_dir(book_id)
-    ov = project.overview(d, int(CONFIG.get("stale_foreshadow", 10)), int(CONFIG.get("stale_character", 15)))
+    ov = project.overview(d, int(CONFIG.get("stale_foreshadow", project.STALE_FORESHADOW_CHAPTERS)), int(CONFIG.get("stale_character", 15)))
     ov["is_book"] = project.is_book(d)
     ov["lang"] = lang_mod.book_lang(d)
     ov["unit"] = lang_mod.count_unit(ov["lang"])      # chars＝字（中日文）、words＝詞（英文）
@@ -2567,7 +2595,7 @@ def book_tracking(book_id: str):
         "relations_graph": relations.graph_data(d),
         "characters": chars,
         "latest": ov["latest"],
-        "stale_foreshadow": int(CONFIG.get("stale_foreshadow", 10)),
+        "stale_foreshadow": int(CONFIG.get("stale_foreshadow", project.STALE_FORESHADOW_CHAPTERS)),
     }
 
 
@@ -3052,6 +3080,8 @@ async def start_job(book_id: str, req: Request):
     body = await req.json()
     action = body.get("action", "free")
     resume = body.get("resume")
+    if resume and not runner_mod.is_valid_job_id(str(resume)):
+        raise HTTPException(400, "無效的接續任務編號")
     prov = get_provider(body.get("provider"))
     if resume and body.get("resume_provider") and body["resume_provider"] != prov["id"]:
         prov = get_provider(body["resume_provider"])   # 接續對話一定用原本的執行者

@@ -442,9 +442,23 @@ def spec_preference(c, p):
     return "記錄偏好", task, pk, False
 
 
+def _done_rel(entry):
+    """從 apply_blocks 的 done 字串（如「更新 bible/story-core.md（標點 1 處）」）取出純相對路徑。"""
+    s = str(entry or "").strip()
+    for prefix in ("新增 ", "更新 ", "追加 ", "刪除 "):
+        if s.startswith(prefix):
+            s = s[len(prefix):].strip()
+            break
+    for sep in ("（", "("):
+        if sep in s:
+            s = s.split(sep, 1)[0].strip()
+    return s.replace("\\", "/")
+
+
 def _approve_written(book_dir, done, rel, step_id):
     """作者於閘門確認寫入後，由程式標記 status: approved 並記錄完成（2A：狀態由程式設定、不倒退）。"""
-    if not any(x.replace("\\", "/").endswith(rel) for x in (done or [])):
+    target = rel.replace("\\", "/")
+    if not any(_done_rel(x) == target for x in (done or [])):
         return
     fp = layout.path(book_dir, rel)
     if not os.path.isfile(fp):
@@ -997,10 +1011,10 @@ def run_chapter_cards(c, p, system):
     total_ch = b - a + 1
     batch_size = _cards_batch_size(c, c.book, p)
 
-    # 小範圍（單批即可完成）：沿用原本 run_spec，無論是否截斷，只要部分落盤卻漏章就自動補排缺章
+    # 小範圍（單批即可完成）：沿用原本 run_spec，只有本輪確實落盤部分章綱卻漏章時才自動補排（尊重閘門跳過）
     if total_ch <= batch_size:
-        run_spec(c, p, spec_chapter_cards, system)
-        if total_ch <= 1:
+        wrote_done = run_spec(c, p, spec_chapter_cards, system) or []
+        if total_ch <= 1 or not wrote_done:
             return
         written = {n for n in range(a, b + 1) if context.card_text(c.book, n)[1]}
         missing = [n for n in range(a, b + 1) if n not in written]
@@ -1215,6 +1229,7 @@ def run_spec(c, p, spec, system, draft_only=False):
     c.job.result = result_text(report, done, skipped)
     if gate_note:
         c.job.result += "\n\n" + gate_note
+    return done
 
 
 def reply_files(c, out):

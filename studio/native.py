@@ -165,7 +165,16 @@ class Ctx:
 
 
 def load_messages(book_dir, job_id):
-    p = layout.path(book_dir, layout.STUDIO, "jobs", job_id + ".messages.json")
+    from . import runner as runner_mod
+    if not runner_mod.is_valid_job_id(job_id):
+        return None
+    jobs_dir = os.path.realpath(layout.path(book_dir, layout.STUDIO, "jobs"))
+    p = os.path.realpath(os.path.join(jobs_dir, job_id + ".messages.json"))
+    try:
+        if os.path.commonpath([jobs_dir, p]) != jobs_dir or p == jobs_dir:
+            return None
+    except ValueError:
+        return None
     if not os.path.isfile(p):
         return None
     with open(p, encoding="utf-8") as f:
@@ -500,6 +509,10 @@ def act_write(c, p):
     except (TypeError, ValueError):
         ppc = 0
     reports = []
+    try:
+        contract.ensure(c.book)
+    except Exception:
+        pass
     for n in range(a, b + 1):
         if c.job.status == "cancelled":
             return

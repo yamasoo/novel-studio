@@ -387,7 +387,7 @@ def _sources_digest(book_dir):
                     h.update(fh.read())
             except OSError:
                 pass
-    for sub in (layout.CHARACTERS, layout.FACTIONS, layout.WORLD, layout.VOLUMES_SUBDIR):
+    for sub in (layout.CHARACTERS, layout.FACTIONS, layout.WORLD, layout.VOLUMES_SUBDIR, layout.CHARACTER_STATES):
         d = layout.path(book_dir, sub)
         if not os.path.isdir(d):
             continue

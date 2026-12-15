@@ -100,6 +100,129 @@ class TestPhase2Workflow(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             r.start(dup)
 
+    def test_approve_written_matches_done_with_textguard_suffix(self):
+        from studio import native_files
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, layout.STORY_CORE, "---\ntype: story-core\nstatus: draft\n---\n核心故事內容足夠長。")
+            native_files._approve_written(book, ["更新 bible/story-core.md（標點 1 處）"], layout.STORY_CORE, "concept")
+            fm, _ = project.split_frontmatter(project.read_text(layout.path(book, layout.STORY_CORE)))
+            self.assertEqual(fm.get("status"), "approved")
+            self.assertIn("concept", setup_flow._progress_done(book))
+
+    def test_legacy_book_with_draft_core_does_not_regress_next_step(self):
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 舊書\n")
+            _write(book, layout.STORY_CORE, "---\ntype: story-core\nstatus: draft\n---\n" + ("故事核心內容" * 40))
+            _write(book, layout.BOOK_OUTLINE, "---\ntype: book-outline\nstatus: draft\n---\n" + ("全書大綱內容" * 120))
+            _write(book, "outline/volumes/vol-01.md", "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: approved\n---\n" + ("卷綱" * 80))
+            for n in range(1, 11):
+                _write(book, "outline/chapters/ch-%04d.md" % n, "---\nstatus: approved\n---\n章綱")
+            for n in range(1, 4):
+                _write(book, "manuscript/ch-%04d.md" % n, "# 第%d章\n正文" % n)
+            _write(book, "candidates/ch-0004.md", "# 第4章\n候選稿")
+            # 舊書已有正文、無 setup-progress.json：不可退回 concept，應優先審閱第 4 章候選稿
+            self.assertTrue(setup_flow.steps(book)[1]["done"])
+            self.assertTrue(setup_flow.steps(book)[2]["done"])
+            nxt = setup_flow.next_step(book)
+            self.assertEqual(nxt["id"], "review_candidate")
+            self.assertEqual(nxt["prefill"]["chapter"], 4)
+
+    def test_apply_revision_preserves_volume_checked_and_en_ja_drift_heads(self):
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, "outline/volumes/vol-01.md", (
+                "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: approved\nvolume_checked: true\n---\n# 舊卷綱\n"
+            ))
+            _write(book, "outline/drafts/vol-01.revision.md", (
+                "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: draft\n---\n# 新卷綱\n"
+            ))
+            volume.apply_revision(book, 1)
+            fm, _ = project.split_frontmatter(project.read_text(layout.path(book, "outline/volumes/vol-01.md")))
+            self.assertEqual(str(fm.get("volume_checked")).lower(), "true")
+
+            # en / ja 舊體檢標題也能識別
+            _write(book, "outline/volumes/vol-02.md", "---\nchapter_range: [11, 20]\n---\n## Volume outline update (check of chapters 11–20)\n")
+            self.assertTrue(setup_flow._volume_checked(book, {"rel": "outline/volumes/vol-02.md", "lo": 11, "hi": 20}))
+            _write(book, "outline/volumes/vol-03.md", "---\nchapter_range: [21, 30]\n---\n## 巻プロットの更新（第21–30章のチェック）\n")
+            self.assertTrue(setup_flow._volume_checked(book, {"rel": "outline/volumes/vol-03.md", "lo": 21, "hi": 30}))
+
+    def test_outline_sync_dedups_en_ja_template_keys(self):
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# Test\n")
+            _write(book, "book.json", '{"format_version": 3, "title": "Test", "lang": "en"}')
+            _write(book, layout.BOOK_OUTLINE, (
+                "---\ntype: book-outline\nstatus: approved\n---\n\n"
+                "# Book outline\n\n## Volumes\n\n### Volume 1: Start\n\n"
+                "- Length: chapters 1-10\n"
+                "- Volume goal: Survive\n"
+                "- Main opponent: Guild\n"
+                "- Change by the end of the volume: Lost badge\n"
+            ))
+            _write(book, "outline/drafts/vol-01.md", (
+                "---\ntype: volume-outline\ntitle: Start\nchapter_range: [1, 10]\nstatus: draft\n---\n"
+                "## Volume contract\n"
+                "- The lead's goal this volume: Survive\n"
+                "- Opponent this volume: Guild\n"
+                "- Irreversible shift at volume end: Lost badge\n"
+            ))
+            volume.adopt(book, 1)
+            outline = project.read_text(layout.path(book, layout.BOOK_OUTLINE))
+            self.assertEqual(outline.count("Survive"), 1)
+            self.assertEqual(outline.count("Guild"), 1)
+            self.assertEqual(outline.count("Lost badge"), 1)
+
+    def test_chapter_cards_gate_skip_does_not_autofill(self):
+        from studio import native_files, prompts
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, "outline/chapters/ch-0001.md", "---\nstatus: approved\n---\n既有第一章")
+
+            class _Job:
+                def __init__(self):
+                    self.status = "running"
+                    self.result = ""
+                def ask(self, *a, **k):
+                    return prompts.pack("zh-TW")["gate_option_skip"]
+                def emit(self, *a, **k):
+                    pass
+                def save(self):
+                    pass
+
+            class _Ctx:
+                def __init__(self):
+                    self.job = _Job()
+                    self.book = book
+                    self.prov = {"type": "openai", "max_output": 4096}
+                    self.truncated = False
+                    self.calls = 0
+                    self.plugin_dir = ""
+                    self.home = "."
+                    self.opts = {}
+                def budget(self, n):
+                    return 8000
+                def call(self, msgs, **kw):
+                    self.calls += 1
+                    return "提案總覽：第1–3章"
+                def save_messages(self, *a, **k):
+                    pass
+
+            ctx = _Ctx()
+            native_files.run_chapter_cards(ctx, {"from": 1, "to": 3}, "sys")
+            self.assertEqual(ctx.calls, 1)
+            self.assertFalse(os.path.isfile(layout.path(book, "outline/chapters/ch-0002.md")))
+            self.assertFalse(os.path.isfile(layout.path(book, "outline/chapters/ch-0003.md")))
+
+    def test_contract_ensure_detects_character_state_change(self):
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 測試\n")
+            _write(book, "tracking/characters/主角.md", "---\nname: 主角\nlast_appearance: 第001章\n---\n狀態一\n")
+            self.assertEqual(contract.ensure(book), layout.CONTRACT)
+            self.assertIsNone(contract.ensure(book))
+            _write(book, "tracking/characters/主角.md", "---\nname: 主角\nlast_appearance: 第001章\n---\n受傷\n")
+            self.assertEqual(contract.ensure(book), layout.CONTRACT)
+
+
 
 if __name__ == "__main__":
     unittest.main()

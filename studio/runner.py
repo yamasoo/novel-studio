@@ -30,9 +30,10 @@ _CLAUDE_ENV_ALLOW = {
     "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
     "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
     "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM", "NO_COLOR",
-    "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
     "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION",
 }
 
 
@@ -95,8 +96,7 @@ def claude_print(cfg, prompt, system="", cwd=None, should_stop=None, timeout=180
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         if cmd[0].lower().endswith((".cmd", ".bat")):
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
-    env = dict(os.environ)
-    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env = _claude_env()
     proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
     out = {}
 

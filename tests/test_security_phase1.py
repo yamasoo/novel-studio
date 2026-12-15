@@ -119,6 +119,55 @@ class TestPhase1Security(unittest.TestCase):
             with self.assertRaises(ref_image.RefImageError):
                 ref_image._validate_public_url("https://nonexistent.invalid/test.png")
 
+    def test_config_security_migration_one_time(self):
+        old_cfg = {
+            "permission_mode": "acceptEdits",
+            "allowed_tools": ["Skill", "Bash(python:*)", "Bash(git:*)"],
+            "stale_foreshadow": 10,
+        }
+        changed = app_mod._migrate_config_security(old_cfg)
+        self.assertTrue(changed)
+        self.assertEqual(old_cfg["permission_mode"], "default")
+        self.assertEqual(old_cfg["allowed_tools"], ["Skill"])
+        self.assertEqual(old_cfg["stale_foreshadow"], project.STALE_FORESHADOW_CHAPTERS)
+        self.assertEqual(old_cfg["security_migration_v"], 1)
+        # 遷移過一次後，不再覆蓋使用者手動調整
+        old_cfg["allowed_tools"] = ["Skill", "Bash(python:*)"]
+        self.assertFalse(app_mod._migrate_config_security(old_cfg))
+        self.assertEqual(old_cfg["allowed_tools"], ["Skill", "Bash(python:*)"])
+
+    def test_load_messages_blocks_traversal(self):
+        import tempfile
+        from studio import native
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = os.path.join(tmp, "book")
+            os.makedirs(os.path.join(book_dir, ".studio", "jobs"), exist_ok=True)
+            with open(os.path.join(tmp, "canary.messages.json"), "w", encoding="utf-8") as f:
+                f.write('{"messages": ["leaked"]}')
+            self.assertIsNone(native.load_messages(book_dir, "..\\..\\..\\canary"))
+            self.assertIsNone(native.load_messages(book_dir, "../../../canary"))
+
+    def test_claude_print_uses_clean_env(self):
+        captured = {}
+        class _FakeProc:
+            def __init__(self, *a, **kw):
+                captured["env"] = kw.get("env") or {}
+                self.returncode = 0
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO()
+                self.stderr = io.BytesIO()
+            def communicate(self, data):
+                return (b'{"result": "ok"}', b"")
+            def kill(self):
+                pass
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-leak"}, clear=False):
+            with mock.patch.object(runner, "find_claude", return_value="/usr/bin/claude"):
+                with mock.patch("subprocess.Popen", side_effect=_FakeProc):
+                    txt, _ = runner.claude_print({}, "hi")
+        self.assertEqual(txt, "ok")
+        self.assertNotIn("OPENAI_API_KEY", captured["env"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

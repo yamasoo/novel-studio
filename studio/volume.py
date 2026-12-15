@@ -222,11 +222,12 @@ def contract_bullets(text):
 
 _BULLET_SYNONYMS = {
     "賣點": "selling", "本卷賣點": "selling", "selling point": "selling", "selling point of this volume": "selling", "この巻の売り": "selling", "売り": "selling",
-    "目標": "goal", "主角目標": "goal", "主角本卷目標": "goal", "本卷目標": "goal", "goal": "goal", "the lead's goal this volume": "goal", "この巻での主人公の目標": "goal", "目標": "goal",
-    "對手": "opponent", "本卷對手": "opponent", "主要對手": "opponent", "opponent": "opponent", "opponent this volume": "opponent", "この巻の敵": "opponent",
-    "卷末兌現": "payoff", "大高潮": "payoff", "高潮": "payoff", "payoff at the end": "payoff", "巻末のカタルシス": "payoff",
-    "卷末變化": "shift", "卷末不可逆變化": "shift", "irreversible shift at volume end": "shift", "巻末の不可逆な変化": "shift",
-    "卷末新鉤子": "hook", "新鉤子": "hook", "new hook at the end": "hook", "巻末の新しい引き": "hook",
+    "目標": "goal", "主角目標": "goal", "主角本卷目標": "goal", "本卷目標": "goal", "goal": "goal", "volume goal": "goal", "the lead's goal this volume": "goal", "この巻の目標": "goal", "この巻での主人公の目標": "goal",
+    "對手": "opponent", "本卷對手": "opponent", "主要對手": "opponent", "opponent": "opponent", "main opponent": "opponent", "opponent this volume": "opponent", "主な敵": "opponent", "この巻の敵": "opponent",
+    "卷末兌現": "payoff", "payoff at the end": "payoff", "巻末のカタルシス": "payoff",
+    "卷末大高潮": "climax", "大高潮": "climax", "高潮": "climax", "big climax at the end": "climax", "巻末の大きな山場": "climax",
+    "卷末變化": "shift", "卷末不可逆變化": "shift", "change by the end of the volume": "shift", "irreversible shift at volume end": "shift", "巻末までの変化": "shift", "巻末の不可逆な変化": "shift",
+    "卷末新鉤子": "hook", "新鉤子": "hook", "本卷埋下、留給後面的東西": "hook", "new hook at the end": "hook", "what is planted here for later": "hook", "巻末の新しい引き": "hook", "後に向けて仕込むこと": "hook",
 }
 
 
@@ -427,16 +428,23 @@ def apply_revision(book_dir, no):
     if not str(fm.get("chapter_range") or "").strip():
         raise project.ProjectError("修訂草稿沒有「章節範圍」，先補上第幾章到第幾章再套用。")
     dst = project.safe_path(book_dir, v["rel"])
+    old_checked = ""
+    if os.path.isfile(dst):
+        try:
+            old_fm = project.split_frontmatter(project.read_text(dst))[0] or {}
+            old_checked = str(old_fm.get("volume_checked") or "").strip()
+        except Exception:
+            old_checked = ""
     try:
         from . import tracking
         tracking.backup(book_dir, dst, "卷綱修訂前")
     except Exception:
         pass
-    new_text, note = textguard.guard_text(book_dir, project.set_frontmatter_field(text, "status", "approved"))
-    tmp = dst + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(new_text if new_text.endswith("\n") else new_text + "\n")
-    os.replace(tmp, dst)
+    out_text = project.set_frontmatter_field(text, "status", "approved")
+    if old_checked and not str(fm.get("volume_checked") or "").strip():
+        out_text = project.set_frontmatter_field(out_text, "volume_checked", old_checked)
+    new_text, note = textguard.guard_text(book_dir, out_text)
+    project.write_atomic(dst, new_text if new_text.endswith("\n") else new_text + "\n")
     try:
         os.remove(src)
     except OSError:

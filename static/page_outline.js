@@ -115,9 +115,13 @@
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯"))));
 
+    const formalVols = (v.volumes || []).filter((x) => x.lo && x.hi);
+    const lastVol = formalVols.length ? formalVols[formalVols.length - 1] : null;
+    const nextSpan = lastVol ? Math.max(1, Number(lastVol.hi) - Number(lastVol.lo) + 1) : 10;
+
     return FE.section(FE.t("卷況"), {
       color: "accent", id: "ns-ol-vol", attrs: { id: "vol-card" },
-      badge: h("button", { class: "primary sm", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + 19 }) }, FE.t("開新卷")),
+      badge: h("button", { class: "primary sm", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + nextSpan - 1 }) }, FE.t("開新卷")),
     },
       h("div", { class: "muted small" }, FE.t("卷綱決定這一卷的邊界；不在任何卷綱範圍內的章節，整章自動流程會拒絕。")),
       h("div", {},

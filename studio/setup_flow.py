@@ -136,18 +136,25 @@ def _filled(text, min_chars):
 
 
 def _doc_done(book_dir, rel, legacy_min, step_id=None):
-    """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；無 status 的舊書相容過渡。"""
+    """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；舊書相容過渡。
+
+    舊書（已有正文且尚未建立 .studio/setup-progress.json）其舊範本原本就帶 status: draft，
+    對這類舊書的 draft 退回實質字數門檻，避免升級後下一步倒退或架空候選稿提示（P1-B）。
+    """
     text = _read(book_dir, rel)
     if text is None:
         return False
     fm, body = project.split_frontmatter(text)
     chars = _real_chars(body)
+    prog_exists = os.path.isfile(layout.path(book_dir, PROGRESS_FILE))
     if step_id and step_id in _progress_done(book_dir) and chars >= 10:
         return True
     st = _status_kind(fm)
     if st == "approved":
         return chars >= 10
     if st == "draft":
+        if not prog_exists and _has_text(book_dir):
+            return chars >= legacy_min
         return False
     return chars >= legacy_min
 
@@ -294,13 +301,16 @@ def volume_state(book_dir):
     }
 
 
+_DRIFT_HEAD_MARKS = ("卷綱更新草稿", "卷綱更新（", "Volume outline update (", "巻プロットの更新（")
+
+
 def _volume_checked(book_dir, vol):
-    """這一卷做過卷末體檢了嗎：語言中立 frontmatter `volume_checked`、檔尾更新草稿，或範圍重疊的體檢草稿。"""
+    """這一卷做過卷末體檢了嗎：語言中立 frontmatter `volume_checked`、三語檔尾更新標題，或範圍重疊的體檢草稿。"""
     text = _read(book_dir, vol["rel"]) if vol.get("rel") else None
     if text:
         fm, _ = project.split_frontmatter(text)
         vc = str((fm or {}).get("volume_checked") or "").strip().lower()
-        if vc in ("true", "yes", "1") or "卷綱更新草稿" in text or "卷綱更新（" in text:
+        if vc in ("true", "yes", "1") or any(m in text for m in _DRIFT_HEAD_MARKS):
             return True
     lo, hi = vol.get("lo"), vol.get("hi")
     if lo and hi:

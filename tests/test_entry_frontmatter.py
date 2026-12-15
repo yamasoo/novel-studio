@@ -64,5 +64,24 @@ class FrontmatterTest(unittest.TestCase):
         self.assertIn("他說： 走吧。", raw)
 
 
+    def test_split_recovers_role_when_aliases_has_broken_quotes(self):
+        text = (
+            "---\n"
+            "type: character\n"
+            "name: 丁\n"
+            'aliases: ["稱號"頭目, 別稱]\n'
+            "role: antagonist\n"
+            "first_appearance: 11\n"
+            "status: canon\n"
+            "---\n\n# 丁\n"
+        )
+        fm, _ = project.split_frontmatter(text)
+        self.assertEqual(fm["name"], "丁")
+        self.assertEqual(fm["role"], "antagonist")
+        self.assertEqual(fm["status"], "canon")
+        self.assertEqual(fm["first_appearance"], 11)
+        self.assertEqual(fm["aliases"], ['"稱號"頭目', "別稱"])
+
+
 if __name__ == "__main__":
     unittest.main()

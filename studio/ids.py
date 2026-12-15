@@ -14,7 +14,7 @@ from . import layout
 # 設定集分頁（/api/books/<id>/bible 的鍵、網址 bible?t=）
 # 名稱刻意跟 v3 的資料夾名稱一致（bible/characters …），前端從路徑推分頁時不必另外對照。
 # ---------------------------------------------------------------------------
-BIBLE_TABS = ("characters", "factions", "world", "core", "structure", "drafts")
+BIBLE_TABS = ("rules", "characters", "factions", "world", "glossary", "structure", "drafts")
 BIBLE_ENTITY_TABS = ("characters", "factions", "world")
 
 # ---------------------------------------------------------------------------
@@ -45,10 +45,11 @@ def _leaf(rel):
 # 舊 ID → 新 ID。舊 ID 包含 v2 的中文 ID，以及「拿資料夾名稱當 ID」時會出現的值。
 ALIASES = {
     "bible_tab": {
+        "本書規範": "rules", "核心": "rules", "core": "rules",
         "角色": "characters", _leaf(layout.CHARACTERS): "characters",
         "勢力": "factions", _leaf(layout.FACTIONS): "factions",
         "世界觀": "world", _leaf(layout.WORLD): "world",
-        "核心": "core",
+        "名詞表": "glossary",
         "章節結構": "structure", _leaf(layout.BIBLE_STRUCTURE): "structure",
         "草稿": "drafts", _leaf(layout.BIBLE_DRAFTS): "drafts",
     },

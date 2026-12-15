@@ -33,9 +33,22 @@
     return h("span", { class: hit[0] ? "badge " + hit[0] : "badge" }, hit[1]);
   }
 
+  // [範圍 ID（studio/ids.py 的 SEARCH_SCOPES）, 顯示文字]：搜尋頁與取代頁共用單一來源
+  const SEARCH_SCOPES = [
+    ["manuscript", "正文"], ["candidates", "候選稿"], ["outline", "大綱與章綱"], ["bible", "設定集"], ["tracking", "追蹤"],
+  ];
+
   window.nsShared = {
     statusBadgeNode,
     jobBadgeNode,
+    SEARCH_SCOPES,
+    bookPath(rest) { return "#/b/" + encodeURIComponent(S.book) + (rest || ""); },
+    soft(promise, fallback) {
+      return promise.catch((e) => {
+        if (e && e.name === "AbortError") throw e;
+        return fallback;
+      });
+    },
     // 轉呼叫 app.js 的實作；本檔比 app.js 先載入，所以包一層到呼叫時才解析。
     fmtTime(t) { return fmtTime(t); },
     fmtNum(n) { return fmtNum(n); },

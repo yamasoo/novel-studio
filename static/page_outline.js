@@ -7,13 +7,9 @@
   "use strict";
 
   const { h } = FE;
+  const { bookPath, soft } = nsShared;
 
-  const outlineHash = (file) => "#/b/" + encodeURIComponent(S.book) + "/outline?f=" + encodeURIComponent(file);
-  // 舊版的 .catch(() => null)／.catch(() => [])：換頁中止時照樣往上拋。
-  const soft = (promise, fallback) => promise.catch((e) => {
-    if (e && e.name === "AbortError") throw e;
-    return fallback;
-  });
+  const outlineHash = (file) => bookPath("/outline?f=" + encodeURIComponent(file));
 
   async function outlineSync(no, signal) {
     try {
@@ -98,34 +94,33 @@
       h("span", {}, x.name, " ", dim(x)),
       h("span", { class: "grow" }),
       x.kind === "卷" ? [
-        h("button", { class: "sm", "data-revise": String(x.no), onclick: () => Panel.openForm("volume_revise", { volume: String(x.no) }) }, nsShared.tx("修訂", "修訂（動作）")),
+        h("button", { class: "sm ai", "data-revise": String(x.no), onclick: () => Panel.openForm("volume_revise", { volume: String(x.no) }) }, nsShared.tx("修訂", "修訂（動作）")),
         h("button", { class: "sm", "data-sync": String(x.no), onclick: () => outlineSync(Number(x.no), signal) }, FE.t("同步大綱")),
       ] : null,
       h("button", { class: "sm", "data-check": x.lo + "-" + x.hi, onclick: () => cardCheck(Number(x.lo), Number(x.hi), signal) }, FE.t("章綱體檢")),
-      h("button", { class: "sm", "data-card": x.lo + "-" + x.hi, onclick: () => Panel.openForm("chapter_cards", { from: Number(x.lo), to: Number(x.hi) }) }, FE.t("排這一卷的章綱"))));
+      h("button", { class: "sm ai", "data-card": x.lo + "-" + x.hi, onclick: () => Panel.openForm("chapter_cards", { from: Number(x.lo), to: Number(x.hi) }) }, FE.t("排這一卷的章綱"))));
     const drafts = (v.drafts || []).map((x) => h("div", { class: "row" },
       h("span", {}, FE.t("草稿") + "：" + x.name + " ", dim(x)),
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯")),
-      h("button", { class: "sm primary", "data-adopt": String(x.no), onclick: () => adoptVolume(Number(x.no), signal) }, FE.t("採用"))));
+      h("button", { class: "sm ok", "data-adopt": String(x.no), onclick: () => adoptVolume(Number(x.no), signal) }, FE.t("採用"))));
     const revs = (v.revisions || []).map((x) => h("div", { class: "row" },
       h("span", {}, FE.t("卷綱修訂草稿") + "：" + x.name + " ", dim(x)),
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯")),
       h("button", { class: "sm", "data-diff": String(x.no), onclick: () => showRevision(Number(x.no), signal) }, FE.t("看差異")),
-      h("button", { class: "sm primary", "data-revapply": String(x.no), onclick: () => applyRevision(Number(x.no), signal, null) }, FE.t("套用修訂"))));
+      h("button", { class: "sm ok", "data-revapply": String(x.no), onclick: () => applyRevision(Number(x.no), signal, null) }, FE.t("套用修訂"))));
     const plans = (v.plans || []).map((x) => h("div", { class: "row" },
       h("span", {}, FE.t("卷綱更新草稿") + "：" + x.name + " ", dim(x)),
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯"))));
 
-    return h("div", { class: "card", id: "vol-card" },
-      h("div", { class: "row" },
-        h("b", {}, FE.t("卷況")),
-        h("span", { class: "grow" }),
-        h("button", { class: "primary", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + 19 }) }, FE.t("開新卷"))),
+    return FE.section(FE.t("卷況"), {
+      color: "accent", id: "ns-ol-vol", attrs: { id: "vol-card" },
+      badge: h("button", { class: "primary sm", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + 19 }) }, FE.t("開新卷")),
+    },
       h("div", { class: "muted small" }, FE.t("卷綱決定這一卷的邊界；不在任何卷綱範圍內的章節，整章自動流程會拒絕。")),
-      h("div", { style: "margin-top:8px" },
+      h("div", {},
         vols.length ? vols : h("div", { class: "muted" }, FE.t("還沒有卷綱。")),
         drafts, revs, plans),
       drafts.length ? h("div", { class: "muted small" }, FE.t("採用後會寫到正式卷綱（狀態改成「已確認」），草稿會被移除。")) : null,
@@ -143,20 +138,18 @@
       });
       docView(box, c.rel, { readonly: true, signal });
     };
-    return h("div", { class: "card", id: "rv-cards-card" },
-      h("div", { class: "row" },
-        h("b", {}, "反推章綱"),
-        h("span", { class: "badge" }, `${cards.length} 份`),
-        h("span", { class: "grow" }),
-        h("span", { class: "muted small" }, "唯讀對照；正式章綱不受影響")),
-      h("div", { class: "muted small", style: "margin-top:4px" },
+    return FE.section("反推章綱", {
+      color: "info", id: "ns-ol-rev", collapsed: true,
+      sub: "唯讀對照；正式章綱不受影響",
+      badge: h("span", { class: "badge" }, `${cards.length} 份`),
+      attrs: { id: "rv-cards-card" },
+    },
+      h("div", { class: "muted small" },
         "從正文反推的章綱存在 outline/chapters/_reverse/。這裡只給你看，不會改到 outline/chapters/ch-NNNN.md。"),
-      h("details", { style: "margin-top:8px" },
-        h("summary", { class: "small" }, "看清單"),
-        h("div", { style: "margin-top:6px" }, cards.map((c) => h("div", { class: "row", style: "padding:4px 0" },
-          h("span", {}, (c.no ? `第${c.no}章 ` : "") + c.name),
-          h("span", { class: "grow" }),
-          h("button", { class: "sm", onclick: () => open(c) }, "看"))))));
+      h("div", {}, cards.map((c) => h("div", { class: "row", style: "padding:4px 0" },
+        h("span", {}, (c.no ? `第${c.no}章 ` : "") + c.name),
+        h("span", { class: "grow" }),
+        h("button", { class: "sm", onclick: () => open(c) }, "看")))));
   }
 
   async function render(ctx) {
@@ -166,20 +159,21 @@
     const chs = await soft(FE.api(B("/chapters"), { signal }), []);
     const revCards = (await soft(FE.api(B("/reverse/cards"), { signal }), { cards: [] })).cards || [];
     const nextNo = chs.length ? Math.max(...chs.map((c) => c.no)) + 1 : 1;
-    // 卷綱草稿／更新草稿也列進左邊的清單，點開就能看／改（存檔走 /file 的 PUT）
+    // 故事核心擺在最上方（故事核心 → 全書大綱 → 卷綱 → 草稿），直接在大綱頁檢視與編輯
+    const coreEntry = [{ name: "故事核心", file: LAYOUT.STORY_CORE }];
     const drafts = ((vol && vol.drafts) || []).map((x) => ({ name: x.name + "（" + FE.t("草稿") + "）", file: x.rel }));
     const plans = ((vol && vol.plans) || []).map((x) => ({ name: x.name, file: x.rel }));
-    const all = files.concat(drafts).concat(plans);
-    const file = ctx.query.f || (all.length ? all[0].file : "");
+    const all = coreEntry.concat(files).concat(drafts).concat(plans);
+    const file = ctx.query.f || (files.length ? files[0].file : (all.length ? all[0].file : ""));
     const docEl = h("div", { id: "doc" });
 
     ctx.view(
       h("div", { class: "page-head" },
-        h("div", {}, h("h1", {}, "大綱"), h("div", { class: "sub" }, "全書大綱與卷綱。章綱在「章節」頁；從正文反推的章綱在下方唯讀對照。")),
+        h("div", {}, h("h1", {}, "大綱"), h("div", { class: "sub" }, "故事核心、全書大綱與卷綱。章綱在「章節」頁；從正文反推的章綱在下方唯讀對照。")),
         h("div", { class: "row" },
-          h("button", { onclick: () => Panel.openForm("concept") }, "故事核心診斷"),
-          h("button", { onclick: () => Panel.openForm("master_outline") }, "全書大綱"),
-          h("button", { onclick: () => spinoffDialog() }, "參考書骨架"))),
+          h("button", { class: "ai", onclick: () => Panel.openForm("concept") }, "✨ 故事核心診斷"),
+          h("button", { class: "ai", onclick: () => Panel.openForm("master_outline") }, "✨ 全書大綱"),
+          h("button", { class: "ai", onclick: () => spinoffDialog() }, "✨ 參考書骨架"))),
       vol ? volCard(vol, signal) : null,
       revCards.length ? reverseCardsCard(revCards, signal) : null,
       h("div", { class: "split" },
@@ -189,18 +183,12 @@
               class: "item" + (x.file === file ? " active" : ""),
               onclick: () => FE.go(outlineHash(x.file)),
             }, h("div", { class: "nm" }, FE.t(x.name) + (x.title ? "《" + x.title + "》" : ""))))   // 只翻「第N卷」；卷名是書的內容
-            : h("div", { class: "muted" }, "還沒有大綱。"),
-          h("div", {
-            class: "item",
-            onclick: () => FE.go("#/b/" + encodeURIComponent(S.book) + "/bible?t=core&f=" + encodeURIComponent(LAYOUT.STORY_CORE)),
-          },
-            h("div", { class: "nm" }, "故事核心"),
-            h("div", { class: "ds" }, LAYOUT.STORY_CORE))),
+            : h("div", { class: "muted" }, "還沒有大綱。")),
         file
           ? docEl
           : h("div", { class: "card empty" }, h("div", { class: "big" }, "⌘"), "還沒有大綱。可以先做「故事核心診斷」，再規劃全書大綱。")));
 
-    if (file) await docView(docEl, file, { onSaved: () => FE.route() });
+    if (file) await docView(docEl, file, { copyable: true, onSaved: () => FE.route() });
   }
 
   nsPage("b/:book/outline", "outline", { book: true }, render);

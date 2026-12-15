@@ -14,6 +14,7 @@
 """
 import base64
 import copy
+import csv
 import json
 import os
 import random
@@ -64,7 +65,7 @@ DEFAULTS = {
          "upsampler": False, "upsampler_clip": "", "negative": "", "loras": []},
         {"id": "moss", "name": "MOSS-Image", "kind": "moss", "workflow": "", "unet": "", "clip": "", "vae": "",
          "steps": "", "cfg": "", "sampler": "", "scheduler": "",
-         "upsampler": False, "upsampler_clip": "", "negative": "", "loras": []},
+         "upsampler": False, "upsampler_mode": "layout_json", "upsampler_clip": "", "negative": "", "loras": []},
     ],
 }
 SIZES = [("直式", 896, 1152), ("橫式", 1152, 896), ("方形", 1024, 1024), ("寬螢幕", 1344, 768), ("長直式", 768, 1344)]
@@ -178,7 +179,8 @@ def list_images(book_dir, target):
                 out.append({"file": f, "path": rel + "/" + f, "mtime": os.path.getmtime(p), "size": os.path.getsize(p),
                             "seed": meta.get("seed"), "origin": meta.get("origin", "upload"),
                             "width": meta.get("width"), "height": meta.get("height"),
-                            "prompt": meta.get("prompt", ""), "negative": meta.get("negative", ""),
+                            "prompt": meta.get("prompt", ""), "upsampled_prompt": meta.get("upsampled_prompt", ""),
+                            "negative": meta.get("negative", ""), "comfy_profile": meta.get("comfy_profile", ""),
                             "main": f == idx.get("main")})
     out.sort(key=lambda x: -x["mtime"])
     if out and not any(x["main"] for x in out) and idx.get("main") is None:
@@ -221,6 +223,38 @@ def cover_info(book_dir):
     except OSError:
         mtime = 0
     return {"path": ROOT + "/cover/" + os.path.basename(p), "mtime": mtime}
+
+
+def chapter_covers(book_dir):
+    """一次掃描各章的選定主圖（illust/chapters/*/index.json 的 main）；不開圖檔，給章節卡片列表用。"""
+    root = os.path.join(book_dir, ROOT, layout.ILLUST_CHAPTERS)
+    if not os.path.isdir(root):
+        return {}
+    out = {}
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return {}
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        m = re.search(r"(\d+)", entry.name)
+        if not m:
+            continue
+        no = int(m.group(1))
+        idx = _read_json(os.path.join(entry.path, INDEX), {})
+        main = idx.get("main")
+        if not main:
+            continue
+        p = os.path.join(entry.path, main)
+        try:
+            if not os.path.isfile(p):
+                continue
+            mtime = int(os.path.getmtime(p))
+        except OSError:
+            continue
+        out[no] = {"path": "%s/%s/%s/%s" % (ROOT, layout.ILLUST_CHAPTERS, entry.name, main), "mtime": mtime}
+    return out
 
 
 def set_main(book_dir, target, name):
@@ -289,7 +323,15 @@ def save_image(book_dir, target, data, meta):
         f.write(data)
     w, h = _image_size(data)
     meta = dict(meta, created=time.time(), width=meta.get("width") or w, height=meta.get("height") or h)
-    _write_json(os.path.join(d, os.path.splitext(name)[0] + ".json"), meta)
+    stem = os.path.splitext(name)[0]
+    _write_json(os.path.join(d, stem + ".json"), meta)
+    final_prompt = str(meta.get("upsampled_prompt") or meta.get("prompt") or "").strip()
+    if final_prompt:
+        txt_p = os.path.join(d, stem + ".txt")
+        tmp_p = txt_p + ".tmp"
+        with open(tmp_p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(final_prompt + "\n")
+        os.replace(tmp_p, txt_p)
     idx = load_index(book_dir, target)
     if not idx.get("main"):
         idx["main"] = name
@@ -402,10 +444,12 @@ def write_card(text, card):
     return text.rstrip() + "\n\n" + sec
 
 
-def _card_parts_from_vcard(vc):
-    """從結構化視覺卡拆出：性別標籤、永駐外觀（不含服裝）、預設服裝。"""
-    c = visual_card.normalize_card(vc, fill_vn_defaults=False)
-    head_joined = " ".join(c["sections"].get("head") or []).lower()
+def _card_parts_from_vcard(vc, chapter_no=None, stage_id=None, outfit=None):
+    """從結構化視覺卡拆出：性別標籤、永駐外觀（含跨卷階段差異）、對應服裝。"""
+    raw = vc.get("card") if isinstance(vc, dict) and isinstance(vc.get("card"), dict) else vc
+    c = visual_card.normalize_card(raw, fill_vn_defaults=False)
+    secs, eff_outfit, stage = visual_card.effective_parts(c, chapter_no=chapter_no, outfit=outfit, stage_id=stage_id)
+    head_joined = " ".join(secs.get("head") or []).lower()
     gender = ""
     if re.search(r"\b(?:woman|female|girl|lady)\b", head_joined):
         gender = "1girl"
@@ -413,8 +457,8 @@ def _card_parts_from_vcard(vc):
         gender = "1boy"
     body_parts = []
     for k in ("head", "body", "upper", "lower", "accessory"):
-        body_parts.extend(c["sections"].get(k) or [])
-    ov = c["outfits"].get("default") or {}
+        body_parts.extend(secs.get(k) or [])
+    ov = c["outfits"].get(eff_outfit) or c["outfits"].get("default") or {}
     outfit_parts = []
     for pk in visual_card.OUTFIT_PARTS:
         outfit_parts.extend(ov.get(pk) or [])
@@ -422,6 +466,8 @@ def _card_parts_from_vcard(vc):
         "gender": gender,
         "body_tags": normalize_tags(", ".join(p for p in body_parts if p)),
         "outfit_tags": normalize_tags(", ".join(p for p in outfit_parts if p)),
+        "stage_id": stage["id"] if stage else "",
+        "stage_label": stage["label"] if stage else "",
     }
 
 
@@ -469,6 +515,7 @@ def entity_cards(book_dir):
     if hit and hit[0] == sig:
         return copy.deepcopy(hit[1])
     by_source = {}
+    by_name = {}
     vcards = None
     out = []
     for rel_dir, sub in ENTITY_DIRS:
@@ -476,11 +523,16 @@ def entity_cards(book_dir):
             text = project.read_text(os.path.join(book_dir, e["file"]))
             card = read_card(text)
             if sub == "角色":
-                if vcards is None:                # 和 visual_card.find_by_source 同樣的比對：source 相同的第一張
+                if vcards is None:                # 和 visual_card.find_by_source 同樣的比對：先比 source，再退回比 name
                     vcards = visual_card.list_cards(book_dir)
                     for item in vcards:
-                        by_source.setdefault(item["card"].get("source"), item)
-                vc = by_source.get((e["file"] or "").replace("\\", "/"))
+                        src = (item["card"].get("source") or "").replace("\\", "/")
+                        if src:
+                            by_source.setdefault(src, item)
+                        nm = (item["card"].get("name") or "").strip()
+                        if nm:
+                            by_name.setdefault(nm, item)
+                vc = by_source.get((e["file"] or "").replace("\\", "/")) or by_name.get((e["name"] or "").strip())
                 if vc:
                     parts = _card_parts_from_vcard(vc)
                     if not card:
@@ -491,6 +543,14 @@ def entity_cards(book_dir):
                     card["outfit_tags"] = parts["outfit_tags"]
                     card["gender"] = parts["gender"]
                     card["structured"] = True
+                    card["stages"] = [
+                        {"id": s["id"], "label": s["label"], "from_chapter": s["from_chapter"]}
+                        for s in ((vc.get("card") or {}).get("stages") or [])
+                    ]
+                    card["outfits"] = [
+                        {"id": oid, "notes": str((ov or {}).get("notes") or "").strip()}
+                        for oid, ov in ((vc.get("card") or {}).get("outfits") or {}).items()
+                    ]
             out.append({"kind": sub, "name": e["name"], "file": e["file"],
                         "aliases": [str(a) for a in (e.get("aliases") or [])],
                         "card": card, "appearance": _appearance(text)})
@@ -539,8 +599,64 @@ def _paras(text):
     return [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip() and not re.fullmatch(r"[-*_＊\s]{3,}", p.strip())]
 
 
-def pick_passages(text, mode="highlight", hints="", top=3, window=(120, 420)):
-    """把段落組成 120～420 字的片段打分，回傳前 top 名。mode：highlight（精華）、action（動作）。"""
+_MAIN_ROLE_RE = re.compile(r"(主角|男主|女主|主人公|核心角色|protagonist|main\s*character|lead)", re.I)
+_SUPPORT_ROLE_RE = re.compile(r"(主要配角|要角|重要配角|配角|反派|搭檔|supporting|secondary|antagonist)", re.I)
+
+
+def pick_character_specs(book_dir):
+    """掃描本書角色設定檔與視覺卡，回傳供挑段落加權用的清單：[{name, tokens, weight}]。"""
+    if not book_dir or not os.path.isdir(book_dir):
+        return []
+    vc_names = set()
+    try:
+        for item in visual_card.list_cards(book_dir):
+            nm = str(item.get("name") or "").strip()
+            if nm:
+                vc_names.add(nm)
+    except Exception:
+        pass
+    out = []
+    cdir = os.path.join(book_dir, *layout.CHARACTERS.split("/"))
+    if not os.path.isdir(cdir):
+        return []
+    for fn in sorted(os.listdir(cdir)):
+        if not fn.endswith(".md") or fn.startswith("_"):
+            continue
+        p = os.path.join(cdir, fn)
+        try:
+            text = project.read_text(p)
+            fm, body = project.split_frontmatter(text)
+        except Exception:
+            continue
+        stem = os.path.splitext(fn)[0]
+        name = str(fm.get("name") or fm.get("名稱") or stem).strip() or stem
+        aliases_raw = fm.get("aliases") or fm.get("別名") or fm.get("稱呼") or []
+        if isinstance(aliases_raw, str):
+            aliases = [x.strip() for x in re.split(r"[,，、/]", aliases_raw) if x.strip()]
+        elif isinstance(aliases_raw, list):
+            aliases = [str(x).strip() for x in aliases_raw if str(x).strip()]
+        else:
+            aliases = []
+        tokens = []
+        for tok in [name, stem] + aliases:
+            if len(tok) >= 2 and tok not in tokens:
+                tokens.append(tok)
+        if not tokens:
+            continue
+        role_txt = " ".join(str(fm.get(k) or "") for k in ("role", "importance", "tier", "定位", "角色定位", "身分"))
+        weight = 1.0
+        if _MAIN_ROLE_RE.search(role_txt):
+            weight += 1.5
+        elif _SUPPORT_ROLE_RE.search(role_txt):
+            weight += 0.8
+        if name in vc_names or stem in vc_names or CARD_HEAD in body:
+            weight += 0.5
+        out.append({"name": name, "tokens": tokens, "weight": weight})
+    return out
+
+
+def pick_passages(text, mode="highlight", hints="", top=3, window=(120, 420), char_specs=None):
+    """把段落組成 120～420 字的片段打分，回傳前 top 名。mode：highlight（精華）、action（動作）、character（角色出場）。"""
     paras = _paras(text)
     cands = []
     for i in range(len(paras)):
@@ -570,12 +686,25 @@ def pick_passages(text, mode="highlight", hints="", top=3, window=(120, 420)):
         short = sum(1 for s in sents if len(s) <= 10) / max(1, len(sents))
         excl = seg.count("！")
         hint = sum(1 for g in hint_grams if g in seg) if hint_grams else 0
+        matched = []
+        for cs in (char_specs or []):
+            if any(tok in seg for tok in cs.get("tokens") or []):
+                matched.append((cs["name"], float(cs.get("weight") or 1.0)))
+        char_weight = sum(w for _, w in matched)
+        char_names = [nm for nm, _ in matched]
         k = 100.0 / chars
-        if mode == "action":
+        if mode == "character":
+            inter_bonus = 6.0 if len(matched) >= 2 else 0.0
+            empty_pen = -20.0 if not matched else 0.0
+            score = (char_weight * 5.0 + inter_bonus + empty_pen
+                     + vis * k * 1.6 + act * k * 1.2 + hint * 0.8 + short * 1.0 - dlg * 3 - inner * k * 1.2)
+        elif mode == "action":
             score = act * k * 3 + short * 4 + excl * 0.8 + vis * k * 1 - dlg * 6 - inner * k * 2 + hint * 0.6
         else:
             score = vis * k * 2.2 + act * k * 1.5 + hint * 1.2 + short * 1.5 - dlg * 4 - inner * k * 1.5
         reasons = []
+        if char_names:
+            reasons.append("出場：" + "、".join(char_names[:4]))
         if act:
             reasons.append("動作詞 %d" % act)
         if vis:
@@ -584,7 +713,8 @@ def pick_passages(text, mode="highlight", hints="", top=3, window=(120, 420)):
             reasons.append("對上章綱 %d" % hint)
         if dlg > 0.4:
             reasons.append("對白多")
-        scored.append({"start": a, "end": b, "text": seg, "score": round(score, 2), "reasons": "、".join(reasons)})
+        scored.append({"start": a, "end": b, "text": seg, "score": round(score, 2),
+                       "reasons": "、".join(reasons), "characters": char_names})
     scored.sort(key=lambda x: -x["score"])
     out = []
     for s in scored:
@@ -925,6 +1055,44 @@ def _read_xlsx(path):
     return out
 
 
+def _read_csv_or_txt_sheet(path):
+    """相容 WebUI styles.csv（name,prompt,negative_prompt）與純文字畫風清單（每行一項）。"""
+    out = []
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        first = f.readline().strip()
+        f.seek(0)
+        norm_head = first.replace(" ", "").lower()
+        if norm_head.startswith("name,prompt") or ("name" in norm_head and "prompt" in norm_head and "," in norm_head):
+            for row in csv.DictReader(f):
+                name = str(row.get("name") or "").strip()
+                if not name:
+                    continue
+                out.append({
+                    "name": name,
+                    "prompt": str(row.get("prompt") or "").strip(),
+                    "natural_prompt": str(row.get("natural_prompt") or row.get("naturl_prompt") or "").strip(),
+                    "negative_prompt": str(row.get("negative_prompt") or "").strip(),
+                    "category": str(row.get("category") or "CSV 樣式表").strip(),
+                    "namezh": str(row.get("namezh") or row.get("zh") or "").strip(),
+                    "nameen": str(row.get("nameen") or row.get("en") or "").strip(),
+                })
+        else:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                out.append({
+                    "name": s,
+                    "prompt": s,
+                    "natural_prompt": s,
+                    "negative_prompt": "",
+                    "category": "自訂清單",
+                    "namezh": "",
+                    "nameen": s,
+                })
+    return out
+
+
 def load_sheet(path):
     if not path:
         return []
@@ -935,6 +1103,8 @@ def load_sheet(path):
         return _SHEET["styles"]
     if path.lower().endswith(".xlsx"):
         raw = _read_xlsx(path)
+    elif path.lower().endswith((".csv", ".txt")):
+        raw = _read_csv_or_txt_sheet(path)
     else:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -966,7 +1136,8 @@ def sheet_index(path, show_nsfw=False):
     out, cats = [], {}
     for st in base_styles.styles():
         out.append({"name": st["name"], "zh": st["zh"], "en": st["en"], "categories": st["categories"],
-                    "prompt": st["prompt"].replace("\\", ""), "natural": "", "base": True, "group": st["group"],
+                    "prompt": st["prompt"].replace("\\", ""), "natural": st.get("natural", ""),
+                    "base": bool(st.get("base")), "pack": bool(st.get("pack")), "group": st["group"],
                     "multi": st["multi"], "note": st["note"]})
         for c in st["categories"]:
             cats[c] = cats.get(c, 0) + 1
@@ -1119,6 +1290,23 @@ def clean_texts(items):
                     "color": re.sub(r"\s+", " ", str(it.get("color") or "")).strip()[:40],
                     "book": bool(it.get("book"))})
     return out[:MAX_TEXTS]
+
+
+def text_layout_items(items):
+    """MOSS 版面 JSON 用的 text items（每個獨立物件，含原文 text 欄位）。"""
+    out = []
+    for it in clean_texts(items):
+        font = TEXT_FONT[it["font"]]
+        look = " ".join(x for x in [it["color"], (font + " lettering") if font else ""] if x)
+        size = TEXT_SIZE[it["size"]]
+        if it["kind"] == "bubble":
+            s = 'A %s speech bubble %s with the text "%s"' % (size, TEXT_POS[it["pos"]], it["text"])
+        else:
+            s = 'A %s %s "%s" %s' % (size, TEXT_KINDS[it["kind"]], it["text"], TEXT_POS[it["pos"]])
+        if look:
+            s += ", in %s" % look
+        out.append({"label": "text", "caption": s + ".", "text": it["text"]})
+    return out
 
 
 def text_sentences(items):
@@ -1354,7 +1542,9 @@ def assemble(spec, cfg, sheet_path=None):
                                                NO_HUMANS_NEG if no_humans else ""] if x))
     if texts:   # 負面提示詞裡和文字有關的詞會跟要放的字互相抵消
         neg = ", ".join(t for t in neg.split(", ") if t and not TEXT_NEG.match(t.strip("() ").split(":")[0]))
-    base_names, styles = base_styles.split(spec.get("styles") or [])
+    if cfg.get("moss_layout") or spec.get("moss_layout"):
+        return _assemble_moss_layout(spec, cfg, sheet_path, chars, places, scene, place_desc, sentences, no_humans, neg)
+    base_names, pack_names, styles = base_styles.split_all(spec.get("styles") or [])
     if styles and sheet_path:
         core, sneg, used = apply_styles(core, "", styles, sheet_path, spec.get("style_source") or cfg.get("style_source", "prompt"),
                                         int(spec.get("seed") or 0) if str(spec.get("seed") or "").lstrip("-").isdigit() else 0)
@@ -1362,6 +1552,23 @@ def assemble(spec, cfg, sheet_path=None):
             neg = normalize_tags(neg + ", " + sneg)
     else:
         used = []
+    # 離線畫風包（雙模型）：依目標格式套用 MOSS 自然語言（置頂＋筆觸）或 Anima 短標籤，並濾掉衝突詞
+    if pack_names:
+        if fmt == "natural":
+            p_open, p_render, p_drops = base_styles.pack_moss_parts(pack_names)
+            core = base_styles.drop_conflicts_text(core, p_drops)
+            if p_open:
+                s_open = _sentence(p_open[:1].upper() + p_open[1:])
+                core = (s_open + "\n" + core) if core else s_open
+            if p_render:
+                s_render = _sentence(p_render[:1].upper() + p_render[1:])
+                core = (core + "\n" + s_render) if core else s_render
+        else:
+            p_tags, p_drops = base_styles.pack_anima_tags(pack_names)
+            core = base_styles.drop_conflicts_text(core, p_drops)
+            if p_tags:
+                core = (p_tags + ", " + core) if fmt == "tags" else ((p_tags + ".\n" + core) if core else p_tags + ".")
+        used = pack_names + used
     # 基本畫風（短標籤）一律放在整段提示詞的最前面，力道最大
     front = base_styles.tags(base_names)
     if front:
@@ -1370,11 +1577,101 @@ def assemble(spec, cfg, sheet_path=None):
     return {"positive": core, "negative": neg, "styles_used": used}
 
 
+def _assemble_moss_layout(spec, cfg, sheet_path, chars, places, scene, place_desc, sentences, no_humans, neg):
+    """純 Python 直接組裝 MOSS-Image 原生版面 JSON（{"summary":{"caption":...},"items":[...]}），免開 Upsampler 即可使用。"""
+    base_names, pack_names, styles = base_styles.split_all(spec.get("styles") or [])
+    p_open, p_render, p_drops = base_styles.pack_moss_parts(pack_names) if pack_names else ("", "", set())
+    base_plain = base_styles.tags(base_names).replace("\\", "") if base_names else ""
+
+    sheet_nat, used = "", []
+    if styles and sheet_path:
+        s_pos, sneg, used = apply_styles(
+            "", "", styles, sheet_path,
+            spec.get("style_source") or cfg.get("style_source", "naturl_prompt"),
+            int(spec.get("seed") or 0) if str(spec.get("seed") or "").lstrip("-").isdigit() else 0,
+        )
+        sheet_nat = re.sub(r"\s+", " ", s_pos).strip()
+        if sneg:
+            neg = normalize_tags(neg + ", " + sneg)
+
+    def _cap_first(s):
+        s = (s or "").strip()
+        return (s[:1].upper() + s[1:]) if s else ""
+
+    def _clean_drop(s):
+        return base_styles.drop_conflicts_text(s, p_drops) if (s and p_drops) else (s or "")
+
+    summary_parts = []
+    if p_open:
+        summary_parts.append(_sentence(_cap_first(p_open)))
+    if base_plain:
+        summary_parts.append(_sentence(_cap_first(base_plain)))
+    if sheet_nat:
+        summary_parts.append(_sentence(_cap_first(sheet_nat)))
+    if sentences:
+        summary_parts.append(_sentence(_clean_drop(sentences)))
+    if place_desc:
+        summary_parts.append(_sentence(_clean_drop(place_desc)))
+    if no_humans:
+        summary_parts.append("No people or characters appear in the image.")
+    prior = " ".join(summary_parts)
+    clean_tags = bool(cfg.get("moss_clean_tags") if "moss_clean_tags" in cfg else spec.get("moss_clean_tags", False))
+    if clean_tags and sentences:
+        comp_raw = _strip_count(normalize_tags(", ".join(x for x in [spec.get("composition", ""), spec.get("extra", "")] if x)))
+        comp_clean = _clean_drop(_dedup_tags_against(comp_raw, prior)) if comp_raw else ""
+        if comp_clean:
+            summary_parts.append(_sentence("Composition: " + comp_clean))
+    else:
+        scene_clean = _clean_drop(_dedup_tags_against(scene, prior)) if scene else ""
+        if scene_clean:
+            summary_parts.append(_sentence("Scene elements: " + scene_clean))
+    if p_render:
+        summary_parts.append(_sentence(_cap_first(p_render)))
+
+    items = []
+    pos_names = {"left": "On the left", "right": "On the right", "center": "In the center", "back": "In the background"}
+    auto_pos = ["left", "right", "center", "back"]
+    for i, c in enumerate(chars):
+        traits, outfit, is_struct = _char_tags_for_mode(c)
+        traits = _clean_drop(traits)
+        outfit = _clean_drop(outfit)
+        mode = str(c.get("outfit_mode") or "default").strip().lower()
+        act = _clean_drop(normalize_tags(c.get("action", "")))
+        nude_tag = "nude" if (mode == "nude" and not _NUDE_WORDS.search(act + " " + scene)) else ""
+        segs = [x for x in (traits, ("wearing " + outfit) if outfit else "", nude_tag, act) if x]
+        pos_key = (c.get("position") or "").lower() or (auto_pos[min(i, 3)] if len(chars) >= 2 else "center")
+        lead = pos_names.get(pos_key, "In the center")
+        cap = (lead + ": " + ", ".join(segs)) if segs else lead
+        desc = _clean_drop((c.get("description") or "").strip())
+        if desc and not is_struct and mode == "default" and not _is_redundant_desc(desc, traits, outfit):
+            cap = _sentence(cap) + " " + _sentence(desc)
+        else:
+            cap = _sentence(cap)
+        if cap.strip():
+            items.append({"label": "character", "caption": cap.strip()})
+
+    for pl in places:
+        ptags = _clean_drop(_strip_count(pl.get("tags", "")))
+        pdesc = _clean_drop((pl.get("description") or "").strip())
+        cap = " ".join(x for x in (_sentence(_cap_first(ptags)) if ptags else "", _sentence(pdesc) if pdesc else "") if x)
+        if cap:
+            items.append({"label": "object", "caption": cap})
+
+    if cfg.get("allow_text"):
+        items.extend(text_layout_items(spec.get("texts")))
+
+    summary_caption = " ".join(p for p in summary_parts if p).strip()
+    payload = {"summary": {"caption": summary_caption}, "items": items}
+    all_used = base_names + pack_names + used
+    return {"positive": json.dumps(payload, ensure_ascii=False), "negative": neg, "styles_used": all_used}
+
+
 # ---------------------------------------------------------------------------
 # 本書畫風設定（illust/art-style.json）
 # ---------------------------------------------------------------------------
 BOOK_STYLE_DEFAULT = {"styles": [], "artist": "", "extra": "", "negative_extra": "", "width": None, "height": None,
-                      "cover_width": 896, "cover_height": 1152}
+                      "cover_width": 896, "cover_height": 1152, "backend": "comfy", "comfy_profile": "",
+                      "moss_clean_tags": True}
 
 
 def load_book_style(book_dir):

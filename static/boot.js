@@ -66,10 +66,10 @@ function navItems() {
     items.push(
       { group: "寫作" },
       { label: "總覽", icon: "◉", href: base, page: ["b/:book", "b/:book/overview"] },
-      { label: "章節", icon: "☰", href: base + "/chapters", page: ["b/:book/chapters", "b/:book/ch/:no"] },
+      { label: "參考知識庫", icon: "庫", href: base + "/kb", page: "b/:book/kb" },
       { label: "大綱", icon: "⌘", href: base + "/outline", page: "b/:book/outline" },
       { label: "設定集", icon: "✦", href: base + "/bible", page: "b/:book/bible" },
-      { label: "參考知識庫", icon: "庫", href: base + "/kb", page: "b/:book/kb" },
+      { label: "章節", icon: "☰", href: base + "/chapters", page: ["b/:book/chapters", "b/:book/ch/:no"] },
       { label: "伏筆與時間線", icon: "⟲", href: base + "/tracking", page: "b/:book/tracking" },
       { group: "產出與工具" },
       { label: "插圖", icon: "✎", href: base + "/illust", page: "b/:book/illust" },
@@ -85,7 +85,7 @@ function navItems() {
   items.push(
     { label: "創作書架", icon: "▤", href: "#/", page: ["home", "shared", "import"] },
     { label: "翻譯工具箱", icon: "譯", href: "#/translate", page: ["translate", "translate/read/:id", "translate/terms/:id"] },
-    { label: "看圖說故事", icon: "畫", href: "#/picwrite", page: ["picwrite", "picwrite/:id"] },
+    { label: "圖文短篇", icon: "畫", href: "#/picwrite", page: ["picwrite", "picwrite/:id"] },
     { label: "硬體與模型現況", icon: "⚡", href: "#/runtime", page: "runtime" },
     { label: "設定", icon: "⚙", href: "#/settings", page: "settings" });
   return items;

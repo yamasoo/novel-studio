@@ -14,6 +14,7 @@
 """
 import json
 import os
+import re
 
 from . import project, volume
 from . import layout
@@ -60,14 +61,16 @@ def _read(book_dir, rel):
         return None
 
 
+_HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+
+
 def _filled(text, min_chars):
-    """有內容、而且不是還沒填的範本（範本註解 <!-- … --> 還在就算沒填）。"""
+    """有實質內容：先剝除範本註解（<!-- … -->）再算字數，避免殘留一行未刪註解就整份判未完成。"""
     if text is None:
         return False
     _, body = project.split_frontmatter(text)
-    if "<!--" in body:
-        return False
-    return project.count_chars(text) >= min_chars
+    clean = _HTML_COMMENT_RE.sub("", body)
+    return project.count_chars(clean) >= min_chars
 
 
 def _entries(book_dir, rel):

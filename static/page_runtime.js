@@ -9,6 +9,7 @@
   const API = "/api/runtime";
 
   let pillEl = null;
+  let webLinkEl = null;
   let unloadBtn = null;
   let dlBadgeEl = null;
   let dlStopBtn = null;
@@ -34,12 +35,21 @@
         pillEl.className = "btn sm";
         pillEl.style.borderColor = "var(--ok, #34c759)";
         pillEl.title = `本機 ${engName} 執行中（${ll.loaded_model || ""}），點擊開啟硬體與模型現況`;
+        if (webLinkEl) {
+          const webUrl = ll.port
+            ? `http://${ll.host || "127.0.0.1"}:${ll.port}/`
+            : String(ll.base_url || "").replace(/\/v1\/?$/i, "/");
+          webLinkEl.href = webUrl || "#";
+          webLinkEl.title = `在新分頁開啟本機 ${engName} 網頁介面（${webUrl}）`;
+          webLinkEl.hidden = !webUrl;
+        }
         if (unloadBtn) unloadBtn.hidden = false;
       } else {
         pillEl.textContent = g0 ? `○ 本機待機${vramTxt}` : "○ 本機引擎";
         pillEl.className = "btn sm";
         pillEl.style.borderColor = "";
         pillEl.title = "點擊開啟硬體與模型現況";
+        if (webLinkEl) webLinkEl.hidden = true;
         if (unloadBtn) unloadBtn.hidden = true;
       }
 
@@ -76,6 +86,14 @@
       "data-i18n-skip": "",
       onclick: () => FE.go("#/runtime"),
     }, "○ 本機引擎");
+    webLinkEl = h("a", {
+      class: "btn sm",
+      href: "#",
+      target: "_blank",
+      rel: "noopener noreferrer",
+      hidden: true,
+      title: "在新分頁開啟本機 LLM 網頁介面",
+    }, "↗ LLM 網頁");
     unloadBtn = h("button", {
       type: "button",
       class: "btn sm",
@@ -121,7 +139,7 @@
 
     refreshTopbar();
     if (!pollTimer) pollTimer = setInterval(refreshTopbar, 4000);
-    return h("div", { class: "row", style: "gap:6px" }, pillEl, unloadBtn, dlBadgeEl, dlStopBtn);
+    return h("div", { class: "row", style: "gap:6px" }, pillEl, webLinkEl, unloadBtn, dlBadgeEl, dlStopBtn);
   }
 
   async function renderRuntimeView(host, mode) {

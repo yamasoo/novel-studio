@@ -62,6 +62,15 @@
         ["4", "每次 4 個情節點"],
         ["8", "每次 8 個情節點"],
       ].map(([v, lbl]) => h("option", { value: v, selected: String(c.write_points_per_call || 0) === v }, lbl)));
+    const cpcSel = h("select", { id: "c-cpc", style: "max-width:260px" },
+      [
+        ["0", "自動（依最大輸出）"],
+        ["2", "每批 2 章"],
+        ["3", "每批 3 章"],
+        ["4", "每批 4 章"],
+        ["6", "每批 6 章"],
+        ["8", "每批 8 章"],
+      ].map(([v, lbl]) => h("option", { value: v, selected: String(c.cards_per_call || 0) === v }, lbl)));
 
     // ── 整章自動流程 ──
     const psevBoxes = ["必須修", "建議修", "提醒"].map((x) => h("label", { class: "cb" },
@@ -155,6 +164,7 @@
         h("label", { class: "cb" }, styleRetryBox, " 寫稿／去 AI 味後文風偏離門檻時自動重寫一次（重寫縮水逾兩成會自動保留原稿）", FE.helpTip("style_retry")),
         h("label", { class: "cb" }, styleRetryChunkedBox, " 分段寫作時也啟用文風重寫（預設略過，避免單次重寫壓縮篇幅）", FE.helpTip("style_retry_chunked")),
         h("label", { class: "f" }, h("span", {}, "每次寫幾個情節點（僅產候選稿）", FE.helpTip("write_points_per_call")), wppcSel),
+        h("label", { class: "f" }, h("span", {}, "排章綱每批最多幾章（防截斷）", FE.helpTip("cards_per_call")), cpcSel),
         h("div", { class: "muted small" }, "用 Claude Code 寫稿時，對帳與核對寫在 novel-write skill 的流程裡；章節頁的「核對章綱」按鈕兩種執行者都能用。")),
       FE.section("整章自動流程", { color: "accent", id: "ns-set-pipeline" },
         h("div", { class: "muted small" },
@@ -309,6 +319,18 @@
               h("span", {}, lbl),
               h("select", { "data-r": st },
                 (RM.efforts || []).map((e) => h("option", { value: e, selected: ((p.reasoning || {})[st] || "") === e }, EFFORT_LABEL[e]))))))),
+        h("div", { class: "prov-reason" },
+          h("div", { class: "row", style: "margin-bottom:6px" },
+            h("b", { class: "small" }, "各階段溫度", FE.helpTip("stage_temperatures")),
+            h("span", { class: "muted small" }, "留空沿用上方預設溫度；寫稿可偏高（0.8～1.0），審查與結構化 JSON 建議偏低（0.1～0.3）。")),
+          h("div", { class: "grid g4" },
+            Object.entries(RM.stages || {}).map(([st, lbl]) => h("label", { class: "f" },
+              h("span", {}, lbl),
+              h("input", {
+                type: "number", step: "0.05", min: "0", max: "2", "data-st": st,
+                placeholder: `沿用（${p.temperature != null ? p.temperature : 0.8}）`,
+                value: ((p.stage_temperatures || {})[st] != null && (p.stage_temperatures || {})[st] !== "") ? String(p.stage_temperatures[st]) : "",
+              }))))),
         h("label", { class: "f" }, h("span", {}, "額外參數（JSON，會合併進請求，選填）"),
           h("textarea", { "data-k": "extra", rows: "2", placeholder: '例如 {"top_p": 0.95}' },
             p.extra && Object.keys(p.extra).length ? JSON.stringify(p.extra) : "")));
@@ -378,6 +400,17 @@
           sel.onchange = () => {
             provs[i].reasoning = Object.assign({}, provs[i].reasoning || {}, { [sel.dataset.r]: sel.value });
           };
+        });
+        card.querySelectorAll("[data-st]").forEach((inp) => {
+          const syncSt = () => {
+            const cur = Object.assign({}, provs[i].stage_temperatures || {});
+            const v = inp.value.trim();
+            if (v === "") delete cur[inp.dataset.st];
+            else cur[inp.dataset.st] = parseFloat(v);
+            provs[i].stage_temperatures = cur;
+          };
+          inp.oninput = syncSt;
+          inp.onchange = syncSt;
         });
         const calibEl = card.querySelector('[data-a="calib"]');
         if (calibEl) calibEl.onclick = async () => {
@@ -509,6 +542,7 @@
             reconcile_before_write: reconBox.checked, goal_check_after_write: goalBox.checked,
             style_retry: styleRetryBox.checked, style_retry_chunked: styleRetryChunkedBox.checked,
             write_points_per_call: parseInt(wppcSel.value, 10) || 0,
+            cards_per_call: parseInt(cpcSel.value, 10) || 0,
             pipeline_severities: Array.from(document.querySelectorAll("#c-psev input:checked")).map((x) => x.value),
             pipeline_mode: document.querySelector('input[name="c-pmode"]:checked').value,
             pipeline_style_check: pscheckBox.checked,

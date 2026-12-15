@@ -20,7 +20,9 @@ class NormTest(unittest.TestCase):
 
     def test_old_ids_and_folder_names(self):
         self.assertEqual("characters", ids.norm("bible_tab", "角色"))
-        self.assertEqual("core", ids.norm("bible_tab", "核心"))
+        self.assertEqual("rules", ids.norm("bible_tab", "核心"))
+        self.assertEqual("rules", ids.norm("bible_tab", "core"))
+        self.assertEqual("glossary", ids.norm("bible_tab", "名詞表"))
         self.assertEqual("structure", ids.norm("bible_tab", "章節結構"))
         self.assertEqual("cards", ids.norm("reverse_group", "章綱"))
         self.assertEqual("bible", ids.norm("reverse_group", layout.BIBLE))
@@ -53,7 +55,7 @@ class ApiCompatTest(unittest.TestCase):
 
     def test_bible_keys_are_new_ids(self):
         b = project.bible(self.book)
-        self.assertEqual({"characters", "factions", "world", "drafts", "core"}, set(b))
+        self.assertEqual({"rules", "characters", "factions", "world", "glossary", "drafts", "core"}, set(b))
         self.assertTrue(b["characters"])
 
     def test_search_accepts_old_and_new_scopes(self):

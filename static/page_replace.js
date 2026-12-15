@@ -4,13 +4,7 @@
   "use strict";
 
   const { h } = FE;
-  const SCOPES = [["manuscript", "正文"], ["candidates", "候選稿"], ["outline", "大綱與章綱"], ["bible", "設定集"], ["tracking", "追蹤"]];
-
-  const fmtTime = (t) => {
-    const d = new Date(t * 1000);
-    const p = (n) => String(n).padStart(2, "0");
-    return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  };
+  const { fmtTime, SEARCH_SCOPES: SCOPES } = nsShared;
 
   async function render(ctx) {
     const signal = ctx.signal;
@@ -206,11 +200,9 @@
         h("div", {},
           h("h1", {}, "進階搜尋與取代"),
           h("div", { class: "sub" }, "正文、候選稿、大綱、設定集、追蹤一起找；先預覽每一處會變成什麼，勾選後再取代，取代後可以復原。"))),
-      h("div", { class: "card", style: "margin-bottom:14px" }, form),
+      FE.section("進階搜尋與取代", { color: "accent", id: "ns-rp-form" }, form),
       resultEl,
-      h("div", { class: "card", style: "margin-top:14px" },
-        h("div", { class: "card-title" }, h("h2", {}, "取代紀錄")),
-        historyEl));
+      FE.section("取代紀錄", { color: "info", id: "ns-rp-history" }, historyEl));
     loadHistory();
     if (findIn.value && ctx.query.q) runPreview();
   }

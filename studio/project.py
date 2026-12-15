@@ -101,8 +101,35 @@ def split_frontmatter(text):
     return fmkeys.to_en(fm), body
 
 
+def _parse_fm_fallback(text):
+    """整塊 YAML 解析失敗（常見：aliases 裡寫 ["外號"頭目] 這種引號後半段沒包住）時逐行容錯，
+    避免單行格式問題害 role／status／first_appearance 整段歸零。"""
+    out = {}
+    for line in text.split("\n"):
+        s = line.strip()
+        if not s or s.startswith("#") or ":" not in s:
+            continue
+        try:
+            one = yaml.safe_load(s)
+            if isinstance(one, dict) and one:
+                out.update(one)
+                continue
+        except yaml.YAMLError:
+            pass
+        k, _, v = s.partition(":")
+        k, v = k.strip(), v.strip()
+        if not k:
+            continue
+        if v.startswith("[") and v.endswith("]"):
+            inner = v[1:-1].strip()
+            out[k] = [x.strip() for x in re.split(r"[,，]", inner) if x.strip()] if inner else []
+        else:
+            out[k] = v
+    return out
+
+
 def split_frontmatter_raw(text):
-    """回傳 (dict, body)，鍵照檔案裡的寫法。frontmatter 格式錯誤時回傳空 dict。
+    """回傳 (dict, body)，鍵照檔案裡的寫法。frontmatter 格式錯誤時盡量逐行容錯，不整段丟失。
 
     欄名寫成全形冒號的舊檔（標點轉換吃進 frontmatter）先在這裡修好再解析，
     不然名稱、定位、狀態會整份讀不到；寫回檔案由 normalize_frontmatter 負責。
@@ -121,7 +148,7 @@ def split_frontmatter_raw(text):
                         data = {}
                     if isinstance(data, dict) and data:
                         return data, body
-                return {}, body
+                return _parse_fm_fallback(fixed), body
     return {}, text
 
 
@@ -617,17 +644,22 @@ def list_entries(book_dir, rel_dir):
 
 
 def bible(book_dir):
+    rules = [e for e in [
+        _single(book_dir, "CLAUDE.md", "書籍公約"),
+        _single(book_dir, layout.STYLE, "文風"),  # literal-ok: 設定集分頁的顯示標籤
+        _single(book_dir, layout.AUTHOR_PREFS, "作者偏好"),
+    ] if e]
+    glossary = [e for e in [
+        _single(book_dir, layout.GLOSSARY, "名詞表"),
+    ] if e]
     return {
+        "rules": rules,
         "characters": list_entries(book_dir, layout.CHARACTERS),
         "factions": list_entries(book_dir, layout.FACTIONS),
         "world": list_entries(book_dir, layout.WORLD),
+        "glossary": glossary,
         "drafts": list_entries(book_dir, layout.BIBLE_DRAFTS),
-        "core": [e for e in [
-            _single(book_dir, layout.STORY_CORE, "故事核心"),
-            _single(book_dir, layout.STYLE, "文風"),  # literal-ok: 設定集分頁的顯示標籤
-            _single(book_dir, layout.AUTHOR_PREFS, "作者偏好"),
-            _single(book_dir, layout.GLOSSARY, "名詞表"),
-        ] if e],
+        "core": rules + glossary,
     }
 
 

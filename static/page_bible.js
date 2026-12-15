@@ -18,9 +18,9 @@
   // 分頁 ID（studio/ids.py 的 BIBLE_TABS）→ 設定集資料夾（相對於書；路徑來自後端 LAYOUT）
   const BIBLE_FOLDER = { characters: LAYOUT.CHARACTERS, factions: LAYOUT.FACTIONS, world: LAYOUT.WORLD };
   const ENT_TABS = ["characters", "factions", "world"];
-  const BIBLE_TABS = ["characters", "factions", "world", "core", "structure", "drafts"];
+  const BIBLE_TABS = ["rules", "characters", "factions", "world", "glossary", "structure", "art_style", "drafts"];
   // 分頁上顯示的文字（介面文字，由 i18n 翻譯）
-  const TAB_LABEL = { characters: "角色", factions: "勢力", world: "世界觀", core: "核心", structure: "章節結構", drafts: "草稿" };
+  const TAB_LABEL = { rules: "本書規範", characters: "角色", factions: "勢力", world: "世界觀", glossary: "名詞表", structure: "章節結構", art_style: "本書畫風", drafts: "草稿" };
 
   // 動態 key（書 id + 分頁名）這一輪維持 localStorage（§9.4 允許）；P6 再換 FE.store。
   const entryFilterKey = (book, t) => "studio.entityFilter." + book + "." + t;
@@ -577,9 +577,10 @@
       },
     }, "合併勾選的項目");
 
-    return h("div", { class: "card", id: "dup-box", style: "margin-bottom:12px" },
-      h("div", { class: "row" }, h("b", {}, `疑似重複（${groups.length} 組）`)),
-      h("div", { class: "muted small", style: "margin:4px 0 8px" },
+    return FE.section(`疑似重複（${groups.length} 組）`, {
+      color: "warn", id: "ns-bible-dup", attrs: { id: "dup-box" },
+    },
+      h("div", { class: "muted small" },
         "選一份「保留」，勾選要「併入」的。被併入的內容會接在保留檔後面（標示待核對），舊檔移到 bible/_merged，不會刪除。名稱會加進保留檔的別名。"),
       groups.map((g, gi) => h("div", { class: "dup-group", style: "border-top:1px solid var(--line,#ddd);padding:6px 0" },
         h("div", { class: "small muted" },
@@ -597,7 +598,7 @@
         g.ghosts.length
           ? h("div", { class: "muted small" }, `名詞表另有：${g.ghosts.join("、")}（只在名詞表出現，合併不會改動它）`)
           : null)),
-      h("div", { class: "row", style: "margin-top:8px" }, mergeBtn));
+      h("div", { class: "row" }, mergeBtn));
   }
 
   async function rebuildBibleIndex() {
@@ -712,8 +713,21 @@
     let file = ctx.query.f || "";
     if (pickKey !== S.book + "|" + t0) { pickSet = new Set(); pickKey = S.book + "|" + t0; }
     const b = await FE.api(B("/bible"), { signal });
-    // 舊網址的中文分頁（bible?t=角色）也接受
-    const t = nsShared.normId("bible_tab", t0) || "characters";
+    // 若後端尚未重啟（只回傳舊的 core 欄位），前端自動拆出 rules／glossary 相容顯示
+    if (!b.rules && Array.isArray(b.core)) {
+      b.rules = b.core.filter((e) => e.file !== LAYOUT.STORY_CORE && e.file !== LAYOUT.GLOSSARY);
+    }
+    if (!b.glossary && Array.isArray(b.core)) {
+      b.glossary = b.core.filter((e) => e.file === LAYOUT.GLOSSARY);
+    }
+    // 舊連結相容：故事核心已移到「大綱」頁；名詞表改到獨立分頁
+    if (file === LAYOUT.STORY_CORE) {
+      FE.go("#/b/" + enc(S.book) + "/outline?f=" + enc(LAYOUT.STORY_CORE));
+      return;
+    }
+    let t = (t0 === "art_style" || t0 === "本書畫風") ? "art_style" : (nsShared.normId("bible_tab", t0) || (t0 === "core" ? "rules" : "rules"));
+    if (file === LAYOUT.GLOSSARY) t = "glossary";
+    if (!t0) t = "characters";
     const tabs = BIBLE_TABS;
     const list = b[t] || [];
     if (!file && list.length) file = list[0].file;
@@ -721,36 +735,66 @@
     const canDel = !!file && (isEnt || t === "drafts");
     const filt = isEnt ? loadEntryFilter(S.book, t) : {};
 
-    const btns = [];
-    if (t === "core") btns.push(h("button", { onclick: () => FE.go("#/shared?t=styles") }, "共用文風庫"));
-    if (t === "core") btns.push([
-      h("button", { onclick: () => Panel.openForm("style") }, "分析／調整文風"),
-      h("button", { onclick: () => Panel.openForm("preference") }, "記錄偏好"),
-    ]);
-    if (t === "drafts") btns.push(h("button", { class: "primary", onclick: () => Panel.openForm("promote_drafts") }, "草稿轉正式"));
-    if (t === "structure") btns.push(
+    // 頁首永遠固定只放全設定集共用的 2 顆按鈕（切分頁時位置不跳動、不換行）
+    const globalBtns = [
+      h("button", { class: "primary", onclick: () => bibleGenDialog() }, "生成設定"),
       h("button", {
-        onclick: async () => {
-          try {
-            const res = await FE.api(B("/structures/apply-presets"), { method: "POST", signal });
-            const added = (res && res.added) || [];
-            FE.toast(added.length ? `已套用 ${added.length} 套預設結構` : "預設結構都已在本書中", "ok");
-            FE.route();
-          } catch (e) { FE.fail(e); }
-        },
-      }, "套用全部預設結構"),
-      h("button", { onclick: () => FE.go("#/shared?t=structures") }, "到共用庫選結構"));
-    if (t === "world" || t === "factions" || t === "core") btns.push(h("button", {
-      onclick: () => Panel.run("glossary_org", {}),
-      title: "把名詞表裡的地名、船艦、武器、組織等歸納成世界觀主題檔（出場 ≥ 5 章獨立成檔）並合併重複勢力；結果先存草稿，到「從正文建立設定」核對採用",
-    }, "從名詞表整理進設定集"));
-    if (canDel) btns.push(h("button", { class: "danger", id: "bible-del" }, FE.t("刪除這份")));
-    if (isEnt) btns.push(h("button", { onclick: () => rebuildBibleIndex(), title: "重新產生 bible/_index.md，給 novel-bible 先讀" }, "重建索引"));
-    btns.push(h("button", { class: "primary", onclick: () => bibleGenDialog() }, "生成設定"));
-    btns.push(h("button", {
-      onclick: () => FE.go("#/b/" + enc(S.book) + "/reverse"),
-      title: "從正文反推設定；核對、採用草稿",
-    }, "從正文建立設定"));
+        class: "ghost",
+        onclick: () => FE.go("#/b/" + enc(S.book) + "/reverse"),
+        title: "從正文反推設定；核對、採用草稿",
+      }, "從正文建立設定 ↗", b.reverse_drafts ? [" ", h("span", { class: "badge b-warn" }, String(b.reverse_drafts))] : null),
+    ];
+
+    const reverseBanner = b.reverse_drafts
+      ? h("div", { class: "alert warn", style: "margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap" },
+        h("span", { class: "t" }, `有 ${b.reverse_drafts} 份待核對草稿（來自名詞表整理或正文反推），核對採用後才會寫入正式設定集。`),
+        h("span", { class: "grow" }),
+        h("button", { class: "sm ok", onclick: () => FE.go("#/b/" + enc(S.book) + "/reverse") }, "前往核對與採用 →"))
+      : null;
+
+    // 各分頁專屬動作統一收在分頁列正下方工具列，左放分頁動作、右放目前檔案的刪除鈕
+    const tabBtns = [];
+    if (t === "rules") {
+      tabBtns.push(
+        h("button", { class: "sm ai", onclick: () => Panel.openForm("style") }, "✨ 分析／調整文風"),
+        h("button", { class: "sm ai", onclick: () => Panel.openForm("preference") }, "✨ 記錄偏好"),
+        h("button", { class: "sm ghost", onclick: () => FE.go("#/shared?t=styles") }, "共用文風庫 ↗"),
+      );
+    }
+    if (t === "drafts") {
+      tabBtns.push(h("button", { class: "sm ok", onclick: () => Panel.openForm("promote_drafts") }, "草稿轉正式"));
+    }
+    if (t === "structure") {
+      tabBtns.push(
+        h("button", {
+          class: "sm",
+          onclick: async () => {
+            try {
+              const res = await FE.api(B("/structures/apply-presets"), { method: "POST", signal });
+              const added = (res && res.added) || [];
+              FE.toast(added.length ? `已套用 ${added.length} 套預設結構` : "預設結構都已在本書中", "ok");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          },
+        }, "套用全部預設結構"),
+        h("button", { class: "sm ghost", onclick: () => FE.go("#/shared?t=structures") }, "到共用庫選結構 ↗"),
+      );
+    }
+    if (t === "world" || t === "factions" || t === "glossary") {
+      tabBtns.push(h("button", {
+        class: "sm ai",
+        onclick: () => Panel.run("glossary_org", {}),
+        title: "把名詞表裡的地名、船艦、武器、組織等歸納成世界觀主題檔（出場 ≥ 5 章獨立成檔）並合併重複勢力；結果先存草稿，到「從正文建立設定」核對採用",
+      }, "✨ 從名詞表整理進設定集"));
+    }
+    if (isEnt) {
+      tabBtns.push(h("button", { class: "sm", onclick: () => rebuildBibleIndex(), title: "重新產生 bible/_index.md，給 novel-bible 先讀" }, "重建索引"));
+    }
+    const tabBar = (tabBtns.length || canDel)
+      ? h("div", { class: "row", style: "margin:0 0 12px;gap:8px;flex-wrap:wrap;align-items:center" },
+        ...tabBtns,
+        canDel ? [h("span", { class: "grow" }), h("button", { class: "sm danger", id: "bible-del" }, FE.t("刪除這份"))] : null)
+      : null;
 
     const tabsNode = h("div", { class: "tabs" }, tabs.map((x) => h("button", {
       class: "tab" + (x === t ? " active" : ""),
@@ -761,12 +805,19 @@
       h("div", {},
         h("h1", {}, "設定集"),
         h("div", { class: "sub" }, "靜態設定。角色目前的位置、傷勢、知道什麼，在「伏筆與時間線」頁。")),
-      h("div", { class: "row" }, btns));
+      h("div", { class: "row" }, globalBtns));
 
     if (t === "structure") {
       const bsBox = h("div", { id: "bs-box" });
-      ctx.view(head, tabsNode, bsBox);
+      ctx.view(head, reverseBanner, tabsNode, tabBar, bsBox);
       await renderBookStructures(bsBox, file, signal);
+      return;
+    }
+
+    if (t === "art_style") {
+      const asBox = h("div", { id: "bs-art-box" });
+      ctx.view(head, reverseBanner, tabsNode, asBox);
+      if (window.renderBookArtStyle) await window.renderBookArtStyle(asBox, signal);
       return;
     }
 
@@ -837,10 +888,12 @@
       rightNode = h("div", {}, docEl, entMeta, entCard, entIll);
     }
 
-    const splitNode = h("div", { class: "split" },
-      h("div", { class: "list" }, dupHost, listNode),
-      rightNode);
-    ctx.view(head, tabsNode, splitNode);
+    const splitNode = t === "glossary"
+      ? h("div", {}, docEl)
+      : h("div", { class: "split" },
+        h("div", { class: "list" }, dupHost, listNode),
+        rightNode);
+    ctx.view(head, reverseBanner, tabsNode, tabBar, splitNode);
 
     if (isEnt) {
       FE.api(B("/bible/index"), { signal }).then((idx) => {

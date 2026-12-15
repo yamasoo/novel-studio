@@ -974,6 +974,9 @@ def start(
         if _proc_running():
             _stop_locked()
 
+        # 啟動本機寫作模型前，先請 ComfyUI 卸載顯卡上的生圖模型（沒開就靜默略過）
+        _free_comfy_if_configured()
+
         kwargs = {
             "stdout": subprocess.DEVNULL,
             "stderr": subprocess.DEVNULL,
@@ -1060,6 +1063,215 @@ def gpu_status(ttl=3.0):
     _GPU_CACHE["ts"] = now
     _GPU_CACHE["data"] = res
     return res
+
+
+# ---------------------------------------------------------------------------
+# 雙向 VRAM 防呆：寫文前卸載 ComfyUI；生圖前自動停管轄 LLM、偵測外部 LLM
+# ---------------------------------------------------------------------------
+_COMFY_URL_FN = None
+_LLM_EXE_NAMES = ("llama-server.exe", "llama-server", "basalt.exe", "basalt")
+
+
+def set_comfy_url_provider(fn):
+    """註冊取得 ComfyUI 網址的函式（供寫文啟動本機 LLM 前呼叫 /free）。"""
+    global _COMFY_URL_FN
+    _COMFY_URL_FN = fn if callable(fn) else None
+
+
+def comfy_free(url, timeout=3.0):
+    """請 ComfyUI 卸載模型、釋放 VRAM；ComfyUI 沒開或不支援時靜默回傳 False。"""
+    base = str(url or "").strip().rstrip("/")
+    if not base:
+        return False
+    try:
+        body = json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8")
+        req = urllib.request.Request(
+            base + "/free",
+            data=body,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def _free_comfy_if_configured():
+    if not callable(_COMFY_URL_FN):
+        return False
+    try:
+        url = _COMFY_URL_FN()
+    except Exception:
+        return False
+    if not url:
+        return False
+    return comfy_free(url, timeout=2.5)
+
+
+def _is_llm_image_name(name):
+    base = os.path.basename(str(name or "").strip().replace("\\", "/")).lower()
+    return base in _LLM_EXE_NAMES
+
+
+def _pid_image_name(pid):
+    """核對 PID 對應的映像名稱，絕不誤殺非 LLM 行程。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return ""
+    if pid <= 0:
+        return ""
+    if os.name == "nt":
+        try:
+            out = subprocess.check_output(
+                ["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"],
+                text=True,
+                errors="replace",
+                timeout=4,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            for line in out.splitlines():
+                line = line.strip()
+                if not line or line.startswith("INFO:"):
+                    continue
+                parts = [p.strip().strip('"') for p in line.split(",")]
+                if len(parts) >= 2 and parts[1].isdigit() and int(parts[1]) == pid:
+                    return parts[0]
+        except Exception:
+            return ""
+        return ""
+    try:
+        return Path("/proc/%d/comm" % pid).read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:
+        return ""
+
+
+def gpu_llm_processes():
+    """透過 nvidia-smi 列出目前佔用 GPU VRAM 的 llama-server / basalt 行程。"""
+    managed_pid = _PROC.pid if _proc_running() else None
+    try:
+        kwargs = {"text": True, "errors": "replace", "timeout": 3}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,process_name,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            **kwargs,
+        )
+    except Exception:
+        return []
+
+    items = []
+    seen = set()
+    for line in out.splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+        except ValueError:
+            continue
+        raw_name = parts[1]
+        if not _is_llm_image_name(raw_name) or pid in seen:
+            continue
+        seen.add(pid)
+        try:
+            mem_mb = round(float(parts[2]))
+        except ValueError:
+            mem_mb = 0
+        exe_name = os.path.basename(raw_name.replace("\\", "/"))
+        items.append({
+            "pid": pid,
+            "name": exe_name,
+            "vram_mb": mem_mb,
+            "vram_gb": round(mem_mb / 1024.0, 2),
+            "managed": bool(managed_pid is not None and pid == managed_pid),
+        })
+    return items
+
+
+def check_vram_for_image(root=None, busy_writing=False):
+    """生圖前檢查 VRAM 佔用：區分 NS 管轄的本機 LLM 與外部程式拉起的 LLM。"""
+    st = status(root)
+    procs = gpu_llm_processes()
+    managed_info = None
+    if st.get("managed"):
+        mpid = st.get("pid")
+        hit = next((p for p in procs if p["pid"] == mpid), None)
+        managed_info = {
+            "pid": mpid,
+            "engine": st.get("engine") or "llama-server",
+            "model": st.get("loaded_model") or "",
+            "vram_gb": hit["vram_gb"] if hit else None,
+        }
+    external = [p for p in procs if not p.get("managed")]
+    # 若無 nvidia-smi 但設定埠上偵測到外部 LLM，仍回報給前端提醒
+    if not external and st.get("external"):
+        external.append({
+            "pid": None,
+            "name": "llama-server / basalt",
+            "port": st.get("port"),
+            "model": st.get("loaded_model") or "",
+            "vram_gb": None,
+            "managed": False,
+        })
+    return {
+        "ok": True,
+        "managed": managed_info,
+        "busy_writing": bool(busy_writing),
+        "external": external,
+    }
+
+
+def release_for_image(root=None, stop_managed=True, kill_external_pids=None):
+    """生圖前釋放 VRAM：停止 NS 管轄 LLM，並依使用者確認安全關閉指定外部 LLM PID。"""
+    stopped_managed = False
+    if stop_managed and _proc_running():
+        stop(force_port=False)
+        stopped_managed = True
+
+    killed = []
+    failed = []
+    for raw_pid in (kill_external_pids or []):
+        try:
+            pid = int(raw_pid)
+        except (TypeError, ValueError):
+            continue
+        if pid <= 0:
+            continue
+        img = _pid_image_name(pid)
+        if not _is_llm_image_name(img):
+            failed.append({"pid": pid, "reason": "映像名稱不符（%s），已略過" % (img or "未知")})
+            continue
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/F", "/T"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    timeout=8,
+                )
+            else:
+                os.kill(pid, 15)
+            killed.append(pid)
+        except Exception as err:
+            failed.append({"pid": pid, "reason": str(err)})
+
+    if stopped_managed or killed:
+        time.sleep(0.5)
+        _GPU_CACHE["ts"] = 0.0
+    return {
+        "ok": True,
+        "stopped_managed": stopped_managed,
+        "killed_pids": killed,
+        "failed": failed,
+    }
 
 
 def models_status(models_dir, root=None):

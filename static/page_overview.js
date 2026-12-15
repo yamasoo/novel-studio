@@ -8,10 +8,7 @@
   "use strict";
 
   const { h } = FE;
-  const { fmtNum, unitCh, statusBadgeNode } = nsShared;
-
-  // 舊版的 go('#/b/' + enc(S.book) + …) 等價寫法
-  const bookPath = (rest) => "#/b/" + encodeURIComponent(S.book) + rest;
+  const { fmtNum, unitCh, statusBadgeNode, bookPath } = nsShared;
 
   function alertNode(a) {
     let btn = null;
@@ -101,10 +98,9 @@
     const now = ns.id === "settings" && st
       ? `現在：角色 ${st.characters} 個、勢力 ${st.factions} 個、世界觀 ${st.worlds} 個正式檔（門檻：角色 ≥ ${st.min_characters}，且勢力或世界觀 ≥ 1）。`
       : null;
-    return h("div", { class: "card", style: "margin-top:14px" },
-      h("div", { class: "card-title" }, h("h2", {}, `下一步：${ns.label}`)),
-      h("p", { class: "muted small" }, ns.desc || ""),
-      now ? h("p", { class: "muted small" }, now) : null,
+    return FE.section(`下一步：${ns.label}`, { color: "accent", id: "ns-ov-next" },
+      h("p", { class: "muted small", style: "margin:0" }, ns.desc || ""),
+      now ? h("p", { class: "muted small", style: "margin:0" }, now) : null,
       h("div", { class: "row" },
         h("button", {
           id: "ov-next",
@@ -126,10 +122,10 @@
     if (v.missing_cards) bits.push(`還缺 ${v.missing_cards} 章章綱`);
     if (v.full) bits.push("這一卷寫滿了");
     const from = Math.max(v.lo, (ov.next && ov.next.no) || v.lo);
-    return h("div", { class: "card", id: "ov-volume", style: "margin-top:14px" },
-      h("div", { class: "card-title" }, h("h2", {}, title),
-        h("span", { class: "muted small" }, v.rel || "")),
-      h("p", { class: "muted small" }, bits.map((b) => FE.t(b)).join("　·　")),   // 每段各自翻譯再接（接起來的整句對不到翻譯鍵）
+    return FE.section(title, {
+      color: "info", id: "ns-ov-volume", sub: v.rel || "", attrs: { id: "ov-volume" },
+    },
+      h("p", { class: "muted small", style: "margin:0" }, bits.map((b) => FE.t(b)).join("　·　")),   // 每段各自翻譯再接（接起來的整句對不到翻譯鍵）
       h("div", { class: "row" },
         !v.full
           ? h("button", { onclick: () => pipeModal(from, v.hi) }, "這一卷剩下的用自動跑")
@@ -283,10 +279,10 @@
           h("button", { onclick: () => FE.go(bookPath("/drift")) }, "卷末體檢"))),
       topSection,
       h("div", { class: "pipe-box" }),
-      h("div", { class: "card", style: "margin-top:14px" },
-        h("div", { class: "card-title" },
-          h("h2", {}, "章綱進度"),
-          h("a", { href: bookPath("/chapters") }, "看全部章節 →")),
+      FE.section("章綱進度", {
+        color: "ok", id: "ns-ov-progress",
+        badge: h("a", { href: bookPath("/chapters") }, "看全部章節 →"),
+      },
         h("div", { class: "progress" },
           seg(sc["已寫"], "c-written"), seg(sc["已確認"], "c-confirmed"), seg(sc["草稿"], "c-draft"), seg(sc["無章綱"], "c-none")),
         h("div", { class: "legend" },
@@ -295,20 +291,19 @@
           h("span", {}, h("i", { class: "c-draft" }), `章綱草稿 ${sc["草稿"] || 0}`),
           sc["無章綱"] ? h("span", {}, h("i", { class: "c-none" }), `有正文無章綱 ${sc["無章綱"]}`) : null)),
       h("div", { class: "grid g2", style: "margin-top:14px" },
-        h("div", { class: "card" },
-          h("div", { class: "card-title" },
-            h("h2", {}, "需要注意"),
-            h("span", { class: "badge" }, String(ov.alerts.length))),
+        FE.section("需要注意", {
+          color: ov.alerts.length ? "warn" : "ok", id: "ns-ov-alerts",
+          badge: h("span", { class: "badge" }, String(ov.alerts.length)),
+        },
           h("div", { class: "ov-scroll" },
             ov.alerts.length ? ov.alerts.map(alertNode) : h("div", { class: "muted" }, "一切正常。"))),
-        h("div", { class: "card state" },
-          h("div", { class: "card-title" },
-            h("h2", {}, "狀態卡"),
-            h("a", { href: bookPath("/tracking?t=state") }, "開啟 →")),
+        FE.section("狀態卡", {
+          color: "info", id: "ns-ov-state", class: "state",
+          badge: h("a", { href: bookPath("/tracking?t=state") }, "開啟 →"),
+        },
           h("div", { class: "ov-scroll" }, stateEl))),
       ov.recent.length
-        ? h("div", { class: "card", style: "margin-top:14px" },
-          h("div", { class: "card-title" }, h("h2", {}, "最近章節")),
+        ? FE.section("最近章節", { color: "neutral", id: "ns-ov-recent", sub: String(ov.recent.length) },
           h("table", {}, ov.recent.map((c) => h("tr", {
             class: "click",
             onclick: () => FE.go(bookPath("/ch/" + c.no)),

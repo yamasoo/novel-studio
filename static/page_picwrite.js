@@ -314,7 +314,7 @@
 
     const listHost = h("div", { style: "margin-top:14px" },
       projects.length === 0
-        ? h("div", { class: "card pw-muted", style: "text-align:center;padding:28px" }, "尚未建立看圖故事，直接拖入圖片或按右上角「＋ 新增故事」開始。")
+        ? h("div", { class: "card pw-muted", style: "text-align:center;padding:28px" }, "尚未建立圖文短篇，直接拖入圖片或按右上角「＋ 新增短篇」開始（純文字也能寫）。")
         : (viewMode === "list" ? renderList() : renderGrid())
     );
     const segGridBtn = h("button", { type: "button", class: viewMode === "grid" ? "active" : "" }, "網格（封面）");
@@ -331,17 +331,17 @@
 
     ctx.view(
       h("div", { class: "page-head" },
-        h("div", {}, h("h1", {}, `看圖說故事（${projects.length}）`), h("div", { class: "sub" }, "讀取生圖 META／WD14／本機 VLM 反推，將單圖或組圖化為繁中小說草稿")),
+        h("div", {}, h("h1", {}, `圖文短篇（${projects.length}）`), h("div", { class: "sub" }, "單圖／組圖反推、純文字情境直出，或圖文混搭快速生成繁中短篇草稿")),
         h("div", { class: "row nt-tight" },
           h("div", { class: "nt-seg" }, segGridBtn, segListBtn),
           h("button", {
             class: "btn btn-primary",
             type: "button",
             onclick: async () => {
-              const proj = await FE.api(`${API}/projects`, { method: "POST", body: { title: "新看圖故事" } });
+              const proj = await FE.api(`${API}/projects`, { method: "POST", body: { title: "新圖文短篇" } });
               FE.go(`#/picwrite/${encodeURIComponent(proj.id)}`);
             },
-          }, "＋ 新增故事")
+          }, "＋ 新增短篇")
         )
       ),
       makeJobHost(),
@@ -399,7 +399,7 @@
     }
 
     async function runGenerate(mode, extra) {
-      const body = Object.assign({ mode, provider_id: selectedProvider, options: opts }, extra || {});
+      const body = Object.assign({ mode, provider_id: selectedProvider, options: opts, premise: proj.premise || "" }, extra || {});
       await FE.api(`${API}/projects/${encodeURIComponent(pid)}/generate`, { method: "POST", body });
       toast("已送出故事生成任務", "info");
       pollPicwriteJobs();
@@ -454,9 +454,43 @@
         },
       }, fileInp, h("strong", {}, "拖曳或點擊新增圖片（可連同同名 .txt 提示詞檔一起拖入，最優先讀取）"));
 
+      const hasPremise = () => Boolean((proj.premise || "").trim());
+      const canGenerate = () => imgs.length > 0 || hasPremise();
+      const modeBadgeEl = h("span", { class: "badge" }, "");
+      const genBtn = h("button", { class: "primary", type: "button", onclick: () => runGenerate("write").catch(fail) }, draftLen > 0 ? "✨ 從頭重新生成" : "✨ 生成小說");
+      const beatBtn = h("button", { class: "btn", type: "button", onclick: () => runGenerate("beat_only").catch(fail) }, "規劃角色與節拍表");
+      const syncModeUI = () => {
+        const hasP = hasPremise();
+        genBtn.disabled = !canGenerate();
+        beatBtn.disabled = !canGenerate();
+        if (imgs.length > 0 && hasP) {
+          modeBadgeEl.className = "badge b-accent";
+          modeBadgeEl.textContent = `🎨 圖文混搭（${imgs.length} 張圖＋情境）`;
+        } else if (imgs.length > 0) {
+          modeBadgeEl.className = "badge b-info";
+          modeBadgeEl.textContent = `🖼️ 看圖模式（${imgs.length} 張）`;
+        } else if (hasP) {
+          modeBadgeEl.className = "badge b-ok";
+          modeBadgeEl.textContent = "📝 純文字模式";
+        } else {
+          modeBadgeEl.className = "badge b-warn";
+          modeBadgeEl.textContent = "請上傳圖片或輸入文字情境";
+        }
+      };
+      syncModeUI();
+
+      const premiseArea = h("textarea", {
+        rows: "4",
+        style: "width:100%",
+        value: proj.premise || "",
+        placeholder: "沒圖片也能寫：輸入人物、地點、衝突或一段情境構想，直接點右側「✨ 生成小說」；若有上傳圖片，這裡會作為劇情與關係主軸搭配圖片一起寫。",
+        oninput: (e) => { proj.premise = e.target.value; syncModeUI(); },
+        onblur: (e) => { proj.premise = e.target.value; patchProject({ premise: proj.premise }); syncModeUI(); },
+      });
+
       const leftPane = h("section", { class: "pw-section" },
         h("div", { class: "row pw-tight", style: "justify-content:space-between" },
-          h("h2", {}, `圖片序列與提示詞（${imgs.length} 張）`),
+          h("h2", {}, `圖片序列與提示詞（${imgs.length} 張・選填）`),
           h("div", { class: "row pw-tight" },
             h("select", { value: analyzeEngine, onchange: (e) => { analyzeEngine = e.target.value; draw(); } },
               h("option", { value: "auto" }, "自動（優先 META → WD14/VLM）"),
@@ -537,7 +571,12 @@
               )
             );
           })
-        )
+        ),
+        FE.section("文字情境／故事構想（可純文字直出，或作為圖片補充）", {
+          color: "accent",
+          id: "ns-pw-premise",
+          sub: imgs.length === 0 ? "無圖時直接依此段出文" : "搭配上方圖片一起寫",
+        }, premiseArea)
       );
 
       const provs = cfg.providers || [];
@@ -605,9 +644,10 @@
               )
             : null
         ),
-        h("div", { class: "row pw-tight" },
-          h("button", { class: "primary", type: "button", disabled: imgs.length === 0, onclick: () => runGenerate("write").catch(fail) }, draftLen > 0 ? "✨ 從頭重新生成" : "✨ 生成小說"),
-          h("button", { class: "btn", type: "button", disabled: imgs.length === 0, onclick: () => runGenerate("beat_only").catch(fail) }, "規劃角色與節拍表"),
+        h("div", { class: "row pw-tight", style: "align-items:center" },
+          genBtn,
+          modeBadgeEl,
+          beatBtn,
           h("button", { class: "btn", type: "button", disabled: draftLen === 0, onclick: () => runGenerate("continue", { revise_instruction: reviseInstruction }).catch(fail) }, "續寫"),
           h("button", { class: "btn", type: "button", disabled: draftLen === 0, onclick: () => runGenerate("polish").catch(fail) }, "潤飾去 AI 味")
         ),

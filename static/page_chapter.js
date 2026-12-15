@@ -60,16 +60,14 @@
           }, (q.found ? "" : "✗ ") + "「" + q.quote + "」"))));
     });
 
-    el.replaceChildren(h("details", {
-      class: "card goal-card",
-      open: !!(r && (sm.unmet || sm.unverified)),
-      style: "margin-bottom:14px",
+    const hasIssue = !!(r && (sm.unmet || sm.unverified));
+    el.replaceChildren(FE.section("章綱核對", {
+      color: hasIssue ? "warn" : "ok",
+      id: "ns-ch-goal",
+      collapsed: !hasIssue,
+      class: "goal-card",
+      badge: h("span", { class: "row", style: "gap:6px" }, badges, checkBtn),
     },
-      h("summary", { class: "row" },
-        h("b", {}, "章綱核對"),
-        badges,
-        h("span", { class: "grow" }),
-        checkBtn),
       h("div", { class: "goal-list" }, items)));
   }
 
@@ -78,12 +76,11 @@
     try { rec = (await FE.api(B("/review/" + no), { signal })).review; } catch (e) { return; }
     if (rec && rec.path !== path) rec = null;
     if (!rec) {
-      el.replaceChildren(h("div", { class: "card review-card", style: "margin-bottom:14px" },
-        h("div", { class: "row" },
-          h("b", {}, "審查意見"),
-          h("span", { class: "muted small" }, "審查後可以勾選要處理的意見，修訂結果會逐段讓你選擇。"),
-          h("span", { class: "grow" }),
-          h("button", { class: "sm", onclick: () => Panel.run("review_notes", { chapter: no, candidate }) }, "審查這份稿子"))));
+      el.replaceChildren(FE.section("審查意見", {
+        color: "info", id: "ns-ch-review-empty", class: "review-card",
+        sub: "審查後可以勾選要處理的意見，修訂結果會逐段讓你選擇。",
+        badge: h("button", { class: "sm", onclick: () => Panel.run("review_notes", { chapter: no, candidate }) }, "審查這份稿子"),
+      }));
       return;
     }
 
@@ -120,15 +117,16 @@
     };
 
     const hasMust = (rec.items || []).some((x) => x.severity === "必須修");
-    el.replaceChildren(h("details", { class: "card review-card", open: hasMust, style: "margin-bottom:14px" },
-      h("summary", { class: "row" },
-        h("b", {}, "審查意見"),
-        h("span", { class: "muted small" }, rec.summary || ""),
-        h("span", { class: "muted small" }, fmtTime(rec.checked_at) + (rec.stale ? "　稿子之後改過，意見可能過時" : "")),
-        h("span", { class: "grow" }),
-        recheckBtn),
+    el.replaceChildren(FE.section("審查意見", {
+      color: hasMust ? "err" : ((rec.items || []).length ? "warn" : "ok"),
+      id: "ns-ch-review",
+      collapsed: !hasMust,
+      class: "review-card",
+      sub: [rec.summary || "", fmtTime(rec.checked_at) + (rec.stale ? "　稿子之後改過，意見可能過時" : "")].filter(Boolean).join(" · "),
+      badge: recheckBtn,
+    },
       h("div", { class: "rv-list" }, items),
-      h("label", { class: "f", style: "margin-top:10px" },
+      h("label", { class: "f", style: "margin-top:6px" },
         h("span", {}, "你自己的修改意見（選填）"), extra),
       h("div", { class: "row" }, h("span", { class: "grow" }), goBtn)));
   }
@@ -396,6 +394,7 @@
         await docView(docEl, cur[2], {
           prose: tab === "text" || tab === "candidate",
           checkable: tab === "text" || tab === "candidate",
+          copyable: true,
           signal,
         });
       } else {

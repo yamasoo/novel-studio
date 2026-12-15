@@ -13,32 +13,101 @@
   const enc = encodeURIComponent;
   const imgUrl = (path) => B("/illust/image?path=" + enc(path));
 
+  async function ensureVramReadyForGen() {
+    let chk;
+    try { chk = await FE.api("/api/illust/vram-check"); } catch (_) { return true; }
+    if (!chk) return true;
+    const ext = Array.isArray(chk.external) ? chk.external : [];
+    const managed = chk.managed || null;
+    if (chk.busy_writing) {
+      return await new Promise((resolve) => {
+        const close = FE.modal({
+          title: "本機寫作任務進行中",
+          body: [h("p", {}, "目前有本機寫作或反推任務正在執行，此時出圖可能會爭搶 VRAM。確定仍要送出出圖嗎？")],
+          actions: [
+            h("button", { class: "btn", onclick: () => { close(); resolve(false); } }, "取消"),
+            h("button", { class: "btn pri", onclick: () => { close(); resolve(true); } }, "仍要出圖"),
+          ],
+        });
+      });
+    }
+    if (ext.length) {
+      return await new Promise((resolve) => {
+        const killablePids = ext.map((p) => p.pid).filter((pid) => Number.isInteger(pid) && pid > 0);
+        const rows = ext.map((p) => h("li", {},
+          h("b", {}, p.name || "本機 LLM"),
+          p.pid ? `（PID ${p.pid}）` : (p.port ? `（埠 ${p.port}）` : ""),
+          p.vram_gb != null ? ` — 佔用約 ${p.vram_gb} GiB VRAM` : "",
+          p.model ? `（${p.model}）` : ""));
+        const close = FE.modal({
+          title: "偵測到外部本機 LLM 佔用 VRAM",
+          body: [
+            h("p", {}, "偵測到其他程式拉起的本機 LLM（例如 Chat Studio 或手動 BAT）仍在佔用顯卡，直接出圖可能會 OOM："),
+            h("ul", { style: "margin:8px 0 8px 18px" }, ...rows),
+            managed ? h("p", { class: "muted small" }, "（本工作台自己的本機引擎也會一併自動釋放）") : null,
+          ],
+          actions: [
+            h("button", { class: "btn", onclick: () => { close(); resolve(false); } }, "取消"),
+            h("button", {
+              class: "btn",
+              onclick: async () => {
+                close();
+                if (managed) {
+                  try { await FE.api("/api/illust/vram-release", { method: "POST", body: { stop_managed: true, kill_pids: [] } }); } catch (_) {}
+                }
+                resolve(true);
+              },
+            }, "忽略，直接出圖"),
+            killablePids.length ? h("button", {
+              class: "btn pri",
+              onclick: async () => {
+                close();
+                try {
+                  const res = await FE.api("/api/illust/vram-release", { method: "POST", body: { stop_managed: true, kill_pids: killablePids } });
+                  if (res && res.killed_pids && res.killed_pids.length) FE.toast(`已關閉外部 LLM 並釋放 VRAM（PID: ${res.killed_pids.join(", ")}）`);
+                } catch (e) { FE.fail(e); }
+                resolve(true);
+              },
+            }, "關閉並繼續出圖") : null,
+          ].filter(Boolean),
+        });
+      });
+    }
+    if (managed) {
+      try {
+        const res = await FE.api("/api/illust/vram-release", { method: "POST", body: { stop_managed: true, kill_pids: [] } });
+        if (res && res.stopped_managed) FE.toast("已自動釋放本機寫作引擎 VRAM");
+      } catch (_) {}
+    }
+    return true;
+  }
+
   async function pickStyles(selected, onDone) {
     let data;
     try { data = await FE.api("/api/illust/styles"); } catch (e) { return FE.fail(e); }
     if (data.missing) FE.toast("還沒設定畫風樣式表（設定 → 插畫）；目前只有內建的基本畫風", "warn");
     let sel = [...(selected || [])], cat = "", q = "";
     const BASE_TOP = "基本畫風";
-    // 基本畫風固定排第一個分類
+    const PACK_TOP = "畫風包";
+    // 基本畫風、畫風包固定排最前面
     const topsOf = (cats) => {
       const all = [...new Set(cats.map(([c]) => c.split(" > ")[0]))];
-      return all.includes(BASE_TOP) ? [BASE_TOP, ...all.filter((x) => x !== BASE_TOP)] : all;
+      const pinned = [BASE_TOP, PACK_TOP].filter((x) => all.includes(x));
+      return [...pinned, ...all.filter((x) => !pinned.includes(x))];
     };
     const tops = topsOf(data.categories);
-    // 基本畫風同一組只能選一個（畫面效果可以疊加）：勾新的就把同組舊的拿掉
-    const pickBase = (s) => {
-      if (!s.base || s.multi) return;
-      const same = new Set(data.styles.filter((x) => x.base && x.group === s.group && x.name !== s.name).map((x) => x.name));
-      sel = sel.filter((n) => !same.has(n));
-      listBox.querySelectorAll("input[data-n]").forEach((b) => { if (same.has(b.dataset.n)) b.checked = false; });
-    };
     const catsBox = h("div", { class: "ps-cats", id: "ps-cats" });
     const listBox = h("div", { class: "ps-list", id: "ps-list" });
     const selBox = h("span", { id: "ps-sel" });
     const qInput = h("input", { type: "text", id: "ps-q", placeholder: "搜尋名稱、中文名、提示詞", style: "flex:1" });
     const nsfwBox = h("input", { type: "checkbox", id: "ps-nsfw" });
 
-    const label = (n) => { const s = data.styles.find((x) => x.name === n); return s && s.base ? s.zh + "（" + s.prompt + "）" : n; };
+    const label = (n) => {
+      const s = data.styles.find((x) => x.name === n);
+      if (!s) return n;
+      if (s.pack) return s.zh + "（畫風包）";
+      return s.base ? s.zh + "（" + s.prompt + "）" : n;
+    };
     const renderSel = () => { selBox.textContent = sel.length ? sel.map(label).join("　＋　") : "（不套用）"; };
     const renderCats = () => {
       catsBox.replaceChildren(...[["", "全部"], ...tops.map((x) => [x, x])].map(([v, l]) => h("div", {
@@ -54,16 +123,17 @@
         h("input", {
           type: "checkbox", "data-n": s.name, checked: sel.includes(s.name),
           onchange: (ev) => {
-            if (ev.target.checked) pickBase(s);
-            sel = ev.target.checked ? [...sel, s.name] : sel.filter((x) => x !== s.name);
+            sel = ev.target.checked ? (sel.includes(s.name) ? sel : [...sel, s.name]) : sel.filter((x) => x !== s.name);
             renderSel();
           },
         }),
         h("span", {},
           h("b", {}, s.zh || s.name), " ",
-          s.base ? h("span", { class: "badge", title: "組裝提示詞時放在最前面" }, "基本・最前面") : h("span", { class: "muted small" }, s.name),
+          s.base ? h("span", { class: "badge", title: "組裝提示詞時放在最前面" }, "基本・最前面")
+            : s.pack ? h("span", { class: "badge", title: "MOSS 用自然語言（置頂＋筆觸），Anima 用短標籤（自動濾衝突詞）" }, "畫風包・雙模型")
+            : h("span", { class: "muted small" }, s.name),
           h("br"),
-          h("span", { class: "muted small" }, (s.prompt || s.natural) + (s.note ? "　— " + s.note : ""))))) : [h("div", { class: "muted small" }, "沒有符合的畫風。")]));
+          h("span", { class: "muted small" }, (s.pack ? (s.en + " ｜ Anima: " + s.prompt) : (s.prompt || s.natural)) + (s.note && !s.pack ? "　— " + s.note : ""))))) : [h("div", { class: "muted small" }, "沒有符合的畫風。")]));
     };
 
     const close = FE.modal({
@@ -98,7 +168,8 @@
     const mainBtn = img.main
       ? h("span", { class: "badge b-ok" }, "主圖")
       : h("button", { class: "sm primary", id: "iv-main" }, "設為主圖");
-    const copyBtn = img.prompt ? h("button", { class: "sm", id: "iv-copy" }, "複製提示詞") : null;
+    const copyFinalBtn = img.upsampled_prompt ? h("button", { class: "sm", id: "iv-copy-final" }, "複製最終提示詞") : null;
+    const copyBtn = img.prompt ? h("button", { class: "sm", id: "iv-copy" }, img.upsampled_prompt ? "複製原始提示詞" : "複製提示詞") : null;
     const reuseBtn = img.prompt ? h("button", { class: "sm", id: "iv-reuse" }, "用這組提示詞再出圖") : null;
     const delBtn = h("button", { class: "sm danger", id: "iv-del" }, "刪除");
     const close = FE.modal({
@@ -107,16 +178,21 @@
         h("div", { class: "img-view" }, h("img", { src: imgUrl(img.path), alt: "" })),
         h("div", { class: "row small muted", style: "margin:8px 0" },
           img.file + "　" + (img.width ? img.width + "×" + img.height : "") + "　" + (img.seed ? "seed " + img.seed : "") + "　" + origin),
+        img.upsampled_prompt
+          ? h("details", { open: true },
+            h("summary", { class: "small" }, "最終出圖提示詞（Upsampler 改寫後）"),
+            h("pre", { class: "pre" }, img.upsampled_prompt))
+          : null,
         img.prompt
           ? h("details", {},
-            h("summary", { class: "small" }, "提示詞"),
+            h("summary", { class: "small" }, img.upsampled_prompt ? "原始提示詞（Upsampler 前）" : "提示詞"),
             h("pre", { class: "pre" }, img.prompt),
             img.negative ? h("pre", { class: "pre muted" }, `負面：${img.negative}`) : null)
           : null,
       ],
       foot: (done) => [
         h("div", { class: "row", style: "margin-right:auto" },
-          mainBtn, copyBtn, reuseBtn,
+          mainBtn, copyFinalBtn, copyBtn, reuseBtn,
           h("a", { class: "btn sm", href: imgUrl(img.path), download: img.file }, "下載")),
         h("button", { class: "btn btn-danger", type: "button", id: "iv-del2", onclick: () => done(false) }, "關閉"),
       ],
@@ -132,6 +208,7 @@
         } catch (e) { FE.fail(e); }
       };
     }
+    if (copyFinalBtn) copyFinalBtn.onclick = () => { navigator.clipboard.writeText(img.upsampled_prompt).then(() => FE.toast("已複製最終提示詞")); };
     if (copyBtn) copyBtn.onclick = () => { navigator.clipboard.writeText(img.prompt).then(() => FE.toast("已複製")); };
     if (reuseBtn) reuseBtn.onclick = () => { close(); reuse(img); };
     delBtn.onclick = async () => {
@@ -370,9 +447,14 @@
       passage: "", chars: [], places: [], action_tags: "", scene_tags: "", composition: "", sentences: "",
       extra: "", safety: "", format: cfg.format, styles: bs.styles || [], artist: bs.artist || "", seed: -1, count: 1,
     }, info.draft || {});
-    const isComfy = cfg.backend === "comfy";
+    const effBackend = D.backend || bs.backend || cfg.backend || "comfy";
+    const isComfy = effBackend === "comfy";
     const profs = cfg.comfy_profiles || [];
-    if (!profs.find((p) => p.id === D.profile)) D.profile = cfg.comfy_profile || (profs[0] || {}).id;
+    const mossProf = profs.find((p) => p.kind === "moss");
+    if (!profs.find((p) => p.id === D.profile)) {
+      D.profile = (bs.comfy_profile && profs.find((p) => p.id === bs.comfy_profile) && bs.comfy_profile)
+        || (mossProf && mossProf.id) || cfg.comfy_profile || (profs[0] || {}).id;
+    }
     const curProf = () => profs.find((p) => p.id === D.profile) || profs[0] || {};
     const genName = () => (isComfy ? "ComfyUI" : "Forge");
     if (!info.draft || !info.draft.styles) D.styles = bs.styles || [];
@@ -449,21 +531,41 @@
             e.has_card ? null : h("span", { class: "warn-dot", title: "沒有視覺卡" }, "!")))
           : h("span", { class: "muted small" }, "這本書還沒有角色設定檔。")),
         D.chars.length
-          ? h("table", { class: "ill-chars" }, D.chars.map((c, i) => h("tr", {},
-            h("td", { class: "nm" }, c.name),
-            h("td", {}, h("select", { "data-pos": String(i), title: "畫面位置" },
-              [["", "自動"], ["left", "左"], ["right", "右"], ["center", "中"], ["back", "後方"]]
-                .map(([v, l]) => h("option", { value: v, selected: (c.position || "") === v }, l)))),
-            h("td", {}, h("select", { "data-outfit": String(i), title: "是否帶入視覺卡的預設服裝" },
-              [["default", "預設服裝"], ["custom", "場景自訂（不帶預設服）"], ["nude", "無衣（NSFW）"]]
-                .map(([v, l]) => h("option", { value: v, selected: (c.outfit_mode || "default") === v }, l)))),
-            h("td", {}, h("input", { type: "text", "data-act": String(i), value: c.action || "", placeholder: "這張圖裡的動作、表情、當下衣著（英文標籤）" })),
-            h("td", { class: "small muted" }, (c.body_tags || c.tags)
-              ? (() => {
-                const raw = ((c.outfit_mode && c.outfit_mode !== "default" && c.body_tags) ? c.body_tags : (c.tags || c.body_tags));
-                return raw.length > 50 ? raw.slice(0, 50) + "…" : raw;
-              })()
-              : h("a", { href: "#/b/" + enc(S.book) + "/bible?t=characters&f=" + enc(c.file || "") }, "先建立視覺卡")))))
+          ? h("table", { class: "ill-chars" }, D.chars.map((c, i) => {
+            const entMeta = ents && (ents.all || []).find((x) => (c.file && x.file === c.file) || x.name === c.name);
+            const stages = (entMeta && entMeta.stages) || (ents && ents.cards && ents.cards[c.name] && ents.cards[c.name].stages) || c.stages || [];
+            const outfits = (entMeta && entMeta.outfits) || (ents && ents.cards && ents.cards[c.name] && ents.cards[c.name].outfits) || c.outfits || [];
+            const extraOutfits = outfits.filter((o) => o && o.id && o.id !== "default");
+            const outfitOpts = [
+              ["default", "預設服裝"],
+              ...extraOutfits.map((o) => [`outfit:${o.id}`, `服裝：${o.id}${o.notes ? `（${o.notes.slice(0, 12)}${o.notes.length > 12 ? "…" : ""}）` : ""}`]),
+              ["custom", "場景自訂（不帶預設服）"],
+              ["nude", "無衣（NSFW）"],
+            ];
+            const stageOpts = stages.length
+              ? (isCh
+                ? [["", "依章號自動"], ["base", "基底外觀（初期）"], ...stages.map((s) => [s.id, `第${s.from_chapter}章起・${s.label}`])]
+                : [["", "基底外觀（初期）"], ...stages.map((s) => [s.id, `第${s.from_chapter}章起・${s.label}`])])
+              : null;
+            return h("tr", {},
+              h("td", { class: "nm" }, c.name),
+              h("td", {}, h("select", { "data-pos": String(i), title: "畫面位置" },
+                [["", "自動"], ["left", "左"], ["right", "右"], ["center", "中"], ["back", "後方"]]
+                  .map(([v, l]) => h("option", { value: v, selected: (c.position || "") === v }, l)))),
+              h("td", {}, h("select", { "data-outfit": String(i), title: "選擇視覺卡服裝（含多套服裝）" },
+                outfitOpts.map(([v, l]) => h("option", { value: v, selected: (c.outfit_mode || "default") === v }, l)))),
+              stageOpts
+                ? h("td", {}, h("select", { "data-stage": String(i), title: "跨卷外觀階段" },
+                  stageOpts.map(([v, l]) => h("option", { value: v, selected: (c.stage_id || "") === v }, l))))
+                : null,
+              h("td", {}, h("input", { type: "text", "data-act": String(i), value: c.action || "", placeholder: "這張圖裡的動作、表情、當下衣著（英文標籤）" })),
+              h("td", { class: "small muted" }, (c.body_tags || c.tags)
+                ? (() => {
+                  const raw = ((c.outfit_mode && c.outfit_mode !== "default" && c.body_tags) ? c.body_tags : (c.tags || c.body_tags));
+                  return raw.length > 50 ? raw.slice(0, 50) + "…" : raw;
+                })()
+                : h("a", { href: "#/b/" + enc(S.book) + "/bible?t=characters&f=" + enc(c.file || "") }, "先建立視覺卡")));
+          }))
           : null,
         places.length
           ? [h("div", { class: "small muted", style: "margin:8px 0 4px" }, "地點、物件（有視覺卡的會帶入場景）"),
@@ -493,7 +595,8 @@
             h("div", { class: "row" },
               h("button", { class: "sm", id: "il-pick-h" }, "挑精華段落"),
               h("button", { class: "sm", id: "il-pick-a" }, "挑動作最強的段落"),
-              h("span", { class: "muted small" }, "程式在本機依動作詞、畫面詞、章綱情節點打分，不用 AI；也可以直接貼上或修改下面的文字。")),
+              h("button", { class: "sm", id: "il-pick-c" }, "挑角色出場段落"),
+              h("span", { class: "muted small" }, "程式在本機依角色出場（主角／主要配角優先）、動作詞、畫面詞與章綱打分，不用 AI；也可以直接貼上或修改下面的文字。")),
             picks
               ? h("div", { class: "ill-picks" }, picks.map((p, i) => h("div", { class: "ill-pick", "data-p": String(i) },
                 h("div", { class: "small muted" }, `分數 ${p.score}　${p.reasons}`),
@@ -579,6 +682,7 @@
       el.querySelectorAll("[data-act]").forEach((i) => { D.chars[+i.dataset.act].action = i.value; });
       el.querySelectorAll("[data-pos]").forEach((i) => { D.chars[+i.dataset.pos].position = i.value; });
       el.querySelectorAll("[data-outfit]").forEach((i) => { D.chars[+i.dataset.outfit].outfit_mode = i.value; });
+      el.querySelectorAll("[data-stage]").forEach((i) => { D.chars[+i.dataset.stage].stage_id = i.value; });
       el.querySelectorAll("[data-tx]").forEach((i) => { if (D.texts[+i.dataset.tx]) D.texts[+i.dataset.tx][i.dataset.tf] = i.value; });
       const sz = el.querySelector("#il-size");
       if (sz) { const [w, hh] = sz.value.split("x").map(Number); D.width = w; D.height = hh; }
@@ -598,9 +702,16 @@
         D.chars = r.entities.filter((e) => e.kind === "角色").slice(0, 3).map((e) => ({
           name: e.name, file: e.file, tags: (e.card || {}).tags || "", description: (e.card || {}).description || "",
           body_tags: (e.card || {}).body_tags || "", outfit_tags: (e.card || {}).outfit_tags || "",
-          outfit_mode: "default", position: "", action: "",
+          stages: (e.card || {}).stages || [], outfits: (e.card || {}).outfits || [],
+          outfit_mode: "default", stage_id: "", position: "", action: "",
         }));
         D.places = r.entities.filter((e) => e.kind !== "角色").slice(0, 2).map((e) => ({ name: e.name, file: e.file, tags: (e.card || {}).tags || "", description: (e.card || {}).description || "" }));
+      } else {
+        D.chars.forEach((c) => {
+          const hit = r.all.find((x) => (c.file && x.file === c.file) || x.name === c.name);
+          if (hit && hit.stages) c.stages = hit.stages;
+          if (hit && hit.outfits) c.outfits = hit.outfits;
+        });
       }
     };
     const cardOf = async (name) => {
@@ -697,7 +808,8 @@
             D.chars.push({
               name, file: e.file, tags: (e.card || {}).tags || "", description: (e.card || {}).description || "",
               body_tags: (e.card || {}).body_tags || "", outfit_tags: (e.card || {}).outfit_tags || "",
-              outfit_mode: "default", position: "", action: "",
+              stages: (e.card || {}).stages || [], outfits: (e.card || {}).outfits || [],
+              outfit_mode: "default", stage_id: "", position: "", action: "",
             });
           } else D.chars = D.chars.filter((c) => c.name !== name);
           final = null;
@@ -824,8 +936,8 @@
           try {
             open = true;
             OPEN_TARGETS.add(target);
-            setBtn("挑精華段落…");
-            const pr = await FE.api(B("/illust/pick"), { method: "POST", body: { chapter: opts.chapter, mode: "highlight" } });
+            setBtn("挑角色出場段落…");
+            const pr = await FE.api(B("/illust/pick"), { method: "POST", body: { chapter: opts.chapter, mode: "character" } });
             const best = (pr.passages || [])[0];
             if (!best || !best.text || !best.text.trim()) {
               FE.toast("本章沒有可挑選的正文段落", "err");
@@ -854,13 +966,15 @@
             info = await FE.api(B("/illust?target=" + enc(target)));
             Object.assign(D, info.draft || {});
             setBtn("組裝提示詞並送出圖…");
-            final = await FE.api(B("/illust/assemble"), { method: "POST", body: { draft: D, profile: isComfy ? D.profile : null } });
+            final = await FE.api(B("/illust/assemble"), { method: "POST", body: { target, draft: D, backend: effBackend, profile: isComfy ? D.profile : null } });
             await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
+            setBtn("檢查 VRAM 並送出圖…");
+            if (!(await ensureVramReadyForGen())) { render(); return; }
             await FE.api(B("/illust/generate"), {
               method: "POST",
               body: {
                 target, positive: final.positive, negative: final.negative, seed: -1, count: 1,
-                width: D.width, height: D.height, draft: D, profile: isComfy ? D.profile : null,
+                width: D.width, height: D.height, draft: D, backend: effBackend, profile: isComfy ? D.profile : null,
               },
             });
             render();
@@ -889,9 +1003,10 @@
           render();
         } catch (e) { FE.fail(e); }
       };
-      const btnH = q("#il-pick-h"), btnA = q("#il-pick-a");
+      const btnH = q("#il-pick-h"), btnA = q("#il-pick-a"), btnC = q("#il-pick-c");
       if (btnH) btnH.onclick = () => pick("highlight");
       if (btnA) btnA.onclick = () => pick("action");
+      if (btnC) btnC.onclick = () => pick("character");
       el.querySelectorAll(".ill-pick").forEach((d) => {
         d.onclick = async () => {
           collect();
@@ -947,7 +1062,10 @@
       q("#il-asm").onclick = async () => {
         collect();
         try {
-          final = await FE.api(B("/illust/assemble"), { method: "POST", body: { draft: D, profile: isComfy ? D.profile : null } });
+          if (isCh && D.passage && D.passage.trim() && !ents && !(D.chars && D.chars.length)) {
+            await loadEnts();
+          }
+          final = await FE.api(B("/illust/assemble"), { method: "POST", body: { target, draft: D, backend: effBackend, profile: isComfy ? D.profile : null } });
           await FE.api(B("/illust/draft"), { method: "POST", body: { target, draft: D } });
           render();
         } catch (e) { FE.fail(e); }
@@ -960,11 +1078,12 @@
         final.positive = q("#il-pos").value;
         final.negative = q("#il-neg").value;
         try {
+          if (!(await ensureVramReadyForGen())) return;
           await FE.api(B("/illust/generate"), {
             method: "POST",
             body: {
               target, positive: final.positive, negative: final.negative, seed: D.seed, count: +D.count,
-              width: D.width, height: D.height, draft: D, profile: isComfy ? D.profile : null,
+              width: D.width, height: D.height, draft: D, backend: effBackend, profile: isComfy ? D.profile : null,
             },
           });
           FE.toast(`已送到 ${genName()}`);
@@ -977,13 +1096,95 @@
     pollQueue();
   }
 
+  async function renderBookArtStyle(body, signal) {
+    const [cfgR, ov] = await Promise.all([illCfg(), FE.api(B("/illust/overview"), { signal })]);
+    const bs = (ov && ov.style) || {};
+    let styles = bs.styles || [];
+    const profs = (cfgR.config && cfgR.config.comfy_profiles) || [];
+    const mossProf = profs.find((p) => p.kind === "moss");
+    const draw = () => {
+      const artistInput = h("input", { type: "text", id: "bs-artist", value: bs.artist || "" });
+      const extraInput = h("input", { type: "text", id: "bs-extra", value: bs.extra || "" });
+      const negInput = h("input", { type: "text", id: "bs-neg", value: bs.negative_extra || "" });
+      const curBackend = bs.backend !== undefined ? (bs.backend || "") : "comfy";
+      const backendSel = h("select", { id: "bs-backend" },
+        [
+          ["comfy", "ComfyUI（預設）"],
+          ["forge", "Forge / WebUI"],
+          ["", `跟隨全域（${(cfgR.config && cfgR.config.backend === "forge") ? "Forge" : "ComfyUI"}）`],
+        ].map(([v, lbl]) => h("option", { value: v, selected: curBackend === v }, lbl)));
+      const curProfId = bs.comfy_profile || (mossProf ? mossProf.id : "");
+      const profSel = h("select", { id: "bs-profile" },
+        h("option", { value: "", selected: !curProfId }, mossProf ? `預設（${mossProf.name}）` : "跟隨全域預設"),
+        profs.map((p) => h("option", { value: p.id, selected: p.id === curProfId },
+          p.name + (p.kind === "moss" ? " [MOSS]" : ""))));
+      const profWrap = h("label", { class: "f" }, h("span", {}, "預設出圖設定清單（ComfyUI）"), profSel);
+      const syncBackend = () => {
+        const isForge = backendSel.value === "forge";
+        profWrap.style.opacity = isForge ? ".5" : "";
+        profSel.disabled = isForge;
+      };
+      backendSel.onchange = syncBackend;
+      syncBackend();
+      const sizeSel = h("select", { id: "bs-size" },
+        h("option", { value: "" }, `用全域預設（${cfgR.config.width}×${cfgR.config.height}）`),
+        cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === bs.width && hh === bs.height }, n + " " + w + "×" + hh)));
+      const csizeSel = h("select", { id: "bs-csize" },
+        cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === bs.cover_width && hh === bs.cover_height }, n + " " + w + "×" + hh)));
+      const mossCleanBox = h("input", { type: "checkbox", id: "bs-moss-clean", checked: bs.moss_clean_tags !== false });
+      const pickBtn = h("button", { class: "sm", id: "bs-st" }, "選畫風…");
+      const saveBtn = h("button", { class: "primary", id: "bs-save" }, "儲存");
+      const stylesLine = h("span", { class: "row" },
+        h("span", {}, styles.length ? styles.join("　＋　") : h("span", { class: "muted" }, "不套用")),
+        pickBtn);
+      body.replaceChildren(FE.section("本書畫風", { color: "accent", id: "ns-ill-bookstyle", style: "max-width:820px" },
+        h("p", { class: "muted small", style: "margin:0" }, "這本書所有插圖的預設值；每張圖出圖時還可以再改。品質、分級、負面提示詞的全域預設在「設定 → 插畫」。"),
+        h("div", { class: "f" }, h("span", {}, "畫風"), stylesLine),
+        h("div", { class: "grid g2" },
+          h("label", { class: "f" }, h("span", {}, "預設出圖執行者"), backendSel),
+          profWrap,
+          h("label", { class: "f" }, h("span", {}, "畫師標籤（會自動加 @）"), artistInput),
+          h("label", { class: "f" }, h("span", {}, "每張都加的標籤"), extraInput),
+          h("label", { class: "f" }, h("span", {}, "每張都加的負面提示詞"), negInput),
+          h("label", { class: "f" }, h("span", {}, "插圖尺寸"), sizeSel),
+          h("label", { class: "f" }, h("span", {}, "封面尺寸"), csizeSel)),
+        h("label", { class: "cb", style: "margin-top:8px" },
+          mossCleanBox,
+          " MOSS 精簡標籤：有「英文描述」時只保留構圖／鏡頭與額外標籤，省略重複的動作／場景標籤（不影響 Anima）"),
+        h("div", { class: "row" }, h("span", { class: "grow" }), saveBtn)));
+      pickBtn.onclick = () => pickStyles(styles, (sel) => { styles = sel; draw(); });
+      saveBtn.onclick = async () => {
+        const [w, hh] = (sizeSel.value || "x").split("x").map((x) => parseInt(x, 10) || null);
+        const [cw, chh] = csizeSel.value.split("x").map(Number);
+        try {
+          const saved = await FE.api(B("/illust/style"), {
+            method: "POST", signal,
+            body: {
+              styles, artist: artistInput.value.trim(), extra: extraInput.value.trim(),
+              negative_extra: negInput.value.trim(), width: w, height: hh, cover_width: cw, cover_height: chh,
+              backend: backendSel.value, comfy_profile: profSel.value,
+              moss_clean_tags: mossCleanBox.checked,
+            },
+          });
+          Object.assign(bs, saved || {});
+          FE.toast("已儲存");
+        } catch (e) { FE.fail(e); }
+      };
+    };
+    return draw();
+  }
+
   async function render(ctx) {
     const signal = ctx.signal;
     const t = ctx.query.t || "總覽";
-    const tabs = ["總覽", "封面", "本書畫風"];
+    if (t === "本書畫風" || t === "art_style") {
+      FE.go("#/b/" + enc(S.book) + "/bible?t=art_style");
+      return;
+    }
+    const tabs = ["總覽", "封面"];
     const body = h("div", { id: "il-body" });
     const cfgR = await illCfg();
-    const overviewP = (t === "總覽" || t === "本書畫風") ? FE.api(B("/illust/overview"), { signal }) : null;
+    const overviewP = (t === "總覽") ? FE.api(B("/illust/overview"), { signal }) : null;
     const alertNode = (!cfgR.config.forge_url || cfgR.sheet_error)
       ? h("div", { class: "alert warn", style: "margin-bottom:10px" }, h("span", { class: "t" }, cfgR.sheet_error || ""))
       : null;
@@ -998,51 +1199,6 @@
       body);
 
     if (t === "封面") return renderIllust(body, "cover", { open: true });
-    if (t === "本書畫風") {
-      const bs = (await overviewP).style;
-      let styles = bs.styles || [];
-      const draw = () => {
-        const artistInput = h("input", { type: "text", id: "bs-artist", value: bs.artist || "" });
-        const extraInput = h("input", { type: "text", id: "bs-extra", value: bs.extra || "" });
-        const negInput = h("input", { type: "text", id: "bs-neg", value: bs.negative_extra || "" });
-        const sizeSel = h("select", { id: "bs-size" },
-          h("option", { value: "" }, `用全域預設（${cfgR.config.width}×${cfgR.config.height}）`),
-          cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === bs.width && hh === bs.height }, n + " " + w + "×" + hh)));
-        const csizeSel = h("select", { id: "bs-csize" },
-          cfgR.sizes.map(([n, w, hh]) => h("option", { value: w + "x" + hh, selected: w === bs.cover_width && hh === bs.cover_height }, n + " " + w + "×" + hh)));
-        const pickBtn = h("button", { class: "sm", id: "bs-st" }, "選畫風…");
-        const saveBtn = h("button", { class: "primary", id: "bs-save" }, "儲存");
-        const stylesLine = h("span", { class: "row" },
-          h("span", {}, styles.length ? styles.join("　＋　") : h("span", { class: "muted" }, "不套用")),
-          pickBtn);
-        body.replaceChildren(h("div", { class: "card", style: "max-width:820px" },
-          h("p", { class: "muted small" }, "這本書所有插圖的預設值；每張圖出圖時還可以再改。品質、分級、負面提示詞的全域預設在「設定 → 插畫」。"),
-          h("div", { class: "f" }, h("span", {}, "畫風"), stylesLine),
-          h("div", { class: "grid g2" },
-            h("label", { class: "f" }, h("span", {}, "畫師標籤（會自動加 @）"), artistInput),
-            h("label", { class: "f" }, h("span", {}, "每張都加的標籤"), extraInput),
-            h("label", { class: "f" }, h("span", {}, "每張都加的負面提示詞"), negInput),
-            h("label", { class: "f" }, h("span", {}, "插圖尺寸"), sizeSel),
-            h("label", { class: "f" }, h("span", {}, "封面尺寸"), csizeSel)),
-          h("div", { class: "row" }, h("span", { class: "grow" }), saveBtn)));
-        pickBtn.onclick = () => pickStyles(styles, (sel) => { styles = sel; draw(); });
-        saveBtn.onclick = async () => {
-          const [w, hh] = (sizeSel.value || "x").split("x").map((x) => parseInt(x, 10) || null);
-          const [cw, chh] = csizeSel.value.split("x").map(Number);
-          try {
-            await FE.api(B("/illust/style"), {
-              method: "POST", signal,
-              body: {
-                styles, artist: artistInput.value.trim(), extra: extraInput.value.trim(),
-                negative_extra: negInput.value.trim(), width: w, height: hh, cover_width: cw, cover_height: chh,
-              },
-            });
-            FE.toast("已儲存");
-          } catch (e) { FE.fail(e); }
-        };
-      };
-      return draw();
-    }
 
     const o = await overviewP;
     const link = (it) => (it.target === "cover" ? "#/b/" + enc(S.book) + "/illust?t=" + enc("封面")
@@ -1067,5 +1223,6 @@
   }
 
   window.renderIllust = renderIllust;
+  window.renderBookArtStyle = renderBookArtStyle;
   nsPage("b/:book/illust", "illust", { book: true }, render);
 })();

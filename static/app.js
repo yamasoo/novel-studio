@@ -497,6 +497,159 @@ async function renderCharVisualCard(el, file) {
         FE.h("span", { class: "k" }, "永久配件"), FE.h("span", {}, (sec.accessory || []).join(", ") || "—"),
         FE.h("span", { class: "k" }, "服裝"), FE.h("span", {}, outSummary || "—")));
 
+      const stages = card.stages || [];
+      const openStageModal = async (st) => {
+        const isEdit = Boolean(st);
+        let vols = [];
+        try { const vr = await api("GET", B("/volumes")); vols = (vr && vr.volumes) || []; } catch (e) { /* ignore */ }
+        const initOut = isEdit && st.outfit && card.outfits && card.outfits[st.outfit] ? card.outfits[st.outfit] : { top: [], bottom: [], set: [] };
+        const fchIn = FE.h("input", { type: "number", min: "1", value: String((st && st.from_chapter) || 1), style: "width:110px" });
+        const lblIn = FE.h("input", { type: "text", value: (st && st.label) || "", placeholder: "例如：第二卷・上城時期" });
+        const noteIn = FE.h("textarea", { rows: "2", value: (st && st.notes) || "", placeholder: "例如：換穿深藍訂製大衣與皮革手套，左眉尾多了一道淺疤" });
+        const syncChk = FE.h("input", { type: "checkbox", checked: !isEdit });
+        const topIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.top), placeholder: "navy tailored coat, white shirt（每行一項，留空沿用預設服裝）" });
+        const botIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.bottom), placeholder: "dark trousers, leather boots" });
+        const setIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.set), placeholder: "整套服裝（選填）" });
+        const headAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.head_add), placeholder: "hair tied back, faint scar on left eyebrow（選填，僅增補不覆蓋基底）" });
+        const bodyAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.body_add), placeholder: "taller build（選填）" });
+        const accAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.accessory_add), placeholder: "silver monocle, leather gloves（選填）" });
+        const stageProvSel = FE.h("select", { style: "width:auto;max-width:220px" });
+        stageProvSel.replaceChildren(...provOptions(cfgR.config.provider || Panel.prov()));
+        const aiFillBtn = FE.h("button", { type: "button", class: "sm primary" }, "✨ AI 依中文描述自動填入英文欄位");
+        aiFillBtn.onclick = async () => {
+          const notes = noteIn.value.trim();
+          if (!notes) return toast("請先輸入「中文變化說明」", true);
+          aiFillBtn.disabled = true;
+          aiFillBtn.textContent = "轉換中…";
+          try {
+            const g = await api("POST", B("/visual-cards/stage/generate"), {
+              file,
+              notes,
+              label: lblIn.value.trim(),
+              from_chapter: Math.max(1, parseInt(fchIn.value, 10) || 1),
+              provider: stageProvSel.value,
+            });
+            topIn.value = linesOf(g.top);
+            botIn.value = linesOf(g.bottom);
+            setIn.value = linesOf(g.set);
+            headAddIn.value = linesOf(g.head_add);
+            bodyAddIn.value = linesOf(g.body_add);
+            accAddIn.value = linesOf(g.accessory_add);
+            toast("已自動填入英文外觀標籤，確認後按「儲存階段」");
+          } catch (e) { fail(e); }
+          finally {
+            aiFillBtn.disabled = false;
+            aiFillBtn.textContent = "✨ AI 依中文描述自動填入英文欄位";
+          }
+        };
+        const volChips = vols.filter((v) => v.lo).length
+          ? FE.h("div", { class: "row", style: "gap:4px;flex-wrap:wrap;margin-bottom:8px" },
+            FE.h("span", { class: "muted small" }, "快選卷首："),
+            vols.filter((v) => v.lo).map((v) => FE.h("button", {
+              type: "button", class: "sm",
+              onclick: () => {
+                fchIn.value = String(v.lo);
+                if (!lblIn.value.trim()) lblIn.value = `第${v.no}卷` + (v.name ? `・${v.name}` : "");
+              },
+            }, `第${v.no}卷（第${v.lo}章）`)))
+          : null;
+
+        FE.modal({
+          title: isEdit ? `編輯外觀階段：${st.label}` : "新增跨卷外觀階段（不覆蓋既有外觀）",
+          wide: true,
+          body: [
+            FE.h("p", { class: "muted small", style: "margin-top:0" },
+              "只會追加一筆階段差異與新服裝；原本的基底長相與前期服裝完全保留。第 N 章起出圖會自動套用此階段。"),
+            volChips,
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f" }, FE.h("span", {}, "生效起始章（第幾章起）"), fchIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "階段名稱"), lblIn)),
+            FE.h("label", { class: "f" }, FE.h("span", {}, "中文變化說明（選填，可同步追加至角色卡 ## 外在）"), noteIn),
+            FE.h("div", { class: "row", style: "gap:8px;margin-bottom:8px;align-items:center" },
+              stageProvSel,
+              aiFillBtn,
+              FE.h("span", { class: "muted small" }, "自動將中文描述拆成下方英文服裝與外觀標籤")),
+            FE.h("label", { class: "cb" }, syncChk, " 同步追加「（第 N 章起）…」到角色卡 ## 外在（只追加在末尾，不覆蓋舊文）"),
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・上著（top）"), topIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・下著（bottom）"), botIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・整套（set）"), setIn)),
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "頭部增補（head_add）"), headAddIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "體型增補（body_add）"), bodyAddIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "配件增補（accessory_add）"), accAddIn)),
+          ],
+          foot: (done) => [
+            FE.h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
+            FE.h("button", {
+              class: "btn btn-primary", type: "button",
+              onclick: async () => {
+                const fch = Math.max(1, parseInt(fchIn.value, 10) || 1);
+                const label = lblIn.value.trim() || `第${fch}章起`;
+                const sid = isEdit ? st.id : `ch_${fch}`;
+                const outfit = { top: parseLines(topIn.value), bottom: parseLines(botIn.value), set: parseLines(setIn.value), notes: label };
+                const hasOutfit = outfit.top.length || outfit.bottom.length || outfit.set.length;
+                try {
+                  const r = await api("POST", B("/visual-cards/stage"), {
+                    file,
+                    stage: {
+                      id: sid, label, from_chapter: fch,
+                      outfit: hasOutfit ? (isEdit && st.outfit && st.outfit !== "default" ? st.outfit : sid) : "default",
+                      head_add: parseLines(headAddIn.value),
+                      body_add: parseLines(bodyAddIn.value),
+                      accessory_add: parseLines(accAddIn.value),
+                      notes: noteIn.value.trim(),
+                    },
+                    outfit: hasOutfit ? outfit : null,
+                    sync_character: syncChk.checked,
+                  });
+                  done(true);
+                  toast(r.synced ? "已儲存外觀階段，並同步追加至角色卡 ## 外在" : "已儲存外觀階段");
+                  state = await load(selOutfit);
+                  render();
+                  if (r.synced) refresh();
+                } catch (e) { fail(e); }
+              },
+            }, "儲存階段"),
+          ],
+        });
+      };
+
+      const stageRows = stages.length
+        ? stages.map((st) => {
+          const ov = (card.outfits && card.outfits[st.outfit]) || {};
+          const oTxt = [...(ov.top || []), ...(ov.bottom || []), ...(ov.set || [])].join(", ");
+          const diffTxt = [...(st.head_add || []), ...(st.body_add || []), ...(st.accessory_add || [])].join(", ");
+          return FE.h("div", { class: "row", style: "padding:6px 0;border-bottom:1px dashed var(--line);align-items:flex-start;gap:8px" },
+            FE.h("span", { class: "badge b-accent" }, `第${st.from_chapter}章起`),
+            FE.h("div", { style: "flex:1;min-width:0" },
+              FE.h("div", {}, FE.h("b", {}, st.label), " ", FE.h("span", { class: "muted small" }, `服裝：${st.outfit}`)),
+              st.notes ? FE.h("div", { class: "small" }, st.notes) : null,
+              oTxt ? FE.h("div", { class: "muted small" }, "服裝標籤：" + oTxt) : null,
+              diffTxt ? FE.h("div", { class: "muted small" }, "外觀增補：" + diffTxt) : null),
+            FE.h("button", { type: "button", class: "sm", onclick: () => openStageModal(st) }, "編輯"),
+            FE.h("button", {
+              type: "button", class: "sm danger",
+              onclick: async () => {
+                if (!(await FE.confirm(`刪除外觀階段「${st.label}」？（保留基底外觀與預設服裝）`))) return;
+                try {
+                  await api("DELETE", B("/visual-cards/stage"), { file, stage_id: st.id });
+                  toast("已刪除外觀階段");
+                  state = await load(selOutfit);
+                  render();
+                } catch (e) { fail(e); }
+              },
+            }, "刪除"));
+        })
+        : [FE.h("div", { class: "muted small" }, "尚未設定跨卷外觀階段（全書沿用上方基底外觀與預設服裝）。只有需要換裝或外型變化的主角／主要配角才需要新增。")];
+
+      kids.push(FE.section("外觀階段（跨卷）", {
+        color: "info", id: "ns-vc-stages", collapsed: !stages.length,
+        badge: FE.h("span", { class: "row", style: "gap:6px" },
+          FE.h("span", { class: "badge" }, `${stages.length} 個階段`),
+          FE.h("button", { type: "button", class: "sm primary", id: "vc-add-stage", onclick: () => openStageModal(null) }, "＋ 新增外觀階段")),
+      }, ...stageRows));
+
       if (vn) {
         const avTxt = selExpr === "neutral" ? vn.avatar_default : (vn.avatar_by_expression[selExpr] || vn.avatar_default);
         const spTxt = vn.sprite_by_expression[selExpr] || vn.sprite_body;
@@ -566,6 +719,159 @@ async function renderCharVisualCard(el, file) {
       const outSel = $("#vc-vn-outfit", el);
       if (outSel) outSel.onchange = async () => { selOutfit = outSel.value; state = await load(selOutfit); render(); };
       el.querySelectorAll("[data-sel-expr]").forEach((b) => { b.onclick = () => { selExpr = b.dataset.selExpr; render(); }; });
+      const stages = card.stages || [];
+      const openStageModal = async (st) => {
+        const isEdit = Boolean(st);
+        let vols = [];
+        try { const vr = await api("GET", B("/volumes")); vols = (vr && vr.volumes) || []; } catch (e) { /* ignore */ }
+        const initOut = isEdit && st.outfit && card.outfits && card.outfits[st.outfit] ? card.outfits[st.outfit] : { top: [], bottom: [], set: [] };
+        const fchIn = FE.h("input", { type: "number", min: "1", value: String((st && st.from_chapter) || 1), style: "width:110px" });
+        const lblIn = FE.h("input", { type: "text", value: (st && st.label) || "", placeholder: "例如：第二卷・上城時期" });
+        const noteIn = FE.h("textarea", { rows: "2", value: (st && st.notes) || "", placeholder: "例如：換穿深藍訂製大衣與皮革手套，左眉尾多了一道淺疤" });
+        const syncChk = FE.h("input", { type: "checkbox", checked: !isEdit });
+        const topIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.top), placeholder: "navy tailored coat, white shirt（每行一項，留空沿用預設服裝）" });
+        const botIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.bottom), placeholder: "dark trousers, leather boots" });
+        const setIn = FE.h("textarea", { rows: "2", value: linesOf(initOut.set), placeholder: "整套服裝（選填）" });
+        const headAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.head_add), placeholder: "hair tied back, faint scar on left eyebrow（選填，僅增補不覆蓋基底）" });
+        const bodyAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.body_add), placeholder: "taller build（選填）" });
+        const accAddIn = FE.h("textarea", { rows: "2", value: linesOf(st && st.accessory_add), placeholder: "silver monocle, leather gloves（選填）" });
+        const stageProvSel = FE.h("select", { style: "width:auto;max-width:220px" });
+        stageProvSel.replaceChildren(...provOptions(cfgR.config.provider || Panel.prov()));
+        const aiFillBtn = FE.h("button", { type: "button", class: "sm primary" }, "✨ AI 依中文描述自動填入英文欄位");
+        aiFillBtn.onclick = async () => {
+          const notes = noteIn.value.trim();
+          if (!notes) return toast("請先輸入「中文變化說明」", true);
+          aiFillBtn.disabled = true;
+          aiFillBtn.textContent = "轉換中…";
+          try {
+            const g = await api("POST", B("/visual-cards/stage/generate"), {
+              file,
+              notes,
+              label: lblIn.value.trim(),
+              from_chapter: Math.max(1, parseInt(fchIn.value, 10) || 1),
+              provider: stageProvSel.value,
+            });
+            topIn.value = linesOf(g.top);
+            botIn.value = linesOf(g.bottom);
+            setIn.value = linesOf(g.set);
+            headAddIn.value = linesOf(g.head_add);
+            bodyAddIn.value = linesOf(g.body_add);
+            accAddIn.value = linesOf(g.accessory_add);
+            toast("已自動填入英文外觀標籤，確認後按「儲存階段」");
+          } catch (e) { fail(e); }
+          finally {
+            aiFillBtn.disabled = false;
+            aiFillBtn.textContent = "✨ AI 依中文描述自動填入英文欄位";
+          }
+        };
+        const volChips = vols.filter((v) => v.lo).length
+          ? FE.h("div", { class: "row", style: "gap:4px;flex-wrap:wrap;margin-bottom:8px" },
+            FE.h("span", { class: "muted small" }, "快選卷首："),
+            vols.filter((v) => v.lo).map((v) => FE.h("button", {
+              type: "button", class: "sm",
+              onclick: () => {
+                fchIn.value = String(v.lo);
+                if (!lblIn.value.trim()) lblIn.value = `第${v.no}卷` + (v.name ? `・${v.name}` : "");
+              },
+            }, `第${v.no}卷（第${v.lo}章）`)))
+          : null;
+
+        FE.modal({
+          title: isEdit ? `編輯外觀階段：${st.label}` : "新增跨卷外觀階段（不覆蓋既有外觀）",
+          wide: true,
+          body: [
+            FE.h("p", { class: "muted small", style: "margin-top:0" },
+              "只會追加一筆階段差異與新服裝；原本的基底長相與前期服裝完全保留。第 N 章起出圖會自動套用此階段。"),
+            volChips,
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f" }, FE.h("span", {}, "生效起始章（第幾章起）"), fchIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "階段名稱"), lblIn)),
+            FE.h("label", { class: "f" }, FE.h("span", {}, "中文變化說明（選填，可同步追加至角色卡 ## 外在）"), noteIn),
+            FE.h("div", { class: "row", style: "gap:8px;margin-bottom:8px;align-items:center" },
+              stageProvSel,
+              aiFillBtn,
+              FE.h("span", { class: "muted small" }, "自動將中文描述拆成下方英文服裝與外觀標籤")),
+            FE.h("label", { class: "cb" }, syncChk, " 同步追加「（第 N 章起）…」到角色卡 ## 外在（只追加在末尾，不覆蓋舊文）"),
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・上著（top）"), topIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・下著（bottom）"), botIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "新服裝・整套（set）"), setIn)),
+            FE.h("div", { class: "row", style: "gap:8px" },
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "頭部增補（head_add）"), headAddIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "體型增補（body_add）"), bodyAddIn),
+              FE.h("label", { class: "f", style: "flex:1" }, FE.h("span", {}, "配件增補（accessory_add）"), accAddIn)),
+          ],
+          foot: (done) => [
+            FE.h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
+            FE.h("button", {
+              class: "btn btn-primary", type: "button",
+              onclick: async () => {
+                const fch = Math.max(1, parseInt(fchIn.value, 10) || 1);
+                const label = lblIn.value.trim() || `第${fch}章起`;
+                const sid = isEdit ? st.id : `ch_${fch}`;
+                const outfit = { top: parseLines(topIn.value), bottom: parseLines(botIn.value), set: parseLines(setIn.value), notes: label };
+                const hasOutfit = outfit.top.length || outfit.bottom.length || outfit.set.length;
+                try {
+                  const r = await api("POST", B("/visual-cards/stage"), {
+                    file,
+                    stage: {
+                      id: sid, label, from_chapter: fch,
+                      outfit: hasOutfit ? (isEdit && st.outfit && st.outfit !== "default" ? st.outfit : sid) : "default",
+                      head_add: parseLines(headAddIn.value),
+                      body_add: parseLines(bodyAddIn.value),
+                      accessory_add: parseLines(accAddIn.value),
+                      notes: noteIn.value.trim(),
+                    },
+                    outfit: hasOutfit ? outfit : null,
+                    sync_character: syncChk.checked,
+                  });
+                  done(true);
+                  toast(r.synced ? "已儲存外觀階段，並同步追加至角色卡 ## 外在" : "已儲存外觀階段");
+                  state = await load(selOutfit);
+                  render();
+                  if (r.synced) refresh();
+                } catch (e) { fail(e); }
+              },
+            }, "儲存階段"),
+          ],
+        });
+      };
+
+      const stageRows = stages.length
+        ? stages.map((st) => {
+          const ov = (card.outfits && card.outfits[st.outfit]) || {};
+          const oTxt = [...(ov.top || []), ...(ov.bottom || []), ...(ov.set || [])].join(", ");
+          const diffTxt = [...(st.head_add || []), ...(st.body_add || []), ...(st.accessory_add || [])].join(", ");
+          return FE.h("div", { class: "row", style: "padding:6px 0;border-bottom:1px dashed var(--line);align-items:flex-start;gap:8px" },
+            FE.h("span", { class: "badge b-accent" }, `第${st.from_chapter}章起`),
+            FE.h("div", { style: "flex:1;min-width:0" },
+              FE.h("div", {}, FE.h("b", {}, st.label), " ", FE.h("span", { class: "muted small" }, `服裝：${st.outfit}`)),
+              st.notes ? FE.h("div", { class: "small" }, st.notes) : null,
+              oTxt ? FE.h("div", { class: "muted small" }, "服裝標籤：" + oTxt) : null,
+              diffTxt ? FE.h("div", { class: "muted small" }, "外觀增補：" + diffTxt) : null),
+            FE.h("button", { type: "button", class: "sm", onclick: () => openStageModal(st) }, "編輯"),
+            FE.h("button", {
+              type: "button", class: "sm danger",
+              onclick: async () => {
+                if (!(await FE.confirm(`刪除外觀階段「${st.label}」？（保留基底外觀與預設服裝）`))) return;
+                try {
+                  await api("DELETE", B("/visual-cards/stage"), { file, stage_id: st.id });
+                  toast("已刪除外觀階段");
+                  state = await load(selOutfit);
+                  render();
+                } catch (e) { fail(e); }
+              },
+            }, "刪除"));
+        })
+        : [FE.h("div", { class: "muted small" }, "尚未設定跨卷外觀階段（全書沿用上方基底外觀與預設服裝）。只有需要換裝或外型變化的主角／主要配角才需要新增。")];
+
+      kids.push(FE.section("外觀階段（跨卷）", {
+        color: "info", id: "ns-vc-stages", collapsed: !stages.length,
+        badge: FE.h("span", { class: "row", style: "gap:6px" },
+          FE.h("span", { class: "badge" }, `${stages.length} 個階段`),
+          FE.h("button", { type: "button", class: "sm primary", id: "vc-add-stage", onclick: () => openStageModal(null) }, "＋ 新增外觀階段")),
+      }, ...stageRows));
+
       if (vn) {
         const avTxt = selExpr === "neutral" ? vn.avatar_default : (vn.avatar_by_expression[selExpr] || vn.avatar_default);
         const spTxt = vn.sprite_by_expression[selExpr] || vn.sprite_body;
@@ -607,6 +913,7 @@ async function renderCharVisualCard(el, file) {
             accessory: parseLines($("#vc-acc", el).value),
           },
           outfits,
+          stages: card.stages || [],
           vn: {
             avatar_accessories: parseLines($("#vc-vn-acc", el).value),
             sprite_pose: $("#vc-vn-pose", el).value.trim(),
@@ -873,9 +1180,16 @@ async function renderIllSettings(el, prevCst = null) {
             FE.h("input", { type: "text", "data-pf": i, "data-key": "negative", value: p.negative })),
           FE.h("label", { class: "cb" },
             FE.h("input", { type: "checkbox", "data-pf": i, "data-key": "upsampler", checked: !!p.upsampler }),
-            " Prompt Upsampler：送出前用 LLM 把提示詞改寫成更完整的描述（多約 6 GB VRAM、每張多 10～30 秒）"),
+            p.kind === "moss"
+              ? " Prompt Upsampler：共用 MOSS 內建 Qwen3.5 9B 改寫提示詞（零額外模型 VRAM、每張多 5～15 秒）"
+              : " Prompt Upsampler：送出前另載 LLM 把提示詞改寫成更完整的描述（多約 6 GB VRAM、每張多 10～30 秒）"),
           p.upsampler && p.kind !== "moss" ? FE.h("div", { class: "grid g3" }, modelField(p, i, "upsampler_clip", "改寫用的文字編碼器（MOSS 的 Qwen3.5 9B）")) : null,
-          p.upsampler && p.kind === "moss" ? FE.h("div", { class: "muted small" }, "MOSS 直接用自己的文字編碼器改寫。") : null,
+          p.upsampler && p.kind === "moss" ? FE.h("div", { class: "grid g3" },
+            FE.h("label", { class: "f" }, FE.h("span", {}, "MOSS 改寫格式"),
+              FE.h("select", { "data-pf": i, "data-key": "upsampler_mode" },
+                FE.h("option", { value: "layout_json", selected: (p.upsampler_mode || "layout_json") === "layout_json" }, "版面 JSON（強轉畫風，推薦）"),
+                FE.h("option", { value: "prose", selected: p.upsampler_mode === "prose" }, "官方散文"))),
+            FE.h("div", { class: "muted small", style: "align-self:end;padding-bottom:6px" }, "MOSS 共用自己的 Qwen3.5 9B，開版面 JSON 可把 Danbooru 標籤與置頂畫風一次轉成 MOSS 原生格式。")) : null,
           loraRows(p, i),
           FE.h("div", { class: "small", style: "margin-top:6px" }, status)));
       det.ontoggle = () => { if (det.open) openProfIds.add(p.id); else openProfIds.delete(p.id); };
@@ -904,7 +1218,7 @@ async function renderIllSettings(el, prevCst = null) {
   $("#cf-add", el).onclick = () => {
     syncProfsFromDom();
     const nid = "p" + Date.now().toString(36);
-    profs.push({ id: nid, name: "新的出圖設定", kind: "anima", workflow: "", unet: "", clip: "", vae: "", steps: "", cfg: "", sampler: "", scheduler: "", upsampler: false, upsampler_clip: "", negative: "", loras: [] });
+    profs.push({ id: nid, name: "新的出圖設定", kind: "anima", workflow: "", unet: "", clip: "", vae: "", steps: "", cfg: "", sampler: "", scheduler: "", upsampler: false, upsampler_mode: "layout_json", upsampler_clip: "", negative: "", loras: [] });
     openProfIds.add(nid);
     renderProfs();
   };
@@ -1167,6 +1481,7 @@ const Panel = {
       FE.h("div", { class: "row", style: "margin-bottom:8px" },
         FE.h("b", {}, a.label), FE.h("span", { class: "grow" }),
         FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+      ...(id === "chapter_cards" ? [FE.h("div", { id: "pf-preflight" })] : []),
       ...fields,
       ...(STEP_OF_ACTION[id] ? [FE.h("label", { class: "f" },
         FE.h("span", {}, "執行者（預設＝設定裡這一步的分配）"), FE.h("select", { id: "pf-prov" }))] : []),
@@ -1174,6 +1489,7 @@ const Panel = {
     const pfProv = el.querySelector("#pf-prov");
     if (pfProv) pfProv.replaceChildren(...provOptions(stepProv(id)));
     if (a.fields.some((f) => f.type === "drafts")) this.loadDraftPicks(el);
+    if (id === "chapter_cards") this.loadCardsPreflight(el);
     const first = el.querySelector("[data-k]"); if (first) first.focus();
     $("#pf-go").onclick = () => {
       const p = {};
@@ -1195,6 +1511,44 @@ const Panel = {
         e.summary ? [" ", FE.h("span", { class: "muted" }, "— " + e.summary)] : null)),
         FE.h("div", { class: "muted" }, "沒勾任何一個，AI 只會列出草稿，不會定案。"));
     } catch (e) { box.textContent = "讀取草稿失敗"; }
+  },
+  async loadCardsPreflight(el) {   // 「排章綱」前置防呆：檢查是否缺正式角色設定或有未採用卷綱草稿
+    const box = el.querySelector("#pf-preflight");
+    if (!box || !S.book) return;
+    try {
+      const [b, v] = await Promise.all([
+        api("GET", B("/bible")).catch(() => null),
+        api("GET", B("/volumes")).catch(() => null),
+      ]);
+      if (!el.isConnected) return;
+      const warns = [];
+      if (v && (v.drafts || []).length > 0 && !(v.volumes || []).length) {
+        warns.push(FE.h("div", { class: "card", style: "margin-bottom:8px;border-color:var(--warn,#d97706)" },
+          FE.h("div", { class: "small" }, "⚠ 偵測到尚未採用的卷綱草稿。排章綱只會讀取正式卷綱，建議先到大綱頁按「採用」。"),
+          FE.h("div", { class: "row", style: "margin-top:6px" },
+            FE.h("span", { class: "grow" }),
+            FE.h("button", {
+              class: "sm ok",
+              type: "button",
+              onclick: () => { Panel.closeForm(); FE.go("#/b/" + enc(S.book) + "/outline"); },
+            }, "前往大綱頁採用 →"))));
+      }
+      if (b && !(b.characters || []).length) {
+        const hasDrafts = (b.drafts || []).length > 0;
+        warns.push(FE.h("div", { class: "card", style: "margin-bottom:8px;border-color:var(--warn,#d97706)" },
+          FE.h("div", { class: "small" }, hasDrafts
+            ? "⚠ 設定集裡還沒有正式角色檔（只有草稿），直接排章綱容易讓 AI 漏掉設定。建議先將草稿轉正式。"
+            : "⚠ 設定集裡還沒有正式角色檔，直接排章綱容易讓 AI 自行補造新角色。建議先從大綱長設定。"),
+          FE.h("div", { class: "row", style: "margin-top:6px" },
+            FE.h("span", { class: "grow" }),
+            FE.h("button", {
+              class: "sm primary",
+              type: "button",
+              onclick: () => Panel.openForm(hasDrafts ? "promote_drafts" : "bible_from_outline", {}),
+            }, hasDrafts ? "改跑：草稿轉正式" : "改跑：從大綱長設定"))));
+      }
+      if (warns.length) box.replaceChildren(...warns);
+    } catch (e) { /* 靜默略過前置檢查失敗，不阻擋排章綱 */ }
   },
   /* ── P3：面板本體換成 fekit 的 FE.jobs.panel，這裡只剩門面（轉移計畫 §7.2） ── */
   mount(root) {
@@ -1309,6 +1663,59 @@ const Panel = {
     }
     if ((job.meta || {}).action === "volume_draft" && job.status === "done") {
       toast("卷綱草稿已產生：到大綱頁的「卷況」按「採用」才會變成正式卷綱。");
+      const el = $("#panel-form");
+      if (el) {
+        el.replaceChildren(FE.h("div", { class: "card" },
+          FE.h("div", { class: "row" },
+            FE.h("b", {}, "卷綱草稿已產生（尚未生效）"), FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+          FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未成為正式卷綱，請到大綱頁按「採用」，後續排章綱才讀得到。"),
+          FE.h("div", { class: "row", style: "margin-top:8px" },
+            FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "稍後"),
+            FE.h("button", {
+              class: "ok sm",
+              onclick: () => { Panel.closeForm(); FE.go("#/b/" + enc(job.book) + "/outline"); },
+            }, "前往大綱頁採用 →"))));
+      }
+    }
+    if ((job.meta || {}).action === "master_outline" && job.status === "done") {
+      const el = $("#panel-form");
+      if (el) {
+        el.replaceChildren(FE.h("div", { class: "card" },
+          FE.h("div", { class: "row" },
+            FE.h("b", {}, "全書大綱已完成"), FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+          FE.h("div", { class: "muted small", style: "margin-top:6px" }, "可到大綱頁核對剛寫入的內容；若要開始規劃第一卷，請直接按「開新卷」。"),
+          FE.h("div", { class: "row", style: "margin-top:8px" },
+            FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "稍後"),
+            FE.h("button", {
+              class: "sm",
+              onclick: () => { Panel.closeForm(); FE.go("#/b/" + enc(job.book) + "/outline"); },
+            }, "前往大綱頁 →"),
+            FE.h("button", {
+              class: "primary sm",
+              onclick: () => { Panel.closeForm(); Panel.openForm("volume_draft", { volume: 1, from: 1, to: 20 }); },
+            }, "下一步：開第一卷"))));
+      }
+    }
+    if ((job.meta || {}).action === "glossary_org" && job.status === "done") {
+      const el = $("#panel-form");
+      if (el) {
+        el.replaceChildren(FE.h("div", { class: "card" },
+          FE.h("div", { class: "row" },
+            FE.h("b", {}, "名詞表整理草稿已產生"), FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+          FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未寫入正式設定集，核對後按「採用」才會生效（同名檔案會先備份）。"),
+          FE.h("div", { class: "row", style: "margin-top:8px" },
+            FE.h("span", { class: "grow" }),
+            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "稍後"),
+            FE.h("button", {
+              class: "ok sm",
+              onclick: () => { Panel.closeForm(); FE.go("#/b/" + enc(job.book) + "/reverse"); },
+            }, "前往核對草稿 →"))));
+      }
     }
     if ((job.meta || {}).action === "setup_new" && job.status === "done") await this.setupCard(job);
   },

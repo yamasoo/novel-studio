@@ -12,7 +12,7 @@ import re
 import uuid
 import zipfile
 
-from . import illust, lang as lang_mod, project
+from . import illust, lang as lang_mod, project, volume
 from . import layout
 
 OUT_DIR = layout.EXPORT
@@ -53,7 +53,7 @@ COVER_NAMES = ("封面.jpg", "封面.jpeg", "封面.png", "cover.jpg", "cover.jp
 
 DEFAULTS = {"format": "epub", "items": ["text"], "from": None, "to": None, "title": "", "author": "",
             "title_style": "auto", "para_style": "indent", "encoding": "utf-8",
-            "vertical": False, "use_cover": True, "include_illust": True}
+            "vertical": False, "use_cover": True, "include_illust": True, "compress_images": True, "group_volumes": True}
 
 
 class ExportError(project.ProjectError):
@@ -193,6 +193,20 @@ def _md_files(book_dir, rel_dir):
     return [rel_dir + "/" + f for f in sorted(os.listdir(d)) if f.endswith(".md")]
 
 
+def _volume_heading(v, lang="zh-TW"):
+    """卷扉頁與目錄顯示標題：例如「第一卷　煤煙與齒輪」或「Volume 1: ...」。"""
+    name = str(v.get("name") or "").strip()
+    no = v.get("no")
+    if name and re.match(r"^(?:第[〇零一二兩三四五六七八九十百\d]+[卷幕]|Vol(?:ume)?\.?\s*\d+|Act\s*\d+)", name, re.I):
+        return name
+    if no:
+        if lang == "en":
+            return ("Volume %d: %s" % (no, name)) if name else ("Volume %d" % no)
+        prefix = "第%s卷" % volume.cn_no(no)
+        return ("%s　%s" % (prefix, name)) if name else prefix
+    return name or "卷"
+
+
 def gather(book_dir, opts):
     """依選項整理要匯出的內容。回傳 (章節清單, 附錄分組清單)。"""
     lang = opts.get("lang") or lang_mod.book_lang(book_dir)
@@ -202,6 +216,7 @@ def gather(book_dir, opts):
     rows = [r for r in project.scan_chapters(book_dir) if r["text_file"]]
     lo = int(opts["from"]) if opts.get("from") else None
     hi = int(opts["to"]) if opts.get("to") else None
+    vols = [v for v in volume.list_volumes(book_dir) if v.get("lo") is not None and v.get("hi") is not None]
     if "text" in items:
         for r in rows:
             if (lo and r["no"] < lo) or (hi and r["no"] > hi):
@@ -209,7 +224,10 @@ def gather(book_dir, opts):
             original, name, paras = _split_chapter(project.read_text(os.path.join(book_dir, r["text_file"])), r["no"])
             name = name or r["title"]
             img = illust.main_image(book_dir, "chapter:%d" % r["no"]) if opts.get("include_illust", True) else None
-            chapters.append({"no": r["no"], "image": img, "title": chapter_heading(r["no"], name, original, opts.get("title_style"), lang),
+            hit_v = next((v for v in vols if v["lo"] <= r["no"] <= v["hi"]), None)
+            vol_info = {"key": hit_v["rel"], "title": _volume_heading(hit_v, lang)} if hit_v else None
+            chapters.append({"no": r["no"], "image": img, "volume": vol_info,
+                             "title": chapter_heading(r["no"], name, original, opts.get("title_style"), lang),
                              "paras": paras})
     if "outline" in items:
         rels = [x for x in _md_files(book_dir, layout.OUTLINE) if x == layout.BOOK_OUTLINE]
@@ -437,7 +455,41 @@ def _xhtml(title, body, lang="zh-TW", body_class=""):
 IMG_MT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
-def build_epub(path, book_id_seed, title, author, chapters, groups, para_style, vertical, cover_path, lang="zh-TW"):
+def _prepare_epub_image(img_path, compress=True, max_side=1600, quality=84):
+    """讀取 EPUB 內嵌圖片；compress=True 時轉為最佳化 JPEG（長邊上限 1600px），大幅縮小電子書體積。"""
+    ext = os.path.splitext(img_path)[1].lower()
+    raw_ext = ext if ext in IMG_MT else ".jpg"
+    raw_mt = IMG_MT.get(ext, "image/jpeg")
+    with open(img_path, "rb") as f:
+        raw = f.read()
+    if not compress:
+        return raw, raw_ext, raw_mt
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                im_rgba = im.convert("RGBA")
+                bg.paste(im_rgba, mask=im_rgba.split()[-1])
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            w, h = im.size
+            if max(w, h) > max_side:
+                scale = max_side / float(max(w, h))
+                im = im.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), Image.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=quality, optimize=True, progressive=True)
+            out = buf.getvalue()
+            if out and len(out) < len(raw):
+                return out, ".jpg", "image/jpeg"
+    except Exception:
+        pass
+    return raw, raw_ext, raw_mt
+
+
+def build_epub(path, book_id_seed, title, author, chapters, groups, para_style, vertical, cover_path, lang="zh-TW", compress_images=True, group_volumes=True):
     uid = "urn:uuid:" + str(uuid.uuid5(uuid.NAMESPACE_URL, "novel-studio:" + book_id_seed))
     modified = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     S = STR.get(lang, STR["zh-TW"])
@@ -457,12 +509,10 @@ def build_epub(path, book_id_seed, title, author, chapters, groups, para_style, 
 
     cover_item = None
     if cover_path:
-        ext = os.path.splitext(cover_path)[1].lower()
-        mt = IMG_MT.get(ext, "image/jpeg")
-        cname = "images/cover" + (ext if ext in IMG_MT else ".jpg")
-        with open(cover_path, "rb") as f:
-            files["OEBPS/" + cname] = f.read()
-        manifest.append('<item id="cover-image" href="%s" media-type="%s" properties="cover-image"/>' % (cname, mt))
+        cdata, cext, cmt = _prepare_epub_image(cover_path, compress=compress_images)
+        cname = "images/cover" + cext
+        files["OEBPS/" + cname] = cdata
+        manifest.append('<item id="cover-image" href="%s" media-type="%s" properties="cover-image"/>' % (cname, cmt))
         files["OEBPS/text/cover.xhtml"] = _xhtml(title, '<div class="cover"><img src="../%s" alt="%s"/></div>'
                                                  % (cname, html.escape(title)), code)
         manifest.append('<item id="cover" href="text/cover.xhtml" media-type="application/xhtml+xml"/>')
@@ -490,24 +540,62 @@ def build_epub(path, book_id_seed, title, author, chapters, groups, para_style, 
         return ('<navPoint id="np%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="%s"/>%s</navPoint>'
                 % (n, n, html.escape(label), href, inner))
 
-    ch_nav, ch_ncx = [], []
-    for i, ch in enumerate(chapters, 1):
+    def _emit_chapter(i, ch):
         fname = "c%04d.xhtml" % i
         pic = ""
         if ch.get("image") and os.path.isfile(ch["image"]):
-            ext = os.path.splitext(ch["image"])[1].lower()
-            iname = "images/c%04d%s" % (i, ext if ext in IMG_MT else ".jpg")
-            with open(ch["image"], "rb") as f:
-                files["OEBPS/" + iname] = f.read()
-            manifest.append('<item id="img%04d" href="%s" media-type="%s"/>' % (i, iname, IMG_MT.get(ext, "image/jpeg")))
+            idata, iext, imt = _prepare_epub_image(ch["image"], compress=compress_images)
+            iname = "images/c%04d%s" % (i, iext)
+            files["OEBPS/" + iname] = idata
+            manifest.append('<item id="img%04d" href="%s" media-type="%s"/>' % (i, iname, imt))
             pic = '<div class="illust"><img src="../%s" alt="%s"/></div>\n' % (iname, html.escape(ch["title"]))
         body = '<h1 class="chapter">%s</h1>\n%s%s' % (html.escape(ch["title"]), pic,
                                                       "\n".join("<p>%s</p>" % html.escape(p) for p in ch["paras"]))
         add_page("c%04d" % i, fname, ch["title"], body, "ch")
-        ch_nav.append('<li><a href="text/%s">%s</a></li>' % (fname, html.escape(ch["title"])))
-        ch_ncx.append(point(ch["title"], "text/" + fname))
-    nav_items += ch_nav
-    ncx_points += ch_ncx
+        return fname
+
+    use_vols = bool(group_volumes) and any(ch.get("volume") for ch in chapters)
+    if not use_vols:
+        ch_nav, ch_ncx = [], []
+        for i, ch in enumerate(chapters, 1):
+            fname = _emit_chapter(i, ch)
+            ch_nav.append('<li><a href="text/%s">%s</a></li>' % (fname, html.escape(ch["title"])))
+            ch_ncx.append(point(ch["title"], "text/" + fname))
+        nav_items += ch_nav
+        ncx_points += ch_ncx
+    else:
+        # 依連續相同卷分組；有卷的先插入卷扉頁並產生兩層目錄（卷 → 章），無卷的維持頂層
+        blocks = []
+        for i, ch in enumerate(chapters, 1):
+            v = ch.get("volume")
+            vkey = v["key"] if v else None
+            if blocks and blocks[-1][0] == vkey:
+                blocks[-1][2].append((i, ch))
+            else:
+                blocks.append((vkey, v, [(i, ch)]))
+        vi = 0
+        for vkey, vol, items_in in blocks:
+            if vol is None:
+                for i, ch in items_in:
+                    fname = _emit_chapter(i, ch)
+                    nav_items.append('<li><a href="text/%s">%s</a></li>' % (fname, html.escape(ch["title"])))
+                    ncx_points.append(point(ch["title"], "text/" + fname))
+                continue
+            vi += 1
+            vfile = "v%02d.xhtml" % vi
+            vtitle = vol["title"]
+            add_page("v%02d" % vi, vfile, vtitle, '<div class="title-page"><h1 class="group">%s</h1></div>' % html.escape(vtitle))
+            order_before = order[0]
+            order[0] += 1  # 卷扉頁本身的 playOrder
+            sub_nav, sub_ncx = [], []
+            for i, ch in items_in:
+                fname = _emit_chapter(i, ch)
+                sub_nav.append('<li><a href="text/%s">%s</a></li>' % (fname, html.escape(ch["title"])))
+                sub_ncx.append(point(ch["title"], "text/" + fname))
+            nav_items.append('<li><a href="text/%s">%s</a><ol>%s</ol></li>' % (vfile, html.escape(vtitle), "".join(sub_nav)))
+            vn = order_before + 1
+            ncx_points.append('<navPoint id="np%d" playOrder="%d"><navLabel><text>%s</text></navLabel><content src="text/%s"/>%s</navPoint>'
+                              % (vn, vn, html.escape(vtitle), vfile, "".join(sub_ncx)))
 
     for gi, (gname, docs) in enumerate(groups, 1):
         gfile = "g%02d.xhtml" % gi
@@ -627,7 +715,9 @@ def export(book_dir, opts):
     else:
         cover = find_cover(book_dir) if opts.get("use_cover") else None
         build_epub(path, os.path.basename(os.path.normpath(book_dir)), title, author, chapters, groups,
-                   opts["para_style"], bool(opts.get("vertical")), os.path.join(book_dir, cover) if cover else None, lang)
+                   opts["para_style"], bool(opts.get("vertical")), os.path.join(book_dir, cover) if cover else None, lang,
+                   compress_images=bool(opts.get("compress_images", True)),
+                   group_volumes=bool(opts.get("group_volumes", True)))
     save_prefs(book_dir, opts)
     if lang == "en":        # 英文算詞數
         chars = sum(project.count_chars("\n\n".join(c["paras"])) for c in chapters)

@@ -10,9 +10,16 @@
 括號要跳脫（\\(medium\\)），不然會被當成加權語法。
 """
 
+import json
+import os
+import re
+
 PREFIX = "base_"
+PACK_PREFIX = "pack_"
 TOP = "基本畫風"              # literal-ok: 顯示用的分類名稱
+PACK_TOP = "畫風包"           # literal-ok: 顯示用的分類名稱
 MULTI_GROUPS = ("effect",)    # 可以複選的組
+_PACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets", "art_style_pack.json")
 
 # (組 ID, 顯示名稱)
 GROUPS = (
@@ -106,39 +113,157 @@ _ITEMS = (
 _GROUP_NAME = dict(GROUPS)
 
 
+def _load_pack():
+    """載入離線畫風包（presets/art_style_pack.json），同時支援 MOSS 自然語言與 Anima 短標籤。"""
+    if not os.path.isfile(_PACK_FILE):
+        return []
+    try:
+        with open(_PACK_FILE, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return []
+    gmap = {g["id"]: g.get("zh") or g["id"] for g in (raw.get("groups") or []) if isinstance(g, dict) and g.get("id")}
+    out = []
+    for it in raw.get("styles") or []:
+        if not isinstance(it, dict) or not it.get("id"):
+            continue
+        sid = str(it["id"])
+        grp = str(it.get("group") or "")
+        opening = str(it.get("opening") or "").strip()
+        rendering = str(it.get("rendering") or "").strip()
+        anima_tags = str(it.get("anima_tags") or "").strip()
+        drop_tags = [str(x).strip().lower() for x in (it.get("drop_tags") or []) if str(x).strip()]
+        natural = ", ".join(x for x in (opening, rendering) if x)
+        out.append({
+            "name": sid,
+            "prompt": anima_tags,
+            "natural": natural,
+            "opening": opening,
+            "rendering": rendering,
+            "drop_tags": drop_tags,
+            "negative": "",
+            "categories": ["%s > %s" % (PACK_TOP, gmap.get(grp, grp or "其他"))],
+            "zh": str(it.get("zh") or sid),
+            "en": opening,
+            "base": False,
+            "pack": True,
+            "group": grp,
+            "multi": True,
+            "note": "MOSS 用自然語言（置頂＋筆觸），Anima 用短標籤（自動濾衝突詞）",
+        })
+    return out
+
+
+_PACK_LIST = _load_pack()
+_PACK_BY_NAME = {s["name"]: s for s in _PACK_LIST}
+
+
+def pack_styles():
+    return list(_PACK_LIST)
+
+
 def styles():
-    """和 illust.load_sheet() 同樣的格式，多了 base、group、note。"""
+    """和 illust.load_sheet() 同樣的格式，包含基本畫風與離線畫風包。"""
     out = []
     for group, key, tag, zh, note in _ITEMS:
         out.append({"name": PREFIX + key, "prompt": tag, "natural": "", "negative": "",
                     "categories": ["%s > %s" % (TOP, _GROUP_NAME[group])],
-                    "zh": zh, "en": tag.replace("\\", ""), "base": True, "group": group,
+                    "zh": zh, "en": tag.replace("\\", ""), "base": True, "pack": False, "group": group,
                     "multi": group in MULTI_GROUPS, "note": note})
+    out.extend(_PACK_LIST)
     return out
 
 
-_BY_NAME = {s["name"]: s for s in styles()}
+_BY_NAME = {s["name"]: s for s in styles() if s.get("base")}
 
 
 def is_base(name):
     return str(name or "") in _BY_NAME
 
 
+def is_pack(name):
+    return str(name or "") in _PACK_BY_NAME
+
+
 def split(names):
-    """把選到的畫風拆成（基本畫風, 樣式表畫風）。基本畫風同一組只留第一個（畫面效果例外）。"""
-    base, rest, seen = [], [], set()
+    """把選到的畫風拆成（基本畫風, 其餘畫風）；所有分類皆允許多選疊加（僅去除重複名稱）。"""
+    base, rest = [], []
     for n in names or []:
-        st = _BY_NAME.get(n)
-        if not st:
+        if n in _BY_NAME:
+            if n not in base:
+                base.append(n)
+        else:
             rest.append(n)
-            continue
-        if not st["multi"]:
-            if st["group"] in seen:
-                continue
-            seen.add(st["group"])
-        if n not in base:
-            base.append(n)
     return base, rest
+
+
+def split_all(names):
+    """拆成（基本畫風, 離線畫風包, 樣式表畫風），各自去重。"""
+    base, pack, rest = [], [], []
+    for n in names or []:
+        if n in _BY_NAME:
+            if n not in base:
+                base.append(n)
+        elif n in _PACK_BY_NAME:
+            if n not in pack:
+                pack.append(n)
+        else:
+            if n not in rest:
+                rest.append(n)
+    return base, pack, rest
+
+
+def pack_moss_parts(names):
+    """離線畫風包 → (openings, renderings, drop_tags) 給 MOSS 自然語言模式用。"""
+    openings, renderings, drops = [], [], set()
+    for n in names or []:
+        st = _PACK_BY_NAME.get(n)
+        if not st:
+            continue
+        if st["opening"] and st["opening"] not in openings:
+            openings.append(st["opening"])
+        if st["rendering"] and st["rendering"] not in renderings:
+            renderings.append(st["rendering"])
+        drops.update(st["drop_tags"])
+    return ", ".join(openings), ", ".join(renderings), drops
+
+
+def pack_anima_tags(names):
+    """離線畫風包 → (anima_tags 字串, drop_tags 集合) 給 Anima / Danbooru 模式用。"""
+    tags_out, seen, drops = [], set(), set()
+    for n in names or []:
+        st = _PACK_BY_NAME.get(n)
+        if not st:
+            continue
+        for t in (x.strip() for x in st["prompt"].split(",") if x.strip()):
+            low = t.replace("\\", "").lower()
+            if low not in seen:
+                seen.add(low)
+                tags_out.append(t)
+        drops.update(st["drop_tags"])
+    return ", ".join(tags_out), drops
+
+
+def drop_conflicts_text(text, drop_tags):
+    """從逗號分隔的提示詞段落中移除與畫風包衝突的標籤（保留原句結構）。"""
+    if not text or not drop_tags:
+        return text
+    drops = {d.replace("\\", "").strip().lower() for d in drop_tags if d}
+    out_lines = []
+    for line in str(text).splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        kept = []
+        for p in parts:
+            norm = p.replace("\\", "").strip(" .").lower()
+            if norm and norm in drops:
+                continue
+            if p:
+                kept.append(p)
+        rebuilt = ", ".join(kept)
+        rebuilt = re.sub(r"\s*,\s*(,\s*)+", ", ", rebuilt).strip(" ,")
+        if rebuilt:
+            out_lines.append(rebuilt)
+    return "\n".join(out_lines)
 
 
 def tags(names):

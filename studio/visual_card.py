@@ -153,6 +153,33 @@ def normalize_card(data, *, name="", aliases=None, source="", body="", fill_vn_d
     card_body = str(d.get("body") if d.get("body") is not None else body).strip()
     card_source = str(d.get("source") or source or "").strip().replace("\\", "/")
 
+    raw_stages = d.get("stages") if isinstance(d.get("stages"), list) else []
+    stages = []
+    seen_sids = set()
+    for s in raw_stages:
+        if not isinstance(s, dict):
+            continue
+        try:
+            fch = max(1, int(s.get("from_chapter") or 1))
+        except (TypeError, ValueError):
+            fch = 1
+        sid = slugify_id(s.get("id") or "", fallback_name="ch_%d" % fch)
+        if sid in seen_sids:
+            continue
+        seen_sids.add(sid)
+        oid = slugify_id(s.get("outfit") or "default", fallback_name="default")
+        stages.append({
+            "id": sid,
+            "label": str(s.get("label") or ("第%d章起" % fch)).strip(),
+            "from_chapter": fch,
+            "outfit": oid,
+            "head_add": _str_list(s.get("head_add")),
+            "body_add": _str_list(s.get("body_add")),
+            "accessory_add": _str_list(s.get("accessory_add")),
+            "notes": str(s.get("notes") or "").strip(),
+        })
+    stages.sort(key=lambda x: (x["from_chapter"], x["id"]))
+
     return {
         "id": card_id,
         "name": card_name,
@@ -161,6 +188,7 @@ def normalize_card(data, *, name="", aliases=None, source="", body="", fill_vn_d
         "source": card_source,
         "sections": sections,
         "outfits": outfits,
+        "stages": stages,
         "vn": {
             "avatar_accessories": avatar_acc,
             "sprite_pose": sprite_pose,
@@ -208,6 +236,20 @@ def render_card(card, *, include_vn=True):
         }
         for oid, oval in c["outfits"].items()
     }
+    if c.get("stages"):
+        meta["stages"] = [
+            {
+                "id": s["id"],
+                "label": s["label"],
+                "from_chapter": s["from_chapter"],
+                "outfit": s["outfit"],
+                "head_add": list(s.get("head_add") or []),
+                "body_add": list(s.get("body_add") or []),
+                "accessory_add": list(s.get("accessory_add") or []),
+                "notes": s.get("notes") or "",
+            }
+            for s in c["stages"]
+        ]
     if include_vn:
         meta["vn"] = {
             "avatar_accessories": list(c["vn"].get("avatar_accessories") or []),
@@ -288,13 +330,53 @@ def check_card(card):
     return {"ok": len(errors) == 0, "errors": errors, "warnings": warnings}
 
 
-def look_en(card, outfit="default"):
-    """將 sections 五段與指定服裝串接成完整英文外觀描述。"""
+def resolve_stage(card, chapter_no=None, stage_id=None):
+    """依章號或指定階段 ID 解析生效的跨卷外觀階段；沒有符合的回傳 None（代表使用基底外觀）。"""
     c = normalize_card(card, fill_vn_defaults=False)
+    stages = c.get("stages") or []
+    if not stages:
+        return None
+    if stage_id:
+        sid = slugify_id(stage_id, fallback_name="")
+        if sid in ("base", "default_base"):
+            return None
+        for s in stages:
+            if s["id"] == sid:
+                return s
+    if chapter_no is not None:
+        try:
+            no = int(chapter_no)
+        except (TypeError, ValueError):
+            no = None
+        if no and no > 0:
+            hits = [s for s in stages if s["from_chapter"] <= no]
+            if hits:
+                return hits[-1]
+    return None
+
+
+def effective_parts(card, chapter_no=None, outfit=None, stage_id=None):
+    """合併基底 sections 與生效階段的增補差異，回傳 (eff_sections, outfit_key, stage_or_none)。"""
+    c = normalize_card(card, fill_vn_defaults=False)
+    stage = resolve_stage(c, chapter_no=chapter_no, stage_id=stage_id)
+    secs = {k: list(c["sections"].get(k) or []) for k in SECTION_KEYS}
+    if stage:
+        for add_key, sec_key in (("head_add", "head"), ("body_add", "body"), ("accessory_add", "accessory")):
+            secs[sec_key] = _str_list(secs[sec_key] + list(stage.get(add_key) or []))
+    eff_outfit = outfit or (stage["outfit"] if stage else "default")
+    if eff_outfit not in c["outfits"]:
+        eff_outfit = "default"
+    return secs, eff_outfit, stage
+
+
+def look_en(card, outfit="default", chapter_no=None, stage_id=None):
+    """將 sections 五段與指定服裝（含跨卷階段差異）串接成完整英文外觀描述。"""
+    c = normalize_card(card, fill_vn_defaults=False)
+    secs, eff_outfit, _ = effective_parts(c, chapter_no=chapter_no, outfit=outfit if outfit != "default" else None, stage_id=stage_id)
     parts = []
     for k in SECTION_KEYS:
-        parts.extend(c["sections"].get(k) or [])
-    ov = c["outfits"].get(outfit) or c["outfits"].get("default") or {}
+        parts.extend(secs.get(k) or [])
+    ov = c["outfits"].get(eff_outfit) or c["outfits"].get("default") or {}
     for pk in OUTFIT_PARTS:
         parts.extend(ov.get(pk) or [])
     return ", ".join(p for p in parts if p)
@@ -429,3 +511,94 @@ def save_card(book_dir, card, *, backup_tag="視覺卡"):
         tracking.backup(book_dir, path, backup_tag)
     project.write_atomic(path, render_card(c, include_vn=True))
     return rel, c, check_card(c)
+
+
+_APPEARANCE_HEAD_RE = re.compile(r"(?m)^##[ \t]+(?:外在|外觀|外貌|外型|外形|Appearance|外見)[^\n]*$")
+
+
+def append_appearance_note(book_dir, source_rel, from_chapter, note_text):
+    """將「（第N章起）變化說明」安全追加到角色卡 ## 外觀 末尾，不覆蓋原本內容。回傳 True/False。"""
+    note = str(note_text or "").strip()
+    rel = (source_rel or "").replace("\\", "/")
+    if not note or not rel or not rel.startswith(layout.CHARACTERS + "/"):
+        return False
+    try:
+        path = project.safe_path(book_dir, rel)
+    except project.ProjectError:
+        return False
+    if not os.path.isfile(path):
+        return False
+    text = project.read_text(path)
+    tag = "（第%d章起）" % max(1, int(from_chapter or 1))
+    line = "- %s%s" % (tag, note)
+    if line in text:
+        return False
+    m = _APPEARANCE_HEAD_RE.search(text)
+    if m:
+        next_h = re.search(r"(?m)^##[ \t]+", text[m.end():])
+        end_pos = (m.end() + next_h.start()) if next_h else len(text)
+        before = text[:end_pos].rstrip("\n")
+        after = text[end_pos:].lstrip("\n")
+        updated = before + "\n" + line + ("\n\n" + after if after else "\n")
+    else:
+        updated = text.rstrip("\n") + "\n\n## 外觀\n" + line + "\n"
+    tracking.backup(book_dir, path, "外觀階段")
+    project.write_atomic(path, updated)
+    return True
+
+
+def upsert_stage(book_dir, card, stage_data, outfit_data=None, sync_character=False):
+    """新增或更新一筆跨卷外觀階段（與對應服裝），完全保留既有 sections、default 服裝與其他階段。"""
+    c = normalize_card(card, fill_vn_defaults=False)
+    try:
+        fch = max(1, int((stage_data or {}).get("from_chapter") or 1))
+    except (TypeError, ValueError):
+        fch = 1
+    sid = slugify_id((stage_data or {}).get("id") or "", fallback_name="ch_%d" % fch)
+    label = str((stage_data or {}).get("label") or ("第%d章起" % fch)).strip()
+    notes = str((stage_data or {}).get("notes") or "").strip()
+
+    outfit_key = slugify_id((stage_data or {}).get("outfit") or "", fallback_name="default")
+    if isinstance(outfit_data, dict):
+        o_top = _str_list(outfit_data.get("top"))
+        o_bot = _str_list(outfit_data.get("bottom"))
+        o_set = _str_list(outfit_data.get("set"))
+        if o_top or o_bot or o_set:
+            if outfit_key == "default":
+                outfit_key = sid
+            c["outfits"][outfit_key] = {
+                "top": o_top,
+                "bottom": o_bot,
+                "set": o_set,
+                "notes": str(outfit_data.get("notes") or label).strip(),
+            }
+    if outfit_key not in c["outfits"]:
+        outfit_key = "default"
+
+    new_stage = {
+        "id": sid,
+        "label": label,
+        "from_chapter": fch,
+        "outfit": outfit_key,
+        "head_add": _str_list((stage_data or {}).get("head_add")),
+        "body_add": _str_list((stage_data or {}).get("body_add")),
+        "accessory_add": _str_list((stage_data or {}).get("accessory_add")),
+        "notes": notes,
+    }
+    stages = [s for s in (c.get("stages") or []) if s["id"] != sid]
+    stages.append(new_stage)
+    c["stages"] = stages
+
+    rel, saved_card, chk = save_card(book_dir, c, backup_tag="外觀階段")
+    synced = False
+    if sync_character and notes and saved_card.get("source"):
+        synced = append_appearance_note(book_dir, saved_card["source"], fch, notes)
+    return rel, saved_card, chk, synced
+
+
+def delete_stage(book_dir, card, stage_id):
+    """刪除單一外觀階段，不動基底外觀與 default 服裝。"""
+    c = normalize_card(card, fill_vn_defaults=False)
+    sid = slugify_id(stage_id, fallback_name="")
+    c["stages"] = [s for s in (c.get("stages") or []) if s["id"] != sid]
+    return save_card(book_dir, c, backup_tag="刪除外觀階段")

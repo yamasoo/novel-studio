@@ -113,8 +113,12 @@ def test_steps_and_next_follow_files(tmp_path):
 def test_unfilled_template_comments_are_not_done(tmp_path):
     d = _book(tmp_path)
     _write(d, "CLAUDE.md", "# 書\n")
-    _write(d, "bible/story-core.md", "---\ntype: story-core\n---\n<!-- 還沒填 -->\n" + ("字" * 400))
+    # 只有範本註解（即使註解內字數很多）不算完成
+    _write(d, "bible/story-core.md", "---\ntype: story-core\n---\n<!-- 還沒填：" + ("字" * 400) + " -->\n")
     assert setup_flow.steps(d)[1]["done"] is False
+    # 註解外已有足夠實質內容，殘留一行未刪註解仍算完成
+    _write(d, "bible/story-core.md", "---\ntype: story-core\n---\n<!-- 待補 -->\n" + ("字" * 200))
+    assert setup_flow.steps(d)[1]["done"] is True
 
 
 def test_report_marks_created_pending_and_defaults(tmp_path):

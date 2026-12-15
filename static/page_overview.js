@@ -49,15 +49,40 @@
       btn);
   }
 
-  // 開書進度的步驟條：完成的加 ✓、進行中的用 ●、其餘用 ─。
+  // 開書進度的步驟條：完成的加 ✓、進行中的用 ●、其餘用 ─；每步都可點擊回頭檢視或重跑（F8＋無障礙）。
   const STEP_NO = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
+  const STEP_JUMP = {
+    setup: () => Panel.openForm("setup_new", {}),
+    concept: () => FE.go(bookPath("/outline")),
+    master: () => FE.go(bookPath("/outline")),
+    volume: () => FE.go(bookPath("/outline")),
+    settings: () => FE.go(bookPath("/bible")),
+    cards: () => FE.go(bookPath("/chapters")),
+  };
 
   function stepsBar(steps) {
     if (!steps || !steps.length) return null;
     const kids = [];
     steps.forEach((s, i) => {
-      if (i) kids.push(h("span", { class: "muted small" }, "───"));
-      kids.push(h("span", { class: s.current ? "badge" : "muted small" },
+      if (i) kids.push(h("span", { class: "muted small", "aria-hidden": "true" }, "───"));
+      const go = STEP_JUMP[s.id];
+      const onActivate = go ? () => go() : null;
+      const attrs = {
+        class: (s.current ? "badge" : "muted small") + (onActivate ? " click" : ""),
+        ...(onActivate ? {
+          role: "button",
+          tabindex: "0",
+          style: "cursor:pointer",
+          onclick: onActivate,
+          onkeydown: (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              onActivate();
+            }
+          },
+        } : {}),
+      };
+      kids.push(h("span", attrs,
         STEP_NO[i] || String(i + 1), " ", s.label, " ", s.done ? "✓" : (s.current ? "●" : "─")));
     });
     return h("div", { class: "row", style: "margin-top:6px" }, kids);

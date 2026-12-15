@@ -437,8 +437,12 @@ def backup(book_dir, path, tag):
         return None
     d = layout.path(book_dir, layout.STUDIO_BACKUP)
     os.makedirs(d, exist_ok=True)
-    dst = os.path.join(d, "%s_%s.%d.md" % (tag, os.path.splitext(os.path.basename(path))[0], int(time.time())))
-    with open(path, encoding="utf-8") as f, open(dst, "w", encoding="utf-8") as g:
-        g.write(f.read())
+    stem = "%s_%s.%d" % (tag, os.path.splitext(os.path.basename(path))[0], int(time.time()))
+    dst = os.path.join(d, stem + ".md")
+    seq = 1
+    while os.path.exists(dst):
+        dst = os.path.join(d, "%s_%d.md" % (stem, seq))
+        seq += 1
+    project.write_atomic(dst, project.read_text(path), newline="\n")
     prune_backups(d, os.path.basename(dst))
     return dst

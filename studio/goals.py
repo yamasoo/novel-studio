@@ -120,8 +120,7 @@ def save(book_dir, no, path, text, items, provider):
     os.makedirs(d, exist_ok=True)
     rec = {"chapter": no, "path": path, "hash": text_hash(text), "checked_at": time.time(),
            "provider": provider, "items": items, "summary": summary(items)}
-    with open(os.path.join(d, layout.chapter_json(no)), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False, indent=1)
+    project.write_atomic(os.path.join(d, layout.chapter_json(no)), json.dumps(rec, ensure_ascii=False, indent=1))
     return rec
 
 
@@ -129,8 +128,13 @@ def load(book_dir, no):
     p = layout.path(book_dir, layout.STUDIO_CHECK, layout.chapter_json(no))
     if not os.path.isfile(p):
         return None
-    with open(p, encoding="utf-8") as f:
-        rec = json.load(f)
+    try:
+        with open(p, encoding="utf-8") as f:
+            rec = json.load(f)
+        if not isinstance(rec, dict):
+            return None
+    except (OSError, ValueError):
+        return None
     full = os.path.join(book_dir, rec.get("path") or "")
     rec["stale"] = not os.path.isfile(full) or text_hash(project.read_text(full)) != rec.get("hash")
     return rec

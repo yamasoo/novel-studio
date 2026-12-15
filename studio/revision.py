@@ -161,8 +161,8 @@ def merge_local_checks(review, book_dir, path, checker):
 
 def save_review(book_dir, no, path, text, review, provider):
     rec = dict(review, chapter=no, path=path, hash=goals.text_hash(text), checked_at=time.time(), provider=provider)
-    with open(os.path.join(_dir(book_dir, layout.STUDIO_REVIEW), layout.chapter_json(no)), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False, indent=1)
+    project.write_atomic(os.path.join(_dir(book_dir, layout.STUDIO_REVIEW), layout.chapter_json(no)),
+                         json.dumps(rec, ensure_ascii=False, indent=1))
     return rec
 
 
@@ -170,8 +170,13 @@ def load_review(book_dir, no):
     p = layout.path(book_dir, layout.STUDIO_REVIEW, layout.chapter_json(no))
     if not os.path.isfile(p):
         return None
-    with open(p, encoding="utf-8") as f:
-        rec = json.load(f)
+    try:
+        with open(p, encoding="utf-8") as f:
+            rec = json.load(f)
+        if not isinstance(rec, dict):
+            return None
+    except (OSError, ValueError):
+        return None
     full = os.path.join(book_dir, rec.get("path") or "")
     rec["stale"] = not os.path.isfile(full) or goals.text_hash(project.read_text(full)) != rec.get("hash")
     return rec
@@ -272,8 +277,8 @@ def save_revision(book_dir, no, base_path, base_text, new_title, new_text, notes
            "new_title": new_title, "new_text": new_text, "notes": notes, "report": report,
            "created": time.time(), "provider": provider, "kind": kind,
            "items": items if items is not None else (parse_change_table(report) if kind == "deslop" else [])}
-    with open(os.path.join(_dir(book_dir, layout.STUDIO_REVISIONS), layout.chapter_json(no)), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False, indent=1)
+    project.write_atomic(os.path.join(_dir(book_dir, layout.STUDIO_REVISIONS), layout.chapter_json(no)),
+                         json.dumps(rec, ensure_ascii=False, indent=1))
     return rec
 
 
@@ -281,10 +286,15 @@ def load_revision(book_dir, no):
     p = layout.path(book_dir, layout.STUDIO_REVISIONS, layout.chapter_json(no))
     if not os.path.isfile(p):
         return None
-    with open(p, encoding="utf-8") as f:
-        rec = json.load(f)
+    try:
+        with open(p, encoding="utf-8") as f:
+            rec = json.load(f)
+        if not isinstance(rec, dict) or "base_path" not in rec or "base_text" not in rec or "new_text" not in rec:
+            return None
+    except (OSError, ValueError):
+        return None
     full = os.path.join(book_dir, rec["base_path"])
-    rec["stale"] = not os.path.isfile(full) or goals.text_hash(project.read_text(full)) != rec["base_hash"]
+    rec["stale"] = not os.path.isfile(full) or goals.text_hash(project.read_text(full)) != rec.get("base_hash")
     rec["blocks"] = diff_blocks(rec["base_text"], rec["new_text"])
     rec["changes"] = sum(1 for b in rec["blocks"] if b["type"] == "change")
     # 去 AI 味：把逐處清單對到段落上（用原句在原文段落裡找），對照畫面每段旁邊顯示修改原因

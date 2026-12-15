@@ -410,15 +410,18 @@ class Pipeline:
         text = project.read_text(layout.path(self.d, layout.CANDIDATES, name)) if name else ""
         rec = {"step": key, "candidate": name or "", "text": text, "card": bool(context.card_text(self.d, no)[1]),
                "time": time.time()}
-        with open(os.path.join(self._snap_dir(no), key + ".json"), "w", encoding="utf-8") as f:
-            json.dump(rec, f, ensure_ascii=False)
+        project.write_atomic(os.path.join(self._snap_dir(no), key + ".json"), json.dumps(rec, ensure_ascii=False))
 
     def load_snapshot(self, no, key):
         p = os.path.join(self._snap_dir(no), key + ".json")
         if not os.path.isfile(p):
             return None
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(p, encoding="utf-8") as f:
+                rec = json.load(f)
+            return rec if isinstance(rec, dict) else None
+        except (OSError, ValueError):
+            return None
 
     def _shelve(self, path, tag):
         """把檔案移到 .studio/backup/（不直接刪）。"""

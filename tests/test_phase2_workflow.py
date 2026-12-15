@@ -333,6 +333,26 @@ class TestPhase2Workflow(unittest.TestCase):
             _write(book, "outline/volumes/act-01.md", "---\ntype: volume-outline\nchapter_range: [1, 30]\nstatus: approved\n---\n幕")
             self.assertEqual(volume.next_start(book), 11)
 
+    def test_backup_same_second_no_collision_and_corrupt_json_guards(self):
+        from studio import goals, revision, tracking
+        with tempfile.TemporaryDirectory() as book:
+            src = _write(book, "outline/book.md", "第一行\n第二行\n")
+            b1 = tracking.backup(book, src, "測試")
+            b2 = tracking.backup(book, src, "測試")
+            self.assertNotEqual(b1, b2)
+            self.assertTrue(os.path.isfile(b1) and os.path.isfile(b2))
+            with open(b1, "rb") as f:
+                self.assertNotIn(b"\r\n", f.read())
+
+            # 壞 JSON 與非物件 JSON 均安全回 None 不炸
+            _write(book, layout.STUDIO_CHECK + "/ch-0001.json", "{broken")
+            self.assertIsNone(goals.load(book, 1))
+            _write(book, layout.STUDIO_REVIEW + "/ch-0001.json", "[1, 2]")
+            self.assertIsNone(revision.load_review(book, 1))
+            _write(book, layout.STUDIO_REVISIONS + "/ch-0001.json", '{"partial": true}')
+            self.assertIsNone(revision.load_revision(book, 1))
+
+
     def test_apply_revision_respects_explicit_false_and_volume_checked_heading_only(self):
         with tempfile.TemporaryDirectory() as book:
             _write(book, "CLAUDE.md", "# 測試\n")

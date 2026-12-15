@@ -560,7 +560,7 @@
         S.books = (await FE.api("/api/books", { signal })).books;
         Panel.renderProv();
         Panel.renderActions();
-        FE.toast("已儲存");
+        FE.toast(r2.removed_bash ? "已儲存（基於安全預設，已略過 Bash 工具授權）" : "已儲存");
         await FE.route();
       } catch (e) { FE.fail(e); }
     };

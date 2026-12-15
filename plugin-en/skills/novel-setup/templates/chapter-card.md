@@ -4,6 +4,7 @@ chapter:
 title:
 volume:
 unit:
+pov:                  # viewpoint character for this chapter (required for multi-POV; optional for single-POV)
 target_length:        # target word count for this chapter (empty = story-core.md chapter_length)
 structure:            # optional: chapter structure name from bible/structure/
 status: draft        # draft / approved / written
@@ -20,6 +21,7 @@ status: draft        # draft / approved / written
 ## Function and target emotion
 - Function: <!-- advance the main line / payoff of a comeback / romantic tension / reveal information / bridge and rest / set-up … -->
 - Main feeling for the reader: <!-- satisfaction / tension / curiosity / ache / sweetness / frustration (building to the next chapter's burst) … -->
+- Chapter cost: <!-- price paid or small irreversible shift in this chapter (write none for pure bridge) -->
 
 ## Plot points
 <!-- List 4-8 scene beats in order according to target_length (short: 3-4, standard: 5-6, long: 7-8). Each beat should state setting + concrete action/conflict/dialogue focus, not a vague one-line summary. -->

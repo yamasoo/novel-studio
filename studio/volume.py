@@ -144,8 +144,8 @@ def next_no(book_dir):
 
 
 def next_start(book_dir):
-    """下一卷建議從第幾章開始：現有卷綱的最大結束章 + 1。"""
-    his = [v["hi"] for v in list_volumes(book_dir) if v["hi"]]
+    """下一卷建議從第幾章開始：現有正式卷綱的最大結束章 + 1（只數「卷」，不數「幕」）。"""
+    his = [v["hi"] for v in list_volumes(book_dir) if v["hi"] and v["kind"] == "卷"]
     return (max(his) + 1) if his else 1
 
 

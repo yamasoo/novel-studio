@@ -90,7 +90,7 @@ def _safe_host(host):
 def _safe_int(val, default=0):
     try:
         return int(val)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -294,15 +294,20 @@ def get_config():
 @app.post("/api/config")
 async def set_config(req: Request):
     body = await req.json()
+    removed_bash = False
+    allow_bash = body.get("allow_bash_explicit") is True
     for k in ("library", "claude_cmd", "model", "permission_mode", "allowed_tools", "add_dirs",
               "stale_foreshadow", "stale_character", "default_provider",
               "reconcile_before_write", "goal_check_after_write", "write_points_per_call", "cards_per_call", "pipeline_severities", "pipeline_mode",
               "pipeline_profile", "pipeline_style_check", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
               "autopilot_every", "autopilot_stop_must", "autopilot_stop_style"):
         if k in body:
-            if k == "allowed_tools" and not body.get("allow_bash_explicit"):
-                cleaned = [t for t in (body[k] or []) if not str(t).strip().lower().startswith("bash")]
-                CONFIG[k] = cleaned or ["Skill"]
+            if k == "allowed_tools" and not allow_bash:
+                raw_tools = list(body[k] or [])
+                cleaned = [t for t in raw_tools if not str(t).strip().lower().startswith("bash")]
+                if len(cleaned) != len(raw_tools):
+                    removed_bash = True
+                CONFIG[k] = cleaned
             else:
                 CONFIG[k] = body[k]
     if "pipeline_providers" in body:
@@ -325,7 +330,10 @@ async def set_config(req: Request):
         if not os.path.isdir(lib):
             raise HTTPException(400, "書庫路徑不是資料夾：%s" % lib)
     save_config_or_400(CONFIG)
-    return get_config()
+    res = get_config()
+    if removed_bash:
+        res["removed_bash"] = True
+    return res
 
 
 @app.post("/api/providers")
@@ -395,7 +403,10 @@ async def set_providers(req: Request):
                 raise HTTPException(400, "金鑰存不起來（%s）：%s。可以改用環境變數 %s，或寫進 secrets.json。"
                                     % (pid, e, (providers.resolve(keep, pid) or {}).get("key_env") or "（見執行者設定）"))
     save_config_or_400(CONFIG)
-    return get_config()
+    res = get_config()
+    if removed_bash:
+        res["removed_bash"] = True
+    return res
 
 
 @app.post("/api/secrets/migrate")
@@ -3088,6 +3099,8 @@ async def start_job(book_id: str, req: Request):
     action = body.get("action", "free")
     resume = body.get("resume")
     if resume not in (None, ""):
+        if isinstance(resume, bool) or (isinstance(resume, int) and resume <= 0):
+            raise HTTPException(400, "無效的接續任務編號")
         resume = str(resume)
         if not runner_mod.is_valid_job_id(resume):
             raise HTTPException(400, "無效的接續任務編號")
@@ -3156,7 +3169,7 @@ async def pipeline_start(book_id: str, req: Request):
     profile = raw_prof if raw_prof in ("full", "fast", "turbo") else "full"
     if profile in ("full", "fast") and CONFIG.get("pipeline_profile") != profile:
         CONFIG["pipeline_profile"] = profile
-        save_config()
+        save_config(CONFIG)
     texts = project._scan_dir(layout.path(d, layout.MANUSCRIPT))
     cands = project._scan_dir(layout.path(d, layout.CANDIDATES))
     if profile != "turbo":

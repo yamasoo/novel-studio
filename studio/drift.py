@@ -19,7 +19,7 @@ from . import layout, sections, tables
 IDLE_CHARS = 20      # 幾章沒登場算「消失」
 THREAD_AGE = project.STALE_FORESHADOW_CHAPTERS      # 伏筆埋設後幾章還沒回收算「欠帳」（與總覽統一）
 LOW_COVER = 0.20     # 章綱覆蓋率低於這個就列出
-KEEP_ROLES = ("主角", "主要配角", "配角")     # 反派／怪物／一次性角色不算「消失」
+KEEP_ROLES = ("主角", "主要配角", "配角", "反派", "主要反派", "對手")     # 重要角色與反派久未登場都提醒；一次性路人不算
 # 章綱分段：情節點是「要寫到的內容」；出場角色與伏筆操作另外處理（一個查名字、一個是簿記）
 PLOT_HEADS = ("情節點", "章末鉤子", "場景", "衝突", "轉折")
 NAME_HEAD = "出場角色"

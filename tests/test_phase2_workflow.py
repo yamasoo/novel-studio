@@ -228,7 +228,8 @@ class TestPhase2Workflow(unittest.TestCase):
             self.assertEqual(contract.ensure(book), layout.CONTRACT)
 
     def test_act_write_rebuilds_contract_before_first_llm_call(self):
-        """P1-1：驗證 native.act_write 實際呼叫 contract.ensure 且在第一次 c.call 之前把新事實送進上下文。"""
+        """P1-1 鑑別力測試：用 spy 驗證 native.act_write 在第一次 c.call 之前實際執行 contract.ensure 並更新磁碟合約。"""
+        from unittest import mock
         from studio import native
         with tempfile.TemporaryDirectory() as book:
             _write(book, "CLAUDE.md", "# 測試\n")
@@ -248,7 +249,12 @@ class TestPhase2Workflow(unittest.TestCase):
                 "| F001 | 舊伏筆 | 第001章 | 第010章 | 第001章 | 已埋 | 高 |\n"
                 "| F009 | 神祕通行證 | 第001章 | 第010章 | 第001章 | 已埋 | 高 |\n"
             ))
-            seen_prompts = []
+            order = []
+            real_ensure = contract.ensure
+
+            def spy_ensure(b, *a, **kw):
+                order.append("ensure")
+                return real_ensure(b, *a, **kw)
 
             class _Job:
                 def __init__(self):
@@ -276,14 +282,56 @@ class TestPhase2Workflow(unittest.TestCase):
                 def budget(self, n):
                     return 8000
                 def call(self, msgs, **kw):
-                    seen_prompts.append("\n".join(m.get("content", "") for m in msgs))
+                    order.append("call")
                     return "# 第1章 停電\n正文內容。\n<<<匯報>>>\n完成。"
                 def save_messages(self, *a, **k):
                     pass
 
-            native.act_write(_Ctx(), {"from": 1, "to": 1})
-            self.assertTrue(seen_prompts)
-            self.assertIn("F009", seen_prompts[0])
+            with mock.patch.object(contract, "ensure", side_effect=spy_ensure):
+                native.act_write(_Ctx(), {"from": 1, "to": 1})
+            self.assertEqual(order[:2], ["ensure", "call"])
+            self.assertIn("F009", project.read_text(layout.path(book, layout.CONTRACT)))
+
+    def test_three_lang_climax_payoff_dedup_and_corrupt_progress_and_antagonist(self):
+        # 1. 反派納入 KEEP_ROLES（第 3 期文學）
+        self.assertIn("反派", drift.KEEP_ROLES)
+
+        # 2. 三語 climax/payoff 去重（zh-TW / en / ja 均不重複插入）
+        cases = [
+            ("zh-TW", "### 第一卷：起點\n- 篇幅：第1～10章\n- 卷末大高潮：逃出電梯\n",
+             "## 卷契約\n- 卷末兌現：逃出電梯\n", "卷末兌現"),
+            ("en", "### Volume 1: Start\n- Length: chapters 1-10\n- Big climax at the end: Escape\n",
+             "## Volume contract\n- Payoff at the end: Escape\n", "Payoff at the end"),
+            ("ja", "### 第一巻：始まり\n- 分量：第1～10章\n- 巻末の大きな山場：脱出\n",
+             "## 巻の約束\n- 巻末のカタルシス：脱出\n", "巻末のカタルシス"),
+        ]
+        for lang, vol_sec, draft_body, dup_key in cases:
+            with tempfile.TemporaryDirectory() as book:
+                _write(book, "CLAUDE.md", "# T\n")
+                _write(book, "book.json", '{"format_version": 3, "title": "T", "lang": "%s"}' % lang)
+                head = {"zh-TW": "## 分卷", "en": "## Volumes", "ja": "## 巻構成"}[lang]
+                _write(book, layout.BOOK_OUTLINE, "---\ntype: book-outline\nstatus: approved\n---\n\n%s\n\n%s" % (head, vol_sec))
+                _write(book, "outline/drafts/vol-01.md",
+                       "---\ntype: volume-outline\ntitle: V1\nchapter_range: [1, 10]\nstatus: draft\n---\n%s" % draft_body)
+                volume.adopt(book, 1)
+                out = project.read_text(layout.path(book, layout.BOOK_OUTLINE))
+                self.assertNotIn(dup_key, out, msg=lang)
+
+        # 3. 損壞進度檔（壞 JSON 與非 dict JSON）不拋錯、自動備份且舊書不倒退
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# 舊書\n")
+            _write(book, layout.STORY_CORE, "---\ntype: story-core\nstatus: draft\n---\n" + ("故事核心內容" * 40))
+            _write(book, "manuscript/ch-0001.md", "# 第1章\n正文")
+            _write(book, setup_flow.PROGRESS_FILE, "[1, 2, 3]")
+            self.assertTrue(setup_flow.steps(book)[1]["done"])
+            self.assertTrue(os.path.isfile(layout.path(book, setup_flow.PROGRESS_FILE + ".corrupt")))
+
+        # 4. volume.next_start 忽略「幕」
+        with tempfile.TemporaryDirectory() as book:
+            _write(book, "CLAUDE.md", "# T\n")
+            _write(book, "outline/volumes/vol-01.md", "---\ntype: volume-outline\nchapter_range: [1, 10]\nstatus: approved\n---\n卷")
+            _write(book, "outline/volumes/act-01.md", "---\ntype: volume-outline\nchapter_range: [1, 30]\nstatus: approved\n---\n幕")
+            self.assertEqual(volume.next_start(book), 11)
 
     def test_apply_revision_respects_explicit_false_and_volume_checked_heading_only(self):
         with tempfile.TemporaryDirectory() as book:

@@ -34,6 +34,9 @@ status: draft        # draft / canon
 -
 
 ## Character arc
-<!-- Where they start, what they should become, at which points they turn -->
+<!-- Three anchor points: starting belief, turning point, end state & cost -->
+- Starting belief (flaw or blind spot at the beginning):
+- Turning point (which volume and event forces the shift):
+- Ending belief and cost (who they become and what price they pay):
 
 ## Notes

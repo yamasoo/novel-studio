@@ -135,11 +135,12 @@ class TestPhase1Security(unittest.TestCase):
         old_cfg["allowed_tools"] = ["Skill", "Bash(python:*)"]
         self.assertFalse(app_mod._migrate_config_security(old_cfg))
         self.assertEqual(old_cfg["allowed_tools"], ["Skill", "Bash(python:*)"])
-        # 非數字版本與小寫 bash 也不拋 ValueError
-        weird_cfg = {"security_migration_v": "oops", "allowed_tools": ["Skill", "bash(python:*)"], "stale_foreshadow": "bad"}
+        # 非數字版本、無窮大與小寫 bash 也不拋錯
+        weird_cfg = {"security_migration_v": "oops", "allowed_tools": ["Skill", "bash(python:*)"], "stale_foreshadow": float("inf")}
         self.assertTrue(app_mod._migrate_config_security(weird_cfg))
         self.assertEqual(weird_cfg["allowed_tools"], ["Skill"])
         self.assertEqual(weird_cfg["security_migration_v"], 1)
+        self.assertEqual(app_mod._safe_int(float("inf"), 99), 99)
 
     def test_load_messages_blocks_traversal(self):
         import tempfile

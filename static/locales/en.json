@@ -1903,6 +1903,7 @@
   "審閱第 {0} 章候選稿": "Review chapter {0} candidate",
   "採用第{0}卷卷綱草稿": "Adopt volume {0} outline draft",
   "設定草稿轉正式": "Promote setting drafts",
+  "已儲存（基於安全預設，已略過 Bash 工具授權）": "Saved (Bash tool permissions were omitted by security defaults)",
   "骨架沒有產生：{0}": "The skeleton wasn't generated: {0}",
   "已寫入 {0} 個檔案：{1}。": "Wrote {0} files: {1}.",
   "護欄：有名字和參考書重複（{0}），請手動改掉。": "Guard: some names match the reference book ({0}); please change them by hand.",

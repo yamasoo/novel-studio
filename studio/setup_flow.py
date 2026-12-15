@@ -110,10 +110,22 @@ def _load_progress(book_dir):
         return None
     try:
         with open(p, encoding="utf-8") as fh:
-            data = json.load(fh) or {}
-        return {"done": set(data.get("done") or []), "legacy": bool(data.get("legacy"))}
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError("setup-progress is not a JSON object")
+        raw_done = data.get("done")
+        done = {str(x) for x in raw_done if x} if isinstance(raw_done, list) else set()
+        return {"done": done}
     except (OSError, ValueError):
-        return {"done": set(), "legacy": False}
+        # 壞檔先備份一份（不覆蓋已有備份），並退回 None 讓舊書走安全 fallback（P2-3）
+        bak = p + ".corrupt"
+        if not os.path.exists(bak):
+            try:
+                import shutil
+                shutil.copy2(p, bak)
+            except OSError:
+                pass
+        return None
 
 
 def _progress_done(book_dir):
@@ -124,29 +136,26 @@ def _progress_done(book_dir):
 def record_done(book_dir, step_id):
     """記錄已完成的開書步驟（只由寫入／採用動作呼叫，維持單調不倒退）。
 
-    若為既有舊書（尚無進度檔但已有正文），首次寫入時會同時記錄 `legacy: true`
-    與已達標的舊步驟，避免單一步驟觸發 record_done 後讓其餘 draft 步驟倒退（P1-2）。
+    若為既有舊書（尚無進度檔但已有正文），首次建立進度檔時只把「當下已達標的舊步驟」
+    收進 done 清單，不寫全書永久豁免旗標，避免日後新寫的 draft 被誤放行（P2-2）。
     """
     p = layout.path(book_dir, PROGRESS_FILE)
     prog = _load_progress(book_dir)
     if prog is None:
-        legacy = _has_text(book_dir)
         done = set()
-        if legacy:
+        if _has_text(book_dir):
             for sid, rel, lmin in (("concept", CORE, 120), ("master", MASTER, 500)):
                 if _filled(_read(book_dir, rel), lmin):
                     done.add(sid)
+            if any(_filled(_read(book_dir, v["rel"]), 120) for v in volume.list_volumes(book_dir)):
+                done.add("volume")
     else:
-        legacy = prog["legacy"]
         done = set(prog["done"])
     if step_id in done and prog is not None:
         return
     done.add(step_id)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    payload = {"done": sorted(done)}
-    if legacy:
-        payload["legacy"] = True
-    project.write_atomic(p, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    project.write_atomic(p, json.dumps({"done": sorted(done)}, ensure_ascii=False, indent=2) + "\n")
 
 
 def _filled(text, min_chars):
@@ -171,8 +180,7 @@ def _doc_done(book_dir, rel, legacy_min, step_id=None):
     if st == "approved":
         return chars >= 10
     if st == "draft":
-        is_legacy = prog["legacy"] if prog is not None else _has_text(book_dir)
-        if is_legacy:
+        if prog is None and _has_text(book_dir):
             return chars >= legacy_min
         return False
     return chars >= legacy_min

@@ -28,6 +28,8 @@
 
 Claude Code には、既定、Sonnet、Opus、Haiku の四つの選択肢があります。既定は `--model` を送らず Claude Code 自身の設定に従い、残り三つは `--model` を送ります。llama.cpp（ローカル）は、実行環境ごとにモデルを一つずつ持ちます。
 
+Claude Code の権限は既定で `permission_mode: default`、`allowed_tools: ["Skill"]` です。Bash を明示的に許可していない場合は `--disallowedTools Bash` を付けます。旧設定の `acceptEdits` と Bash 許可は設定読み込み時に一度だけ厳格化されます。API から Bash を許可するにも `allow_bash_explicit` が必要です。子プロセスの環境変数は `_claude_env()` のホワイトリスト（パス、ロケール、プロキシ、`CLAUDE_*`、Anthropic／Bedrock／Vertex の ADC 関連）だけを渡します。認証情報はローカルの `~/.aws` と ADC のみで、他社の API キーなど無関係な環境変数は Claude Code に渡しません。
+
 ### llama.cpp（ローカル）
 
 1. llama-server でモデルを起動します。例：
@@ -54,12 +56,16 @@ LM Studio や Ollama も OpenAI 互換です。「OpenAI 互換サービスを�
 | AI 実行環境 | Claude Code、DeepSeek、llama.cpp、または独自の OpenAI 互換サービス |
 | claude の実行ファイルのパス | 空欄なら自動で探します。見つからないときは完全なパスを入力します（例：`C:\Users\you\.local\bin\claude.exe`） |
 | モデル | Claude Code は空欄で既定、`opus` や `sonnet` も指定できます |
-| 権限モード | 既定は `acceptEdits`。本のフォルダ内のファイルを Claude が読み書きできます |
+| 権限モード | 既定は `default`。`allowed_tools` は既定で `Skill` のみで Bash を含みません。Bash を許可しない場合は起動引数に `--disallowedTools Bash` を付けます。API から Bash を許すには `allow_bash_explicit` が必要です |
 | 執筆前の照合、章カードの自動照合 | それぞれ個別にオフにできます |
-| アラートのしきい値 | 何章たつと伏線や人物を休眠中とするか（名前に「名無し」や「一回きり」を含む人物は対象外で、休眠中の人物は展開できる一行にまとめられます） |
+| アラートのしきい値 | 伏線が何章現れなければ知らせるか（既定 20。知らせるだけで執筆は止めません。「回収予定」は空欄でも可）、人物が何章登場しなければ知らせるか（既定 15）（名前に「名無し」や「一回きり」を含む人物は対象外で、休眠中の人物は展開できる一行にまとめられます） |
 | サービス | ポート番号、「サービスを再起動」ボタン |
 
 ポートを変えたとき、プログラムのファイルを更新したとき、サービスの調子が悪いときは、設定ページで「サービスを再起動」を押します。ページは自動で再接続します（ポートを変えた場合は新しいアドレスへ移動します）。タスクの実行中は再起動できません。
+
+## ネットワークとローカルの境界
+
+ワークベンチは本機の loopback（127.0.0.1／localhost／::1）だけにバインドし、本機からの接続だけを受け付けます。`0.0.0.0` へのバインドや LAN への公開には対応しません。設定ファイルの `allowed_hosts` も外部ホストを開かず、ローカル Host のみです。すべてのリクエストで LocalGuard が Host を検証し、変更系のエンドポイントではさらに `Sec-Fetch-Site`／`Origin` とページのトークンを検証します。
 
 ## プロジェクトが「書き込みを制限される」作業領域にある場合
 

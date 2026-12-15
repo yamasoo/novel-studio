@@ -1588,7 +1588,7 @@ const Panel = {
     el.replaceChildren(
       FE.h("div", { class: "row", style: "margin-bottom:8px" },
         FE.h("b", {}, a.label), FE.h("span", { class: "grow" }),
-        FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+        FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
       ...(id === "chapter_cards" ? [FE.h("div", { id: "pf-preflight" })] : []),
       ...fields,
       ...(STEP_OF_ACTION[id] ? [FE.h("label", { class: "f" },
@@ -1743,7 +1743,7 @@ const Panel = {
     const kids = [
       FE.h("div", { class: "row" },
         FE.h("b", {}, "開書完成"), FE.h("span", { class: "grow" }),
-        FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+        FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
       FE.h("div", { style: "margin-top:8px" }, FE.h("b", {}, "已建立")),
     ].concat(created, pending, defaults);
     if (rep.claude_mode) {
@@ -1776,7 +1776,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "卷綱草稿已產生（尚未生效）"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未成為正式卷綱，請到大綱頁按「採用」，後續排章綱才讀得到。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),
@@ -1793,7 +1793,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "全書大綱已完成"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "可到大綱頁核對剛寫入的內容；若要開始規劃第一卷，請直接按「開新卷」。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),
@@ -1814,7 +1814,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "名詞表整理草稿已產生"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未寫入正式設定集，核對後按「採用」才會生效（同名檔案會先備份）。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),

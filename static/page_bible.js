@@ -480,7 +480,16 @@
     const pick = ENT_TABS.includes(t);
     const head = [h("div", { class: "muted small ef-count" }, `顯示 ${shown.length} / ${list.length}`)];
     if (pick) head.push(bulkBar(t, list, refresh), h("div", { id: "ef-batch-status" }));
-    if (!list.length) return h("div", {}, head, h("div", { class: "muted" }, "這裡還是空的。"));
+    if (!list.length) {
+      return h("div", {}, head,
+        h("div", { class: "muted" }, "這裡還是空的。"),
+        pick
+          ? h("button", {
+            class: "sm primary", type: "button", style: "margin-top:8px",
+            onclick: () => Panel.openForm("bible_from_outline", {}),
+          }, "✨ 生成設定")
+          : null);
+    }
     if (!shown.length) return h("div", {}, head, h("div", { class: "muted" }, "沒有符合條件的項目。"));
     if (f.group && t !== "factions") {
       const keyOf = (e) => (t === "characters" ? (e.role || "未設定") : (e.category || "未分類"));
@@ -685,7 +694,7 @@
         : h("div", { class: "muted" },
           "這本書還沒有章節結構。",
           h("br"),
-          h("a", { href: "#/shared?t=structures" }, "到共用庫套用一個 →"))),
+          h("a", { class: "btn sm", style: "margin-top:6px", href: "#/shared?t=structures" }, "到共用庫套用一個 →"))),
       h("div", {}, actions,
         file ? docEl : h("div", { class: "card empty" },
           h("div", { class: "big" }, "✦"),
@@ -853,7 +862,14 @@
               class: "sm primary", style: "margin-top:8px",
               onclick: () => FE.go("#/b/" + enc(S.book) + "/reverse"),
             }, "去核對 →"))
-          : h("div", { class: "muted" }, "這裡還是空的。"));
+          : t === "drafts"
+            ? h("div", { class: "card", style: "margin:0;padding:12px 14px" },
+              h("div", { class: "muted small" }, "還沒有草稿。"),
+              h("button", {
+                class: "sm primary", style: "margin-top:8px",
+                onclick: () => Panel.openForm("setup_new"),
+              }, "開始開書訪談"))
+            : h("div", { class: "muted" }, "這裡還是空的。"));
     }
 
     let rightNode;

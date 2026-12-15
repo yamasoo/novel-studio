@@ -113,6 +113,7 @@
     };
     const filter = h("input", {
       type: "search", "data-i18n-skip": "",
+      "aria-label": FE.t("篩選備份"),
       placeholder: FE.t("篩選：檔名、標籤或原檔路徑"),
       oninput: (e) => { q = (e.target.value || "").trim().toLowerCase(); draw(); },
     });

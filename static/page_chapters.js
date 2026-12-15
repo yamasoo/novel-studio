@@ -226,8 +226,8 @@
     const btnPickCand = h("button", { class: "sm", type: "button" }, "全選候選稿");
     const btnApprove = h("button", { class: "sm", type: "button", disabled: true, title: "把勾選章節的章綱標為已確認" }, "核可章綱");
     const btnClear = h("button", { class: "sm", type: "button", disabled: true }, "清除");
-    const btnList = h("button", { type: "button", title: "列表檢視" }, "☰ 列表");
-    const btnCard = h("button", { type: "button", title: "卡片檢視（顯示章節選定封面圖）" }, "▦ 卡片");
+    const btnList = h("button", { type: "button", title: "列表檢視", "aria-pressed": viewMode === "list" ? "true" : "false" }, "☰ 列表");
+    const btnCard = h("button", { type: "button", title: "卡片檢視（顯示章節選定封面圖）", "aria-pressed": viewMode === "card" ? "true" : "false" }, "▦ 卡片");
     const btnToggleAllVol = h("button", { class: "sm ghost", type: "button" }, "全部展開");
     const byVolChk = h("input", { type: "checkbox", checked: byVol });
     const contentHost = h("div", { id: "ch-content-host" });
@@ -255,6 +255,8 @@
       btnPickCand.disabled = busy || !chs.some((c) => c.candidate_file);
       btnList.classList.toggle("active", viewMode === "list");
       btnCard.classList.toggle("active", viewMode === "card");
+      btnList.setAttribute("aria-pressed", viewMode === "list" ? "true" : "false");
+      btnCard.setAttribute("aria-pressed", viewMode === "card" ? "true" : "false");
       if (volGroups) {
         const anyCol = volGroups.some((g) => volCollapsed[g.key]);
         btnToggleAllVol.textContent = anyCol ? "全部展開" : "全部折疊";

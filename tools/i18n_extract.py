@@ -115,7 +115,9 @@ def fold_units(src, unit="字"):
 
 
 # ---------------------------------------------------------------- 後端（Python）
-PY_FILES = ["app.py"] + sorted(os.path.relpath(p, ROOT).replace("\\", "/") for p in glob.glob(os.path.join(ROOT, "studio", "*.py")))
+PY_FILES = (["app.py"]
+            + sorted(os.path.relpath(p, ROOT).replace("\\", "/") for p in glob.glob(os.path.join(ROOT, "studio", "*.py")))
+            + sorted(os.path.relpath(p, ROOT).replace("\\", "/") for p in glob.glob(os.path.join(ROOT, "studio", "routers", "*.py"))))
 EMIT_KINDS = {"log", "error", "start", "cancelled"}
 _PCT = re.compile(r"%[-+ #0]*(?:\d+|\*)?(?:\.\d+)?[sdrfiu]")
 _BRACE = re.compile(r"\{[A-Za-z_0-9\.\[\]]*(?:![rs])?(?::[^{}]*)?\}")

@@ -67,7 +67,7 @@ def find_claude(cmd=None):
 
 
 # 由工作台自己編排、每一步只要 Claude 回一段文字的動作（例如從正文建立設定）
-NATIVE_WITH_CLAUDE = ("reverse", "glossary_org")
+NATIVE_WITH_CLAUDE = ("reverse", "glossary_org", "doc_revise_batch")
 
 
 def _doc_snapshot(book_dir):

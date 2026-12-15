@@ -80,6 +80,101 @@
       c.orphan_card ? orphanRemoveBtnNode(c) : null);
   }
 
+  const CARD_REL_RE = /^outline\/chapters\/ch-(\d+)\.md$/;
+
+  function cardRevMeta(x) {
+    const m = CARD_REL_RE.exec(x.rel || "");
+    return m ? { rel: x.rel, no: parseInt(m[1], 10) } : null;
+  }
+
+  // 逐章看差異、套用修訂（修訂草稿存在 .studio/revisions/docs/，原檔還沒被改動）。
+  async function revisionsModal(rels) {
+    if (!rels.length) { FE.toast("目前沒有待確認的章綱修訂草稿", "warn"); return; }
+    const items = rels.map((rel) => ({ rel, no: parseInt(CARD_REL_RE.exec(rel)[1], 10) }));
+    const showOne = (rel, no) => {
+      const box = h("div", {});
+      let close = null;
+      close = FE.modal({
+        title: `章綱修訂：第${no}章`,
+        wide: true,
+        body: box,
+        foot: () => [h("span", { class: "grow" }),
+          h("button", { class: "btn", type: "button", onclick: () => { if (close) close(); } }, "關閉")],
+      });
+      NSRevision.show(box, rel, { onDone: () => { if (close) close(); FE.route(); } });
+    };
+    FE.modal({
+      title: `章綱修訂草稿（${items.length} 份）`,
+      wide: true,
+      body: [
+        h("p", { class: "muted small" }, "每章一份修訂草稿，原檔還沒被改動。點「看差異」逐段選擇要保留原文或採用修訂，再按「套用」；套用後章綱會回到草稿狀態，請記得再按「核可章綱」。"),
+        ...items.map((it) => h("div", { class: "row", style: "gap:8px;align-items:center;padding:4px 0" },
+          h("span", {}, `第${it.no}章`),
+          h("span", { class: "grow" }),
+          h("button", { class: "sm primary", type: "button", onclick: () => showOne(it.rel, it.no) }, "看差異"))),
+      ],
+      foot: (done) => [h("span", { class: "grow" }),
+        h("button", { class: "btn btn-primary", type: "button", onclick: () => done(true) }, "知道了")],
+    });
+  }
+
+  // 列出待確認的章綱修訂（noses 有給就只列這幾個章號；null＝全部章綱修訂）。
+  async function openCardRevisions(noses) {
+    let pending = [];
+    try { pending = ((await FE.api(B("/doc-revision"))).pending) || []; } catch (e) { FE.fail(e); return; }
+    const want = noses ? new Set(noses.map((n) => String(n))) : null;
+    const rels = pending.map((x) => cardRevMeta(x)).filter((x) => x && (!want || want.has(String(x.no)))).map((x) => x.rel);
+    await revisionsModal(rels);
+  }
+
+  // 批次修訂章綱：選章 → （可只挑上游已變更的）→ 產生每章一份修訂草稿 → 逐章看差異套用。
+  function reviseCardsDialog(cards) {
+    if (!cards.length) { FE.toast("勾選的章節裡沒有章綱可以修訂", "warn"); return; }
+    const stale = cards.filter((c) => c.card_stale);
+    const staleN = stale.map((c) => c.no).join("、");
+    const noteArea = h("textarea", { rows: 3, placeholder: "想怎麼改（選填，套用到這次選的章節）：例如 依新設定調整出場角色與伏筆操作" });
+    const onlyChk = h("input", { type: "checkbox", checked: stale.length > 0 });
+    const go = h("button", { class: "btn btn-primary", type: "button" }, "開始修訂");
+    const close = FE.modal({
+      title: "✨ 修訂章綱（批次）",
+      body: [
+        h("p", { class: "muted small" }, `已選 ${cards.length} 章（第 ${cards.map((c) => c.no).join("、")} 章）。AI 只會依目前的故事核心／全書大綱／卷綱／設定產生每章一份修訂草稿，原檔不會被改動；完成後再逐章看差異、選擇要保留的段落套用。`),
+        stale.length
+          ? h("div", { class: "alert warn", style: "margin:6px 0" },
+            h("span", { class: "t" }, `其中 ${stale.length} 章的章綱顯示「上游已變更」（第 ${staleN} 章）。`),
+            h("label", { class: "row small", style: "gap:5px;cursor:pointer;user-select:none;margin-left:8px" }, onlyChk, `只修訂「上游已變更」的章節（${stale.length} 章）`))
+          : null,
+        !stale.length && cards.some((c) => !c.card_stale)
+          ? h("p", { class: "muted small" }, "選中的章綱目前都沒有「上游已變更」；需要的話仍可批次修訂。")
+          : null,
+        h("label", { class: "f" }, h("span", {}, "想怎麼改（選填）"), noteArea),
+      ],
+      foot: () => [h("span", { class: "grow" }),
+        h("button", { class: "btn", type: "button", onclick: () => close() }, "取消"), go],
+    });
+    go.onclick = async () => {
+      const onlyStale = stale.length > 0 && onlyChk.checked;
+      const nos = (onlyStale ? stale : cards).map((c) => c.no);
+      go.disabled = true;
+      try {
+        const job = await FE.api(B("/jobs"), {
+          method: "POST",
+          body: { action: "doc_revise_batch", params: { noses: nos, notes: (noteArea.value || "").trim(), only_stale: onlyStale }, provider: Panel.prov() },
+        });
+        close();
+        Panel.attach(job);
+        Panel.toggle(true);
+        if (FE.jobs && FE.jobs.onend) {
+          const off = FE.jobs.onend((j) => {
+            if (!j || j.id !== job.id) return;
+            if (typeof off === "function") off();
+            if (j.status === "done") openCardRevisions(nos);
+          });
+        }
+      } catch (e) { go.disabled = false; FE.fail(e); }
+    };
+  }
+
   function chapterRow(c, wu, selected, onToggle) {
     const chk = h("input", {
       type: "checkbox",
@@ -177,9 +272,10 @@
   }
 
   async function render(ctx) {
-    const [chs, volData] = await Promise.all([
+    const [chs, volData, docRevs] = await Promise.all([
       FE.api(B("/chapters"), { signal: ctx.signal }),
       FE.api(B("/volumes"), { signal: ctx.signal }).catch(() => ({ volumes: [] })),
+      FE.api(B("/doc-revision"), { signal: ctx.signal }).catch(() => ({ pending: [] })),
     ]);
     const wu = unitOfBook();
     const nextNo = chs.length ? Math.max(...chs.map((c) => c.no)) + 1 : 1;
@@ -225,6 +321,15 @@
     const btnDiscard = h("button", { class: "sm danger", type: "button", disabled: true }, "捨棄");
     const btnPickCand = h("button", { class: "sm", type: "button" }, "全選候選稿");
     const btnApprove = h("button", { class: "sm", type: "button", disabled: true, title: "把勾選章節的章綱標為已確認" }, "核可章綱");
+    const btnRevise = h("button", { class: "sm ai", type: "button", disabled: true, title: "對勾選的章節批次修訂章綱（上游已變更時特別好用）：先產生每章一份修訂草稿，看過差異再套用" }, "✨ 修訂章綱");
+    const btnPendingRev = h("button", { class: "sm", type: "button", hidden: true, title: "看目前待確認的章綱修訂草稿" }, "修訂草稿");
+    {
+      const pendingCards = ((docRevs && docRevs.pending) || []).filter((x) => CARD_REL_RE.test(x.rel || ""));
+      if (pendingCards.length) {
+        btnPendingRev.hidden = false;
+        btnPendingRev.textContent = `修訂草稿（${pendingCards.length}）`;
+      }
+    }
     const btnClear = h("button", { class: "sm", type: "button", disabled: true }, "清除");
     const btnList = h("button", { type: "button", title: "列表檢視", "aria-pressed": viewMode === "list" ? "true" : "false" }, "☰ 列表");
     const btnCard = h("button", { type: "button", title: "卡片檢視（顯示章節選定封面圖）", "aria-pressed": viewMode === "card" ? "true" : "false" }, "▦ 卡片");
@@ -252,6 +357,7 @@
       btnDiscard.disabled = busy || candCount === 0;
       btnClear.disabled = busy || n === 0;
       btnApprove.disabled = busy || n === 0;
+      btnRevise.disabled = busy || !list.some((c) => c.card_file);
       btnPickCand.disabled = busy || !chs.some((c) => c.candidate_file);
       btnList.classList.toggle("active", viewMode === "list");
       btnCard.classList.toggle("active", viewMode === "card");
@@ -435,6 +541,8 @@
       if (!targets.length) return FE.toast("勾選的章節裡沒有章綱可以核可", "warn");
       approveCards(targets.map((c) => c.no), null);
     };
+    btnRevise.onclick = () => reviseCardsDialog(selectedList().filter((c) => c.card_file));
+    btnPendingRev.onclick = () => openCardRevisions(null);
     btnClear.onclick = () => {
       selected.clear();
       drawRows();
@@ -720,6 +828,8 @@
               buildQuickPickSelect(chs, "全書", true),
               btnPickCand,
               btnApprove,
+              btnRevise,
+              btnPendingRev,
               btnClear,
               volGroups
                 ? [

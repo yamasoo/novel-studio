@@ -694,3 +694,13 @@ T.update({
         "the original or use the revision, then press Apply."
     ),
 })
+
+# ---- Batch chapter-card revision (doc_revise_batch) ----
+T.update({
+    "task_card_revise": (
+        "[Task] Below is the current chapter card for chapter {n}, together with the latest upstream material "
+        "(story core, book outline, volume outline, settings). Revise this chapter's card according to the author's request "
+        "and the latest upstream, and output the complete revised card (including frontmatter; keep the existing ## headings "
+        "and leave everything not covered unchanged). If you add a report, put it after <<<匯報>>>. {note}"
+    ),
+})

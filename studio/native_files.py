@@ -1079,6 +1079,104 @@ def run_doc_revise(c, p, system):
         rel, n, prompts.cur()["doc_revise_ready"], report or "")
 
 
+def spec_card_revise(c, p):
+    """批次修訂章綱用：一份章綱＋最新上游資料（故事核心／全書大綱／所屬卷綱／設定／合約）。"""
+    no = int(p.get("chapter") or 0)
+    rel, card = context.card_text(c.book, no)
+    if not rel or not card.strip():
+        raise project.ProjectError("第%d章沒有章綱" % no)
+    P = prompts.cur()
+    pk = _pack(c)
+    pk.add(0, "要修訂的章綱（%s）" % rel, card)
+    target_vol, _other = _volume_outline_texts(c, no, no)
+    if target_vol:
+        pk.add(0, "所屬卷綱（最新）", target_vol)
+    ct = contract_text(c)
+    if ct:
+        pk.add(0, "續寫合約（不可變更事實、卷末承諾）", ct)
+    pk.add(1, "全書大綱（最新）", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
+    pk.add(1, "故事核心（最新）", context.body(context.read(c.book, layout.STORY_CORE)))
+    pk.add(1, "設定索引（角色／勢力／世界觀）", entity_index(c.book))
+    if no > 1:
+        _, prev = context.card_text(c.book, no - 1)
+        if prev:
+            pk.add(1, "前一章（第%d章）章綱" % (no - 1), context.body(prev))
+    scope = target_vol or ""
+    due_fs = context.due_foreshadow_brief(c.book, no, no)
+    if due_fs:
+        pk.add(1, P["due_fs_head"], due_fs)
+    pk.add(2, "伏筆總表", context.foreshadow_for(c.book, scope, no, no, pk=pk))
+    pk.add(2, "名詞表", context.glossary_for(c.book, scope, pk=pk))
+    cat = shared.book_structure_catalog(c.book)
+    if cat:
+        pk.add(2, "本書可用的章節結構（章綱 frontmatter 的 structure 欄位）", cat)
+    pk.add(2, "字數與情節點建議", _card_length_guidance(c.book))
+    pk.add(3, "狀態卡", context.body(context.read(c.book, layout.STATE_CARD)))
+    add_book_core(pk, c, light=True)
+    note = str(p.get("notes") or "").strip()
+    task = P["task_card_revise"].format(n=no, note=(P["author_req"] + note) if note else "")
+    return "修訂章綱 第%d章" % no, task, pk, False
+
+
+def run_doc_revise_batch(c, p, system):
+    """批次修訂章綱：對每個選中且有章綱的章節產生一份修訂草稿（原檔不動；逐章看差異後再套用）。"""
+    from . import runner as runner_mod
+    p = dict(p or {})
+    raw = p.get("noses")
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise project.ProjectError("請先勾選要修訂的章節")
+    try:
+        nos = sorted({int(x) for x in raw if int(x) > 0})
+    except (TypeError, ValueError):
+        raise project.ProjectError("章號清單格式錯誤")
+    notes = str(p.get("notes") or "").strip()
+    only_stale = bool(p.get("only_stale"))
+    idx = upstream.Index(c.book)
+    todo, skipped = [], []
+    for no in nos:
+        rel, text = context.card_text(c.book, no)
+        if not rel or not text.strip():
+            skipped.append((no, "no_card"))
+            continue
+        if only_stale:
+            chk = idx.check(rel)
+            if not (chk and chk["stale"]):
+                skipped.append((no, "not_stale"))
+                continue
+        todo.append((no, rel))
+    if not todo:
+        c.job.result = ("選的章節裡沒有「上游已變更」的章綱。" if only_stale else "選的章節沒有可以修訂的章綱。")
+        return
+    done, failed = [], []
+    for i, (no, rel) in enumerate(todo, 1):
+        if getattr(c.job, "status", "running") != "running":
+            raise runner_mod.JobStopped()
+        c.job.emit("log", text="修訂章綱（%d/%d）：第%d章" % (i, len(todo), no))
+        try:
+            base = project.read_text(layout.path(c.book, rel))
+            pp = dict(p, chapter=no)
+            label, task, pk, _ = spec_card_revise(c, pp)
+            _msgs, out = _call_spec_once(c, pp, label, task, pk, system, confirm=False)
+            new_text, report = _doc_revision_output(out, rel)
+            rec = revision.save_doc_revision(c.book, rel, base, new_text, notes, report, c.prov.get("id"))
+            n = sum(1 for b in revision.diff_blocks_full(base, rec["new_text"]) if b["type"] == "change")
+            done.append((no, n))
+        except runner_mod.JobStopped:
+            raise
+        except Exception as e:
+            failed.append((no, str(e)))
+            c.job.emit("log", text="第%d章修訂失敗：%s" % (no, e))
+    lines = []
+    if done:
+        lines.append("**章綱修訂草稿好了**：%d 章（原檔沒有被改動）。請逐章看差異、選要保留的段落，再按「套用」。" % len(done))
+        lines.append("\n".join("- 第%d章：%d 處變更" % (no, n) for no, n in done))
+    if skipped:
+        lines.append("略過：" + "、".join("第%d章（%s）" % (no, "沒有章綱" if why == "no_card" else "上游沒有變更") for no, why in skipped))
+    if failed:
+        lines.append("失敗：" + "、".join("第%d章（%s）" % (no, err) for no, err in failed))
+    c.job.result = "\n\n".join(lines)
+
+
 def run_chapter_cards(c, p, system):
     """連續排章綱：超過單次安全上限時自動分批生成、每批重建捲動上下文並即時落盤，
     若單批仍被截斷或漏章則自動縮小批次續排。"""

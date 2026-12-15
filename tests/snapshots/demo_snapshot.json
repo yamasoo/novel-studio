@@ -1658,6 +1658,20 @@
     {
      "fields": [
       {
+       "key": "notes",
+       "label": "想改什麼（選填）",
+       "type": "textarea"
+      }
+     ],
+     "group": "規劃",
+     "hidden": true,
+     "id": "doc_revise_batch",
+     "label": "修訂章綱（批次）",
+     "native": false
+    },
+    {
+     "fields": [
+      {
        "key": "from",
        "label": "從第幾章",
        "type": "number"

@@ -56,6 +56,10 @@ ACTIONS = {
         "group": "規劃", "label": "修訂文件", "hidden": True,
         "fields": [{"key": "notes", "label": "想改什麼（選填）", "type": "textarea"}],
     },
+    "doc_revise_batch": {
+        "group": "規劃", "label": "修訂章綱（批次）", "hidden": True,
+        "fields": [{"key": "notes", "label": "想改什麼（選填）", "type": "textarea"}],
+    },
     "chapter_cards": {
         "group": "規劃", "label": "排章綱（自訂範圍）",
         "fields": [{"key": "from", "label": "從第幾章", "type": "number"},
@@ -196,6 +200,8 @@ def build(action, p, book_name, lang="zh-TW"):
         return ("修訂文件：%s" % rel.rsplit("/", 1)[-1],
                 tpl("claude_doc_revise_at", rel=rel, draft=draft,
                     note=(P["author_req"] + notes) if notes else ""))
+    if action == "doc_revise_batch":
+        return ("修訂章綱（批次）", "（由工作台組裝）")
     if action == "chapter_cards":
         a, b = _r(p.get("from") or 1, p.get("to"))
         if p.get("auto"):   # 整章自動流程：不先給總覽，直接寫入

@@ -166,7 +166,7 @@ def _filled(text, min_chars):
     return _real_chars(body) >= min_chars
 
 
-def _doc_done(book_dir, rel, legacy_min, step_id=None):
+def _doc_done(book_dir, rel, legacy_min, step_id=None, chs=None):
     """文件步驟完成判定（2A）：明確 status 優先，不以字數倒退；舊書相容過渡。"""
     text = _read(book_dir, rel)
     if text is None:
@@ -180,7 +180,7 @@ def _doc_done(book_dir, rel, legacy_min, step_id=None):
     if st == "approved":
         return chars >= 10
     if st == "draft":
-        if prog is None and _has_text(book_dir):
+        if prog is None and _has_text(book_dir, chs):
             return chars >= legacy_min
         return False
     return chars >= legacy_min
@@ -229,22 +229,23 @@ def settings_state(book_dir):
     }
 
 
-def _volume_step_done(book_dir):
+def _volume_step_done(book_dir, chs=None):
     """正式卷綱完成判定：支援自命名卷綱（透過 volume.list_volumes）與明確狀態。"""
     for v in volume.list_volumes(book_dir):
-        if _doc_done(book_dir, v["rel"], 120, step_id="volume"):
+        if _doc_done(book_dir, v["rel"], 120, step_id="volume", chs=chs):
             return True
     return False
 
 
-def _cards_step_done(book_dir):
+def _cards_step_done(book_dir, chs=None):
     """前 10 章章綱：≥ 10 個章綱檔，或**第一卷的章節範圍已經排滿章綱**。
 
     第二個條件是給「第一卷不到 10 章」的書：不然 6 章一卷的書永遠過不了這一步，
     卡在「排第 1–10 章章綱」而寫不了第 1 章。
     """
     d = os.path.join(book_dir, *CARD_DIR.split("/"))
-    have = {c["no"] for c in project.scan_chapters(book_dir) if c.get("card_file")}
+    chs = project.scan_chapters(book_dir) if chs is None else chs
+    have = {c["no"] for c in chs if c.get("card_file")}
     if os.path.isdir(d) and len([f for f in os.listdir(d) if f.endswith(".md")]) >= DEFAULT_VOLUME_LEN:
         return True
     if not have:
@@ -255,28 +256,29 @@ def _cards_step_done(book_dir):
     return False
 
 
-def _step_done(book_dir, step_id):
+def _step_done(book_dir, step_id, chs=None):
     if step_id == "setup":
         return project.is_book(book_dir)
     if step_id == "concept":
-        return _doc_done(book_dir, CORE, 120, step_id="concept")
+        return _doc_done(book_dir, CORE, 120, step_id="concept", chs=chs)
     if step_id == "master":
-        return _doc_done(book_dir, MASTER, 500, step_id="master")
+        return _doc_done(book_dir, MASTER, 500, step_id="master", chs=chs)
     if step_id == "volume":
-        return _volume_step_done(book_dir)
+        return _volume_step_done(book_dir, chs)
     if step_id == "settings":
         return settings_state(book_dir)["done"]
     if step_id == "cards":
-        return _cards_step_done(book_dir)
+        return _cards_step_done(book_dir, chs)
     return False
 
 
-def steps(book_dir):
+def steps(book_dir, chs=None):
     """六步的完成狀態；current＝第一個還沒完成的步驟。"""
+    chs = project.scan_chapters(book_dir) if chs is None else chs
     out = []
     current = None
     for s in STEPS:
-        done = _step_done(book_dir, s["id"])
+        done = _step_done(book_dir, s["id"], chs)
         if not done and current is None:
             current = s["id"]
         out.append({"id": s["id"], "label": s["label"], "done": done})
@@ -285,19 +287,20 @@ def steps(book_dir):
     return out
 
 
-def _has_text(book_dir):
+def _has_text(book_dir, chs=None):
     """這本書有沒有正文了（有的話初始設定不擋寫作）。"""
-    return any(c.get("text_file") for c in project.scan_chapters(book_dir))
+    chs = project.scan_chapters(book_dir) if chs is None else chs
+    return any(c.get("text_file") for c in chs)
 
 
-def volume_state(book_dir):
+def volume_state(book_dir, chs=None):
     """這一卷的範圍與進度：範圍來自正式卷綱的「章節範圍」，沒有卷綱就是單卷。
 
     回傳 lo/hi（章節範圍）、total（這一卷幾章）、written（已寫幾章）、planned（有章綱幾章）、
     missing_cards（還缺幾章章綱）、full（寫滿了沒）、no/name/rel（卷號、卷名、卷綱相對路徑）。
     單卷模式 no=0、rel=""、name=""，full 一律 False（沒有界線就沒有「寫滿」）。
     """
-    chs = project.scan_chapters(book_dir)
+    chs = project.scan_chapters(book_dir) if chs is None else chs
     written = sorted(c["no"] for c in chs if c.get("text_file"))
     planned = sorted(c["no"] for c in chs if c.get("card_file"))
     next_no = (written[-1] + 1) if written else ((planned[-1] + 1) if planned else 1)
@@ -352,9 +355,9 @@ def _volume_checked(book_dir, vol):
     return False
 
 
-def _pending_candidate_step(book_dir):
+def _pending_candidate_step(book_dir, chs=None):
     """若已有未採用候選稿（candidates/），優先引導作者審閱，避免主按鈕直接重寫覆蓋（P0-1）。"""
-    chs = project.scan_chapters(book_dir)
+    chs = project.scan_chapters(book_dir) if chs is None else chs
     unwritten = sorted(c["no"] for c in chs if c.get("candidate_file") and not c.get("text_file"))
     any_cand = unwritten or sorted(c["no"] for c in chs if c.get("candidate_file"))
     if not any_cand:
@@ -384,13 +387,13 @@ def _volume_adopt_step(draft):
     }
 
 
-def _plain_write_next(book_dir):
+def _plain_write_next(book_dir, chs=None):
     """舊書（已經有正文）而且沒有正式卷綱：先認候選稿，沒有再沿用「寫第 N 章」。"""
-    cand = _pending_candidate_step(book_dir)
+    chs = project.scan_chapters(book_dir) if chs is None else chs
+    cand = _pending_candidate_step(book_dir, chs)
     if cand:
         return cand
     nxt = dict(WRITE_STEP)
-    chs = project.scan_chapters(book_dir)
     written = [c["no"] for c in chs if c.get("text_file")]
     if written:
         nxt["prefill"] = {"from": max(written) + 1, "to": max(written) + 1}
@@ -398,14 +401,15 @@ def _plain_write_next(book_dir):
     return nxt
 
 
-def _volume_next(book_dir):
+def _volume_next(book_dir, chs=None):
     """六步之後的下一步：候選稿 → 卷末體檢 → 下一卷卷綱（含草稿採用）→ 排章綱 → 寫第 N 章。"""
-    cand = _pending_candidate_step(book_dir)
+    chs = project.scan_chapters(book_dir) if chs is None else chs
+    cand = _pending_candidate_step(book_dir, chs)
     if cand:
         return cand
-    vol = volume_state(book_dir)
-    if vol["mode"] != "卷綱" and _has_text(book_dir):
-        return _plain_write_next(book_dir)
+    vol = volume_state(book_dir, chs)
+    if vol["mode"] != "卷綱" and _has_text(book_dir, chs):
+        return _plain_write_next(book_dir, chs)
     if vol["full"] and not _volume_checked(book_dir, vol):
         return {"id": "volume_end", "label": "卷末體檢（第%d–%d章）" % (vol["lo"], vol["hi"]),
                 "action": None, "go": "/drift?from=%d&to=%d" % (vol["lo"], vol["hi"]),
@@ -420,7 +424,6 @@ def _volume_next(book_dir):
         return {"id": "volume_next", "label": "第%d卷卷綱" % no,
                 "action": "volume_draft", "prefill": {"volume": no, "from": start, "to": start + span - 1},
                 "desc": "上一卷寫滿了。先把第%d卷的卷綱定下來（第%d 章起），再排這一卷的章綱。" % (no, start)}
-    chs = project.scan_chapters(book_dir)
     have = {c["no"] for c in chs if c.get("card_file") or c.get("text_file")}
     written = {c["no"] for c in chs if c.get("text_file")}
     gap = [n for n in range(vol["lo"], vol["hi"] + 1) if n not in have]
@@ -439,16 +442,17 @@ def _volume_next(book_dir):
     return nxt
 
 
-def next_step(book_dir):
+def next_step(book_dir, chs=None):
     """下一步：第一個沒完成的步驟（含待採用的卷綱／設定草稿）；六步完成後交給卷層（含候選稿審閱）。
 
     已經有正文的書（舊書）不讓「初始設定」擋路：那一步只在還沒開始寫的書上排隊。
     """
-    writing = _has_text(book_dir)
+    chs = project.scan_chapters(book_dir) if chs is None else chs
+    writing = _has_text(book_dir, chs)
     for s in STEPS:
         if s["id"] == "settings" and writing:
             continue
-        if not _step_done(book_dir, s["id"]):
+        if not _step_done(book_dir, s["id"], chs):
             if s["id"] == "volume":
                 v_drafts = volume.drafts(book_dir)
                 if v_drafts:
@@ -465,7 +469,7 @@ def next_step(book_dir):
                         "desc": "已有 %d 份設定草稿等你確認；轉為正式後就能依正式角色排章綱。" % st["drafts"],
                     }
             return dict(s)
-    return _volume_next(book_dir)
+    return _volume_next(book_dir, chs)
 
 
 def _had_setup_job(book_dir):
@@ -535,8 +539,9 @@ def _file_row(book_dir, rel, label):
     return {"path": rel, "label": label, "exists": True, "ok": ok, "chars": chars, "note": note}
 
 
-def report(book_dir, meta=None):
+def report(book_dir, meta=None, chs=None):
     """開書報告：程式檢查的三份檔案 ＋ 作者選擇「跳過，你決定」的題目 ＋ 下一步。"""
+    chs = project.scan_chapters(book_dir) if chs is None else chs
     params = (meta or {}).get("params") or {}
     answers = params.get("answers") or {}
     files = [_file_row(book_dir, "CLAUDE.md", "本書規則"),
@@ -549,8 +554,8 @@ def report(book_dir, meta=None):
         "created": [f["path"] for f in files if f["ok"]],
         "pending": pending,
         "defaults": defaults,
-        "next": next_step(book_dir),
-        "steps": steps(book_dir),
+        "next": next_step(book_dir, chs),
+        "steps": steps(book_dir, chs),
     }
 
 

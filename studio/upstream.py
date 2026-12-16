@@ -61,16 +61,24 @@ def settings_files(book_dir):
     return out
 
 
+def _volume_range(book_dir, rel):
+    """正式卷綱的章節範圍 (lo, hi)；讀不到或沒範圍就回 None。"""
+    import re
+    try:
+        fm, _ = project.split_frontmatter(project.read_text(layout.path(book_dir, rel)))
+    except OSError:
+        return None
+    nums = [int(x) for x in re.findall(r"\d+", str(fm.get("chapter_range") or ""))]
+    if len(nums) < 2:
+        return None
+    return nums[0], nums[-1]
+
+
 def _own_volume(book_dir, no):
     """這一章屬於哪一份正式卷綱（範圍 [lo,hi] 有含 no 的第一份；不看 kind）。不呼叫 volume.py 以避免循環。"""
-    import re
     for rel in volumes(book_dir):
-        try:
-            fm, _ = project.split_frontmatter(project.read_text(layout.path(book_dir, rel)))
-        except OSError:
-            continue
-        nums = [int(x) for x in re.findall(r"\d+", str(fm.get("chapter_range") or ""))]
-        if len(nums) >= 2 and nums[0] <= int(no) <= nums[-1]:
+        rng = _volume_range(book_dir, rel)
+        if rng and rng[0] <= int(no) <= rng[1]:
             return rel
     return None
 
@@ -122,13 +130,86 @@ class Index:
     def __init__(self, book_dir):
         self.book_dir = book_dir
         self._d = {}
+        self._dsrc = {}       # 來源清單 → 雜湊（同一卷的章綱共用同一份來源）
+        self._blob = {}       # 來源檔內容（同一份請求只讀一次）
+        self._rels = {}       # 下游檔 → 來源清單
+        self._vols = None     # 正式卷綱清單
+        self._vrange = {}     # 卷綱 → (lo, hi)
+        self._settings = None
+
+    def _volume_list(self):
+        if self._vols is None:
+            self._vols = volumes(self.book_dir)
+        return self._vols
+
+    def _volume_bounds(self, rel):
+        if rel not in self._vrange:
+            self._vrange[rel] = _volume_range(self.book_dir, rel)
+        return self._vrange[rel]
+
+    def _own(self, no):
+        for rel in self._volume_list():
+            rng = self._volume_bounds(rel)
+            if rng and rng[0] <= int(no) <= rng[1]:
+                return rel
+        return None
+
+    def _settings_list(self):
+        if self._settings is None:
+            self._settings = settings_files(self.book_dir)
+        return self._settings
+
+    def _blob_of(self, rel):
+        if rel not in self._blob:
+            try:
+                with open(layout.path(self.book_dir, rel), "rb") as fh:
+                    self._blob[rel] = fh.read()
+            except OSError:
+                self._blob[rel] = None
+        return self._blob[rel]
+
+    def sources(self, rel):
+        """同 sources()，但卷綱範圍與清單整份請求只解析一次。"""
+        rel = (rel or "").replace("\\", "/")
+        k = kind_of(rel)
+        if k in (None, "story-core"):
+            return []
+        if k == "book-outline":
+            return [layout.STORY_CORE]
+        if k == "volume-outline":
+            return [layout.STORY_CORE, layout.BOOK_OUTLINE]
+        if k == "settings":
+            return [layout.STORY_CORE, layout.BOOK_OUTLINE] + self._volume_list()
+        out = [layout.STORY_CORE, layout.BOOK_OUTLINE]
+        vs = self._volume_list()
+        no = project.chapter_no(os.path.basename(rel))
+        own = self._own(no) if (no is not None and vs) else None
+        if own:
+            out.append(own)
+        elif vs:
+            out += vs
+        out += self._settings_list()
+        return out
 
     def digest(self, rel):
         k = kind_of(rel)
         if not k or k == "story-core":
             return None
-        if rel not in self._d:
-            self._d[rel] = _digest(self.book_dir, sources(self.book_dir, rel))
+        if rel in self._d:
+            return self._d[rel]
+        key = tuple(sorted(set(self._rels.setdefault(rel, self.sources(rel)))))
+        if key not in self._dsrc:
+            h = hashlib.sha1()
+            for src in key:
+                b = self._blob_of(src)
+                if b is None:
+                    continue
+                h.update(src.encode("utf-8"))
+                h.update(b"\0")
+                h.update(b)
+                h.update(b"\0")
+            self._dsrc[key] = h.hexdigest()[:16]
+        self._d[rel] = self._dsrc[key]
         return self._d[rel]
 
     def recorded(self, rel, text=None):

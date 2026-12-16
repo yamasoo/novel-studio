@@ -327,9 +327,10 @@ def book_overview(book_id: str):
     ov["running"] = run.to_dict() if run else None
     # 開書前段與卷層：六步進度、下一步、卷進度、初始設定、訪談狀態
     # （判定在 studio/setup_flow.py，總覽與面板共用）
-    ov["steps"] = setup_flow.steps(d)
-    ov["next_step"] = setup_flow.next_step(d)
-    ov["volume"] = setup_flow.volume_state(d)
+    chs = project.scan_chapters(d)      # 這三個判定共用同一份章節掃描（原本各掃一次，大書要十幾秒）
+    ov["steps"] = setup_flow.steps(d, chs)
+    ov["next_step"] = setup_flow.next_step(d, chs)
+    ov["volume"] = setup_flow.volume_state(d, chs)
     ov["initial_setup"] = setup_flow.settings_state(d)
     ov["setup"] = setup_flow.interview_state(d, run)
     return ov

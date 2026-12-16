@@ -440,7 +440,7 @@ def scan_chapters(book_dir):
             row["card_status"] = fmkeys.disp("status", fm.get("status"))
             row["card_target"] = fm.get("target_length")
             row["title"] = str(fm.get("title") or "")
-            _chk = _idx.check(layout.CHAPTER_CARDS + "/" + cards[n])
+            _chk = _idx.check(layout.CHAPTER_CARDS + "/" + cards[n], text=card_text)
             row["card_stale"] = bool(_chk and _chk["stale"])
             row["orphan_card"] = n in _orphans
             m = re.search(r"-\s*功能：([^\n<]*)", body)

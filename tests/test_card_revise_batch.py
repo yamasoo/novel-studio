@@ -54,6 +54,16 @@ class _Ctx:
         pass
 
 
+class _EnvelopeCtx(_Ctx):
+    """模型誤用檔案區塊把修訂章綱包起來的版本。"""
+    def call(self, msgs, **kw):
+        base = super().call(msgs, **kw)
+        no = self.calls[-1]
+        rel = layout.CHAPTER_CARDS + "/ch-%04d.md" % no
+        body, _sep, report = base.partition("<<<匯報>>>")
+        return "<<<檔案 %s>>>\n%s\n<<<結束>>>\n<<<匯報>>>\n%s\n" % (rel, body.strip(), report.strip())
+
+
 class CardReviseBatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -90,6 +100,14 @@ class CardReviseBatchTest(unittest.TestCase):
         self.assertEqual(sorted(ctx.calls), [1, 2])
         self.assertIn("上游沒有變更", ctx.job.result)
         self.assertIsNone(revision.load_doc_revision(self.book, layout.CHAPTER_CARDS + "/ch-0003.md"))
+
+    def test_envelope_wrapped_revision_is_saved_clean(self):
+        ctx = _EnvelopeCtx(self.book)
+        native_files.run_doc_revise_batch(ctx, {"noses": [1], "notes": "依新設定調整"}, "sys")
+        rec = revision.load_doc_revision(self.book, layout.CHAPTER_CARDS + "/ch-0001.md")
+        self.assertIsNotNone(rec)
+        self.assertIn("新標題", rec["new_text"])
+        self.assertNotIn("<<<", rec["new_text"])
 
     def test_no_card_selected_gives_message(self):
         ctx = _Ctx(self.book)

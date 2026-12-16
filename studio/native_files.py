@@ -20,12 +20,8 @@ from . import cards, contract, context, kb, lang as lang_mod, migrate, netsafe, 
 from . import fmkeys, layout, sections
 
 # 相容模型偶爾漏寫「檔案」（例如直接寫 <<<CLAUDE.md>>> 或 <<<bible/story-core.md>>>）、
-# 或使用簡體／英文標記（文件／档案／file、结束、删除）；省略前綴時僅接受 .md 路徑並排除保留指令字，
-# 避免誤吃 <<<追加 ...>>>、<<<刪除 ...>>> 或其他非檔案區塊。
-FILE_RE = re.compile(
-    r"<<<\s*(?:(?:檔案|档案|文件|file)\s+|(?!(?:追加|刪除|删除|結束|结束)(?:\s|>>>))(?=[^\r\n>]*?\.md[`'\"」]?\s*>>>))([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>",
-    re.S | re.I,
-)
+# 或使用簡體／英文標記（文件／档案／file、结束、删除）；檔案區塊的解析與標記偵測統一放在
+# revision.scan_file_blocks／has_block_markers，這裡不再維護另一套 FILE_RE。
 DEL_RE = re.compile(r"<<<\s*(?:刪除|删除)\s+([^\r\n>]+?)\s*>>>")
 APPEND_RE = re.compile(r"<<<\s*追加\s+([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>", re.S)
 APPEND_TARGETS = (layout.GLOSSARY,)   # 名詞表太大，只能用追加，不讓模型整份重寫
@@ -115,16 +111,19 @@ def blank_files(book_dir):
 # 檔案區塊
 # ---------------------------------------------------------------------------
 def _norm(path):
-    p = path.strip().strip("`'\"「」").replace("\\", "/").lstrip("./").lstrip("/")
-    return p
+    return revision.normalize_block_path(path)
 
 
 def parse_blocks(text):
     t = text.strip()
     t_no_append = APPEND_RE.sub("", t)
-    files = [(_norm(m.group(1)), m.group(2)) for m in FILE_RE.finditer(t_no_append)]
+    blocks = revision.scan_file_blocks(t_no_append)
+    files = [(rel, body) for rel, body, _start, _end in blocks]
     dels = [_norm(m.group(1)) for m in DEL_RE.finditer(t_no_append)]
-    report = DEL_RE.sub("", FILE_RE.sub("", t_no_append)).strip()
+    rest = t_no_append
+    for _rel, _body, start, end in reversed(blocks):
+        rest = rest[:start] + rest[end:]
+    report = DEL_RE.sub("", rest).strip()
     report = re.sub(r"\n{3,}", "\n\n", report)
     return files, dels, report
 
@@ -209,6 +208,9 @@ def apply_blocks(book_dir, files, dels, appends=None):
             ok = False
         if not ok:
             skipped.append("%s（不允許寫入這個位置）" % rel)
+            continue
+        if revision.has_block_markers(content):
+            skipped.append("%s（內容仍含檔案區塊標記，未寫入）" % rel)
             continue
         if os.path.isfile(full):
             tracking.backup(book_dir, full, "修改前")
@@ -1008,8 +1010,10 @@ def _kb_query_for_spec(c, p, task):
     return "\n".join(parts)
 
 
-def _call_spec_once(c, p, label, task, pk, system, confirm=False):
-    """組裝 Pack（含 KB 檢索）並執行一次 plan 呼叫，回傳 (msgs, out)。"""
+def _call_spec_once(c, p, label, task, pk, system, confirm=False, file_rule=True):
+    """組裝 Pack（含 KB 檢索）並執行一次 plan 呼叫，回傳 (msgs, out)。
+
+    file_rule=False：這次輸出不是要寫檔的檔案區塊（例如文件修訂只回完整文件本體）。"""
     kb_title, kb_block = kb.context_block(
         c.book, _kb_query_for_spec(c, p, task), top_k=6, max_chars=4500,
         lang=lang_mod.book_lang(c.book),
@@ -1021,7 +1025,11 @@ def _call_spec_once(c, p, label, task, pk, system, confirm=False):
     if dropped:
         c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
     P = prompts.cur()
-    user = ctx_text + P["task_h"] + task + "\n\n" + P["file_rule"] + ("\n\n" + P["confirm_rule"] if confirm else "")
+    user = ctx_text + P["task_h"] + task
+    if file_rule:
+        user += "\n\n" + P["file_rule"]
+    if confirm:
+        user += "\n\n" + P["confirm_rule"]
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=_out_tokens(c), label=label, stage="plan")
     return msgs, out
@@ -1049,16 +1057,16 @@ def spec_doc_revise(c, p):
     return "修訂 %s" % rel.rsplit("/", 1)[-1], task, pk, False
 
 
-def _doc_revision_output(out, rel):
+def _doc_revision_output(out, rel, base_text=""):
+    """拆出修訂本體與匯報；包膜的抽取與驗證統一交給 revision.sanitize_doc_text。
+
+    base_text 保留給呼叫端標明原稿（漏寫 frontmatter 的沿用由 save_doc_revision 處理）。"""
     t = (out or "").strip()
-    if t.startswith("```"):
-        t = re.sub(r"^```[A-Za-z]*[ \t]*\n", "", t)
-        t = re.sub(r"\n```[ \t]*$", "", t)
     report = ""
     from . import native
     if native.DELIM in t:
         t, report = t.split(native.DELIM, 1)
-    return t.strip() + "\n", report.strip()
+    return revision.sanitize_doc_text(rel, t), report.strip()
 
 
 def run_doc_revise(c, p, system):
@@ -1069,8 +1077,8 @@ def run_doc_revise(c, p, system):
         raise project.ProjectError("找不到文件：%s" % rel)
     base_text = project.read_text(full)
     label, task, pk, _ = spec_doc_revise(c, p)
-    msgs, out = _call_spec_once(c, p, label, task, pk, system, confirm=False)
-    new_text, report = _doc_revision_output(out, rel)
+    msgs, out = _call_spec_once(c, p, label, task, pk, system, confirm=False, file_rule=False)
+    new_text, report = _doc_revision_output(out, rel, base_text)
     rec = revision.save_doc_revision(c.book, rel, base_text, new_text,
                                      str(p.get("notes") or ""), report, c.prov.get("id"))
     n = sum(1 for b in revision.diff_blocks_full(base_text, rec["new_text"]) if b["type"] == "change")
@@ -1156,8 +1164,8 @@ def run_doc_revise_batch(c, p, system):
             base = project.read_text(layout.path(c.book, rel))
             pp = dict(p, chapter=no)
             label, task, pk, _ = spec_card_revise(c, pp)
-            _msgs, out = _call_spec_once(c, pp, label, task, pk, system, confirm=False)
-            new_text, report = _doc_revision_output(out, rel)
+            _msgs, out = _call_spec_once(c, pp, label, task, pk, system, confirm=False, file_rule=False)
+            new_text, report = _doc_revision_output(out, rel, base)
             rec = revision.save_doc_revision(c.book, rel, base, new_text, notes, report, c.prov.get("id"))
             n = sum(1 for b in revision.diff_blocks_full(base, rec["new_text"]) if b["type"] == "change")
             done.append((no, n))

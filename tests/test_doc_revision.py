@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """通用文件修訂管線（Block 1）：修訂草稿 → diff blocks → 逐段選 → 套用。"""
+import json
 import os
 import unittest
 
@@ -8,7 +9,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("這一組測試需要 pytest（tmp_path fixture）")
 
-from studio import cards, layout, project, revision, upstream
+from studio import cards, goals, layout, project, revision, upstream
 
 
 def _w(d, rel, text):
@@ -92,6 +93,92 @@ def test_stale_revision_refuses_apply(tmp_path):
     assert rec["stale"] is True
     with pytest.raises(project.ProjectError):
         revision.apply_doc_revision(d, REL, {})
+
+
+def _write_legacy(d, rel, base_text, new_text):
+    """直接寫一份舊版（未淨化）修訂 JSON，模擬修正前留下的 pending。"""
+    p = revision.doc_revision_path(d, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    rec = {"kind": "doc", "rel": rel, "base_hash": goals.text_hash(base_text),
+           "base_text": base_text, "new_text": new_text, "notes": "", "report": "",
+           "created": 1, "provider": "test"}
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(rec, f, ensure_ascii=False)
+
+
+def test_save_doc_revision_unwraps_file_block_and_drops_report(tmp_path):
+    d = _book(tmp_path)
+    base = project.read_text(layout.path(d, REL))
+    out = (
+        "---\ntype: story-core\nstatus: approved\n---\n\n# 故事核心\n\n（重貼的原稿）\n\n"
+        "<<<檔案 %s>>>\n%s\n<<<結束>>>\n<<<匯報>>>\n已依要求修訂。\n" % (REL, NEW)
+    )
+    revision.save_doc_revision(d, REL, base, out, "改一句", "", "test")
+    rec = revision.load_doc_revision(d, REL)
+    assert rec["new_text"] == NEW
+    assert "<<<" not in rec["new_text"]
+
+
+def test_save_doc_revision_ignores_other_file_blocks(tmp_path):
+    d = _book(tmp_path)
+    base = project.read_text(layout.path(d, REL))
+    out = (
+        "<<<檔案 %s>>>\n%s\n<<<結束>>>\n"
+        "<<<追加 bible/glossary.md>>>\n| 新詞 | 人物 | 說明 | |\n<<<結束>>>\n"
+        "<<<檔案 bible/style.md>>>\n不屬於這份文件\n<<<結束>>>\n"
+        "<<<匯報>>>\n修好了。\n"
+    ) % (REL, NEW)
+    rec = revision.save_doc_revision(d, REL, base, out, "", "", "test")
+    assert rec["new_text"] == NEW
+    assert "追加" not in rec["new_text"] and "bible/style.md" not in rec["new_text"]
+
+
+def test_sanitize_doc_text_uses_unique_basename_and_rejects_leaks():
+    assert revision.sanitize_doc_text(REL, "<<<檔案 ./bible/story-core.md>>>\n修訂本體\n<<<結束>>>") == "修訂本體\n"
+    with pytest.raises(project.ProjectError):
+        revision.sanitize_doc_text(REL, "<<<檔案 bible/style.md>>>\n別的文件\n<<<結束>>>")
+    leaked = ("<<<檔案 %s>>>\n修訂本體\n<<<追加 bible/glossary.md>>>\n| 新詞 | 人物 | 說明 | |\n<<<結束>>>" % REL)
+    with pytest.raises(project.ProjectError):
+        revision.sanitize_doc_text(REL, leaked)
+    with pytest.raises(project.ProjectError):
+        revision.sanitize_doc_text(REL, "修訂本體\n<<<結束>>>")
+
+
+def test_sanitize_doc_text_accepts_trailing_text_after_closer():
+    out = "<<<檔案 %s>>>\n修訂本體\n<<<結束>>>附帶說明" % REL
+    assert revision.sanitize_doc_text(REL, out) == "修訂本體\n"
+
+
+def test_load_doc_revision_cleans_legacy_envelope(tmp_path):
+    d = _book(tmp_path)
+    base = project.read_text(layout.path(d, REL))
+    legacy = (
+        "---\ntype: story-core\nstatus: approved\n---\n\n# 原稿\n\n"
+        "<<<檔案 %s>>>\n%s\n<<<結束>>>" % (REL, NEW)
+    )
+    _write_legacy(d, REL, base, legacy)
+    rec = revision.load_doc_revision(d, REL)
+    assert rec is not None
+    assert rec["new_text"] == NEW
+    assert "<<<" not in rec["new_text"]
+    changes = [b for b in rec["blocks"] if b["type"] == "change"]
+    assert any("新的一句話" in p for b in changes for p in b.get("new", []))
+    assert not any("<<<" in p for b in changes for p in b.get("new", []))
+
+
+def test_apply_doc_revision_refuses_markers_in_base_text(tmp_path):
+    d = _book(tmp_path)
+    base = project.read_text(layout.path(d, REL)) + "\n<<<結束>>>\n"
+    _w(d, REL, base)
+    new_text = base.replace("舊的主角", "新的主角")
+    _write_legacy(d, REL, base, new_text)
+    before = project.read_text(layout.path(d, REL))
+    with pytest.raises(project.ProjectError):
+        revision.apply_doc_revision(d, REL, {})
+    assert project.read_text(layout.path(d, REL)) == before
+    assert revision.load_doc_revision(d, REL) is not None   # 沒被捨棄
+    bak = layout.path(d, layout.STUDIO_BACKUP)
+    assert not os.path.isdir(bak) or not os.listdir(bak)
 
 
 def test_discard_moves_to_backup_and_pending_list(tmp_path):

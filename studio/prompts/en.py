@@ -680,8 +680,9 @@ Rules:
 # ---- Block 1: generic document revision (doc_revise) ----
 T.update({
     "task_doc_revise": (
-        "[Task] Revise the document above according to the author's request. Output the complete revised document "
-        "(including frontmatter; leave everything not covered by the request unchanged, keeping the paragraph breaks). "
+        "[Task] Revise the document above according to the author's request. Output only the complete revised document itself "
+        "(including the YAML frontmatter; leave everything not covered by the request unchanged, keeping the paragraph breaks). "
+        "Do not wrap it in a <<<檔案 …>>> block and do not repeat the original text. "
         "If you add a report, put it after <<<匯報>>>. Do not modify the original file. {note}"
     ),
     "claude_doc_revise_at": (
@@ -700,7 +701,8 @@ T.update({
     "task_card_revise": (
         "[Task] Below is the current chapter card for chapter {n}, together with the latest upstream material "
         "(story core, book outline, volume outline, settings). Revise this chapter's card according to the author's request "
-        "and the latest upstream, and output the complete revised card (including frontmatter; keep the existing ## headings "
-        "and leave everything not covered unchanged). If you add a report, put it after <<<匯報>>>. {note}"
+        "and the latest upstream. Output only the complete revised card itself (including the YAML frontmatter; keep the existing ## headings "
+        "and leave everything not covered unchanged). Do not wrap it in a <<<檔案 …>>> block and do not repeat the original text. "
+        "If you add a report, put it after <<<匯報>>>. {note}"
     ),
 })

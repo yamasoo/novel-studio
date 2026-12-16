@@ -233,6 +233,10 @@ def _split_output(text, no, fallback_title):
     report = ""
     if DELIM in t:
         t, report = t.split(DELIM, 1)
+    blocks = revision.scan_file_blocks(t)
+    if blocks:                      # 模型誤用檔案區塊包住全文：只取區塊本體
+        t = blocks[0][1]
+    t = re.sub(r"^[ \t]*<<<[ \t]*(?:結束|结束)[ \t]*>>>[ \t]*\r?\n?", "", t, flags=re.M)
     t = t.strip().rstrip("`").strip()
     m = re.match(r"#\s*第\s*0*\d+\s*章\s*(.*)", t)
     title = (m.group(1).strip() if m else "") or fallback_title or "未命名"

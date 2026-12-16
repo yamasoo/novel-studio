@@ -171,28 +171,28 @@ class ReverseAdoptTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_chapter_cards_never_overwrite_formal(self):
-        before = _read(self.book, "outline/chapters/ch-0001.md")
-        mtime = os.path.getmtime(os.path.join(self.book, "outline", "chapters", "ch-0001.md"))
+    def test_chapter_cards_merge_into_formal(self):
         r = reverse.adopt(self.book, "章綱")
-        self.assertEqual(before, _read(self.book, "outline/chapters/ch-0001.md"))
-        self.assertEqual(mtime, os.path.getmtime(os.path.join(self.book, "outline", "chapters", "ch-0001.md")))
+        txt = _read(self.book, "outline/chapters/ch-0001.md")
+        self.assertIn("作者定的鉤子", txt)             # 既有內容不被覆蓋
+        self.assertIn("反推的鉤子", txt)               # 不同內容列進衝突段
+        self.assertIn("從正文反推（未併入，請核對）", txt)
+        self.assertEqual(r["merged"], 1)
         self.assertEqual(r["adopted"], 1)
-        self.assertTrue(os.path.isfile(os.path.join(self.book, "outline", "chapters", "_reverse", "ch-0001.md")))
+        self.assertFalse(os.path.isfile(os.path.join(self.book, "outline", "chapters", "_reverse", "ch-0001.md")))
         self.assertFalse(os.path.isfile(os.path.join(self.book, ".studio", "reverse", "drafts", "outline", "chapters", "ch-0001.md")))
 
-    def test_outline_default_keeps_everything(self):
-        old = _read(self.book, "outline/book.md")
-        vol = _read(self.book, "outline/volumes/vol-01.md")
-        mt = os.path.getmtime(os.path.join(self.book, "outline", "book.md"))
+    def test_outline_default_merges_existing(self):
         r = reverse.adopt(self.book, "大綱")
-        self.assertEqual(r["kept"], 2)
-        self.assertEqual(r["adopted"], 0)
-        self.assertEqual(old, _read(self.book, "outline/book.md"))
-        self.assertEqual(vol, _read(self.book, "outline/volumes/vol-01.md"))
-        self.assertEqual(mt, os.path.getmtime(os.path.join(self.book, "outline", "book.md")))
-        # 保留現有時草稿留著，之後還能改選
-        self.assertTrue(os.path.isfile(os.path.join(self.book, ".studio", "reverse", "drafts", "outline", "book.md")))
+        self.assertEqual(r["merged"], 2)
+        self.assertEqual(r["adopted"], 2)
+        b = _read(self.book, "outline/book.md")
+        v = _read(self.book, "outline/volumes/vol-01.md")
+        self.assertIn("作者核過的主線。", b)
+        self.assertIn("從正文反推的主線。", b)         # 衝突列檔尾
+        self.assertIn("作者版", v)
+        self.assertIn("反推版", v)
+        self.assertFalse(os.path.isfile(os.path.join(self.book, ".studio", "reverse", "drafts", "outline", "book.md")))
 
     def test_replace_backs_up_before_overwriting(self):
         r = reverse.adopt(self.book, "大綱", mode="replace", files=["outline/book.md"])
@@ -202,7 +202,11 @@ class ReverseAdoptTest(unittest.TestCase):
         bak = os.path.join(self.book, *layout.parts(layout.STUDIO_BACKUP), r["backups"][0])
         self.assertTrue(os.path.isfile(bak))
         self.assertEqual(OLD_OUTLINE, project.read_text(bak))
-        self.assertEqual(NEW_OUTLINE, _read(self.book, "outline/book.md"))
+        got = _read(self.book, "outline/book.md")
+        self.assertIn("從正文反推的主線。", got)
+        fm = project.split_frontmatter(got)[0]
+        self.assertEqual(fm.get("status"), "canon")
+        self.assertTrue(fm.get("upstream_hash"))
         # 只處理指定的那一份
         self.assertTrue(os.path.isfile(os.path.join(self.book, ".studio", "reverse", "drafts", "outline", "volumes", "vol-01.md")))
 
@@ -215,10 +219,12 @@ class ReverseAdoptTest(unittest.TestCase):
         self.assertGreater(r["conflicts"], 0)
         self.assertIn("從正文反推（未併入，請核對）", text)
         self.assertEqual(1, r["backed_up"])
-        self.assertEqual(NEW_CORE, _read(self.book, "bible/story-core.md"))
+        core = _read(self.book, "bible/story-core.md")
+        self.assertIn("反推的核心。", core)
+        self.assertEqual("canon", project.split_frontmatter(core)[0].get("status"))   # 新建 → canon
 
-    def test_glossary_table_is_replaced_not_merged(self):
-        """名詞表是表格、沒有 ## 段落：merge 一列都併不進去，所以當快照整份取代（先備份）。"""
+    def test_glossary_table_merges_rows(self):
+        """名詞表是表格：merge 改成逐列統合（新鍵追加、不覆蓋既有列）。"""
         _write(self.book, "bible/glossary.md", OLD_TERMS)
         _draft(self.book, "bible/glossary.md", NEW_TERMS)
         r = reverse.adopt(self.book, "設定", files=["bible/glossary.md"])
@@ -226,16 +232,19 @@ class ReverseAdoptTest(unittest.TestCase):
         self.assertIn("周遠", text)
         self.assertIn("晨星號", text)
         self.assertEqual(r["adopted"], 1)
-        self.assertEqual(r["merged"], 0)
+        self.assertEqual(r["merged"], 1)
         self.assertEqual(r["backed_up"], 1)
         self.assertEqual(OLD_TERMS, project.read_text(os.path.join(self.book, *layout.parts(layout.STUDIO_BACKUP), r["backups"][0])))
 
-    def test_glossary_replace_even_when_merge_is_requested(self):
-        _write(self.book, "bible/glossary.md", OLD_TERMS)
+    def test_glossary_merge_keeps_existing_row_and_lists_conflict(self):
+        _write(self.book, "bible/glossary.md", OLD_TERMS + "| 周遠 | 人名 | 作者版 | |\n")
         _draft(self.book, "bible/glossary.md", NEW_TERMS)
         r = reverse.adopt(self.book, "設定", mode="merge", files=["bible/glossary.md"])
-        self.assertEqual(r["targets"][0]["mode"], "replace")
-        self.assertIn("周遠", _read(self.book, "bible/glossary.md"))
+        text = _read(self.book, "bible/glossary.md")
+        self.assertIn("| 周遠 | 人名 | 作者版 |", text)     # 既有列不被覆蓋
+        self.assertIn("晨星號", text)                    # 新鍵追加
+        self.assertIn("從正文反推（未併入，請核對）", text)
+        self.assertEqual(r["conflicts"], 1)
 
     def test_glossary_keeps_when_keep_is_chosen(self):
         _write(self.book, "bible/glossary.md", OLD_TERMS)
@@ -244,18 +253,20 @@ class ReverseAdoptTest(unittest.TestCase):
         self.assertEqual(r["kept"], 1)
         self.assertEqual(OLD_TERMS, _read(self.book, "bible/glossary.md"))
 
-    def test_plan_defaults_glossary_to_replace_but_characters_to_merge(self):
+    def test_plan_defaults_everything_to_merge(self):
         _write(self.book, "bible/glossary.md", OLD_TERMS)
         _draft(self.book, "bible/glossary.md", NEW_TERMS)
         plan = {x["rel"]: x["default_mode"] for x in reverse.plan_group(self.book, "設定")}
-        self.assertEqual(plan["bible/glossary.md"], "replace")
+        self.assertEqual(plan["bible/glossary.md"], "merge")
         self.assertEqual(plan["bible/characters/周遠.md"], "merge")
 
     def test_volume_draft_lands_on_volume_file(self):
         """舊版中文檔名的卷綱草稿（卷綱_第一卷.md）由移轉工具改名，這裡只看正式檔名直接落地。"""
         r = reverse.adopt(self.book, "大綱", mode="replace", files=["outline/volumes/vol-01.md"])
         self.assertEqual(r["adopted"], 1)
-        self.assertEqual(NEW_VOL, _read(self.book, "outline/volumes/vol-01.md"))
+        got = _read(self.book, "outline/volumes/vol-01.md")
+        self.assertIn("反推版", got)
+        self.assertEqual(project.split_frontmatter(got)[0].get("status"), "canon")
         self.assertEqual(r["targets"][0]["dst"], "outline/volumes/vol-01.md")
 
     def test_render_outline_uses_numbered_volume_file(self):
@@ -266,7 +277,7 @@ class ReverseAdoptTest(unittest.TestCase):
         plan = {x["rel"]: x for x in reverse.plan_group(self.book, "大綱")}
         vol = plan["outline/volumes/vol-01.md"]
         self.assertEqual(vol["target"], "outline/volumes/vol-01.md")
-        self.assertEqual(vol["default_mode"], "keep")
+        self.assertEqual(vol["default_mode"], "merge")
         self.assertEqual(vol["chars_old"], len(OLD_VOL))
         self.assertEqual(vol["chars_new"], len(NEW_VOL))
         self.assertLess(vol["similarity"], 1.0)
@@ -281,8 +292,8 @@ class ReverseAdoptTest(unittest.TestCase):
 
         chapter = reverse.plan_group(self.book, "章綱")[0]
         self.assertTrue(chapter["exists"])
-        self.assertEqual(chapter["target"], "outline/chapters/_reverse/ch-0001.md")
-        self.assertEqual(chapter["default_mode"], "copy")
+        self.assertEqual(chapter["target"], "outline/chapters/ch-0001.md")
+        self.assertEqual(chapter["default_mode"], "merge")
 
     def test_diff_group_compares_against_formal_card(self):
         d = reverse.diff_group(self.book, "章綱", "outline/chapters/ch-0001.md")
@@ -291,12 +302,23 @@ class ReverseAdoptTest(unittest.TestCase):
 
     def test_legacy_two_argument_call_and_bad_mode(self):
         r = reverse.adopt(self.book, "追蹤")          # 舊呼叫：只有兩個參數
-        self.assertEqual(r["kept"], 1)
-        self.assertEqual(OLD_FS, _read(self.book, "tracking/foreshadowing.md"))
+        txt = _read(self.book, "tracking/foreshadowing.md")
+        self.assertIn("作者寫的伏筆", txt)             # 既有內容不被覆蓋
+        self.assertIn("反推的伏筆", txt)               # 衝突另列檔尾
+        self.assertEqual(r["merged"], 1)
         with self.assertRaises(project.ProjectError):
-            reverse.adopt(self.book, "章綱", mode="replace")
+            reverse.adopt(self.book, "章綱", mode="copy")
         with self.assertRaises(project.ProjectError):
             reverse.adopt(self.book, "大綱", mode="keep", files=["outline/不存在.md"])
+
+    def test_new_card_created_in_formal_with_written_status(self):
+        _draft(self.book, "outline/chapters/ch-0002.md", NEW_CARD.replace("chapter: 1", "chapter: 2"))
+        r = reverse.adopt(self.book, "章綱", files=["outline/chapters/ch-0002.md"])
+        p = os.path.join(self.book, "outline", "chapters", "ch-0002.md")
+        self.assertTrue(os.path.isfile(p))
+        self.assertEqual(r["adopted"], 1)
+        fm = project.split_frontmatter(project.read_text(p))[0]
+        self.assertEqual(fm.get("status"), "written")
 
     def test_ja_book_merge_conflict_does_not_trigger_v3_migration(self):
         """日文書反推採用 merge 產生衝突段時，標題應為日文，不會被書架誤判為需要再轉 v3。"""

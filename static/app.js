@@ -1412,6 +1412,113 @@ function panelRenderMd(text) {
   return FE.h("details", { class: "ev-full" },
     FE.h("summary", {}, `模型輸出全文（${raw.length} 字）`), md);
 }
+
+/* 草稿轉正式：程式化搬移（不呼叫 AI）。同名衝突不覆蓋，由作者逐一確認後才覆蓋（後端先備份）。 */
+async function draftPromoteDialog() {
+  if (!S.book) { toast("先選一本書", true); return; }
+  let drafts;
+  try {
+    drafts = (await api("GET", B("/drafts"))).drafts || [];
+  } catch (e) { fail(e); return; }
+  if (!drafts.length) {
+    FE.modal({
+      title: "草稿轉正式",
+      body: [FE.h("p", { class: "muted" }, "目前沒有草稿。")],
+      foot: (done) => [
+        FE.h("span", { class: "grow" }),
+        FE.h("button", { class: "btn", type: "button", onclick: () => done(false) }, "關閉"),
+      ],
+    });
+    return;
+  }
+  const rows = drafts.map((d) => {
+    const ok = !!d.supported;
+    const tag = !ok ? FE.h("span", { class: "muted small" }, " 不支援程式搬移")
+      : (d.conflict ? FE.h("span", { class: "small", style: "color:#b45309" }, " 同名衝突：不會覆蓋") : null);
+    return FE.h("label", { class: "cb", style: "display:flex;gap:6px;align-items:flex-start" + (ok ? "" : ";opacity:.6") },
+      FE.h("input", { type: "checkbox", "data-draft": d.file, checked: ok && !d.conflict, disabled: !ok }),
+      FE.h("span", {}, d.name || d.file,
+        d.target ? [" ", FE.h("span", { class: "muted small" }, "→ " + d.target)] : null,
+        tag));
+  });
+  const goBtn = FE.h("button", { class: "btn btn-primary", type: "button", id: "df-go" }, "轉正式");
+  const close = FE.modal({
+    title: "草稿轉正式",
+    body: [
+      FE.h("p", { class: "muted small" }, "勾選要搬到正式資料夾的草稿（由程式搬移，不呼叫 AI）。同名衝突預設不覆蓋，送出後再問你要不要覆蓋。"),
+      FE.h("div", { style: "display:flex;flex-direction:column;gap:4px" }, rows),
+    ],
+    foot: (done) => [
+      FE.h("span", { class: "grow" }),
+      FE.h("button", { class: "btn", type: "button", onclick: () => done(false) }, "取消"),
+      goBtn,
+    ],
+  });
+  goBtn.onclick = async () => {
+    const files = [...close.el.querySelectorAll("[data-draft]:checked")].map((i) => i.dataset.draft);
+    if (!files.length) { toast("請先勾選要轉正式的草稿", true); return; }
+    goBtn.disabled = true;
+    try {
+      const r = await api("POST", B("/drafts/promote"), { files, overwrite: false });
+      close();
+      draftPromoteResult(r);
+    } catch (e) { goBtn.disabled = false; fail(e); }
+  };
+}
+
+function draftPromoteResult(res) {
+  const promoted = res.promoted || [];
+  const conflicts = res.conflicts || [];
+  const skipped = res.skipped || [];
+  const label = (x) => (typeof x === "string" ? x : (x.name || x.file));
+  if (promoted.length) toast(`已轉正式 ${promoted.length} 份`);
+  const conflictBox = FE.h("div", { style: "display:flex;flex-direction:column;gap:6px" });
+  let left = conflicts.slice();
+  const draw = () => {
+    conflictBox.replaceChildren(...left.map((c) => {
+      const btn = FE.h("button", { class: "sm", type: "button" }, "用草稿覆蓋（先備份）");
+      btn.onclick = async () => {
+        const ok = await FE.confirm(`要用草稿覆蓋《${c.name || c.file}》的正式檔嗎？原本的檔案會先備份。`);
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          const r2 = await api("POST", B("/drafts/promote"), { files: [c.file], overwrite: true });
+          const n = (r2.promoted || []).length;
+          toast(n ? `已用草稿覆蓋 ${n} 份正式檔` : "沒有覆蓋任何檔案");
+          left = left.filter((x) => x !== c);
+          draw();
+          FE.route();
+        } catch (e) { btn.disabled = false; fail(e); }
+      };
+      return FE.h("div", { class: "row", style: "gap:8px;align-items:center" },
+        FE.h("span", {}, `${c.name || c.file} → ${c.target || ""}`),
+        FE.h("span", { class: "grow" }),
+        btn);
+    }));
+    if (!left.length) conflictBox.append(FE.h("div", { class: "muted small" }, "同名衝突都處理完了。"));
+  };
+  draw();
+  FE.modal({
+    title: "草稿轉正式：結果",
+    body: [
+      promoted.length
+        ? FE.h("p", {}, `已轉正式 ${promoted.length} 份：${promoted.map(label).join("、")}`)
+        : FE.h("p", { class: "muted" }, "這次沒有檔案轉正式。"),
+      conflicts.length
+        ? [FE.h("p", { style: "margin:10px 0 4px" }, `同名衝突 ${conflicts.length} 份（不會自動覆蓋）：`), conflictBox]
+        : null,
+      skipped.length
+        ? FE.h("p", { class: "muted small", style: "margin-top:10px" }, `略過 ${skipped.length} 份：${skipped.join("；")}`)
+        : null,
+      res.remaining ? FE.h("p", { class: "muted small" }, `草稿還剩 ${res.remaining} 份。`) : null,
+    ],
+    foot: (done) => [
+      FE.h("span", { class: "grow" }),
+      FE.h("button", { class: "btn btn-primary", type: "button", onclick: () => { done(true); FE.route(); } }, "知道了"),
+    ],
+  });
+  FE.route();
+}
 const Panel = {
   // 收合交給 shell（寬螢幕記在 shell.off.panel，窄螢幕是抽屜）
   toggle(v) {
@@ -1456,6 +1563,7 @@ const Panel = {
     this.renderActions();
   },
   openForm(id, prefill = {}) {
+    if (id === "promote_drafts") { this.toggle(true); draftPromoteDialog(); return; }
     const a = S.actions.find((x) => x.id === id);
     if (!a) return;
     this.toggle(true);
@@ -1480,7 +1588,7 @@ const Panel = {
     el.replaceChildren(
       FE.h("div", { class: "row", style: "margin-bottom:8px" },
         FE.h("b", {}, a.label), FE.h("span", { class: "grow" }),
-        FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+        FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
       ...(id === "chapter_cards" ? [FE.h("div", { id: "pf-preflight" })] : []),
       ...fields,
       ...(STEP_OF_ACTION[id] ? [FE.h("label", { class: "f" },
@@ -1635,7 +1743,7 @@ const Panel = {
     const kids = [
       FE.h("div", { class: "row" },
         FE.h("b", {}, "開書完成"), FE.h("span", { class: "grow" }),
-        FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+        FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
       FE.h("div", { style: "margin-top:8px" }, FE.h("b", {}, "已建立")),
     ].concat(created, pending, defaults);
     if (rep.claude_mode) {
@@ -1668,7 +1776,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "卷綱草稿已產生（尚未生效）"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未成為正式卷綱，請到大綱頁按「採用」，後續排章綱才讀得到。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),
@@ -1685,7 +1793,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "全書大綱已完成"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "可到大綱頁核對剛寫入的內容；若要開始規劃第一卷，請直接按「開新卷」。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),
@@ -1696,7 +1804,7 @@ const Panel = {
             }, "前往大綱頁 →"),
             FE.h("button", {
               class: "primary sm",
-              onclick: () => { Panel.closeForm(); Panel.openForm("volume_draft", { volume: 1, from: 1, to: 20 }); },
+              onclick: () => { Panel.closeForm(); Panel.openForm("volume_draft", { volume: 1, from: 1, to: 10 }); },
             }, "下一步：開第一卷"))));
       }
     }
@@ -1706,7 +1814,7 @@ const Panel = {
         el.replaceChildren(FE.h("div", { class: "card" },
           FE.h("div", { class: "row" },
             FE.h("b", {}, "名詞表整理草稿已產生"), FE.h("span", { class: "grow" }),
-            FE.h("button", { class: "ghost sm", onclick: () => Panel.closeForm() }, "✕")),
+            FE.h("button", { class: "ghost sm", "aria-label": "關閉", onclick: () => Panel.closeForm() }, "✕")),
           FE.h("div", { class: "muted small", style: "margin-top:6px" }, "草稿尚未寫入正式設定集，核對後按「採用」才會生效（同名檔案會先備份）。"),
           FE.h("div", { class: "row", style: "margin-top:8px" },
             FE.h("span", { class: "grow" }),

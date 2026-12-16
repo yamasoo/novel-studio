@@ -8,7 +8,6 @@
 「未登記角色」目前沒有實作（說明有寫，程式只比對 `bible/characters/` 已登記的角色），
 所以這裡不會回報新名字。
 """
-import os
 import re
 
 from . import context, contract, project

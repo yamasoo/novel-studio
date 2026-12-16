@@ -19,6 +19,10 @@
       }, a.tab === "revision" ? "確認" : "審閱");
     } else if (a.action === "recoveries") {
       btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/jobs")) }, "查看");
+    } else if (a.action === "stale") {
+      btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/outline")) }, "查看");
+    } else if (a.action === "orphans") {
+      btn = h("button", { class: "sm", onclick: () => FE.go(bookPath("/chapters")) }, "查看");
     } else if (a.action === "sync_tracking") {
       btn = h("button", { class: "sm", onclick: () => Panel.run("sync_tracking", {}) }, "補齊");
     } else if (a.action === "rewriteback") {
@@ -49,23 +53,48 @@
       btn);
   }
 
-  // 開書進度的步驟條：完成的加 ✓、進行中的用 ●、其餘用 ─。
+  // 開書進度的步驟條：完成的加 ✓、進行中的用 ●、其餘用 ─；每步都可點擊回頭檢視或重跑（F8＋無障礙）。
   const STEP_NO = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
+  const STEP_JUMP = {
+    setup: () => Panel.openForm("setup_new", {}),
+    concept: () => FE.go(bookPath("/outline")),
+    master: () => FE.go(bookPath("/outline")),
+    volume: () => FE.go(bookPath("/outline")),
+    settings: () => FE.go(bookPath("/bible")),
+    cards: () => FE.go(bookPath("/chapters")),
+  };
 
   function stepsBar(steps) {
     if (!steps || !steps.length) return null;
     const kids = [];
     steps.forEach((s, i) => {
-      if (i) kids.push(h("span", { class: "muted small" }, "───"));
-      kids.push(h("span", { class: s.current ? "badge" : "muted small" },
+      if (i) kids.push(h("span", { class: "muted small", "aria-hidden": "true" }, "───"));
+      const go = STEP_JUMP[s.id];
+      const onActivate = go ? () => go() : null;
+      const attrs = {
+        class: (s.current ? "badge" : "muted small") + (onActivate ? " click" : ""),
+        ...(onActivate ? {
+          role: "button",
+          tabindex: "0",
+          style: "cursor:pointer",
+          onclick: onActivate,
+          onkeydown: (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              onActivate();
+            }
+          },
+        } : {}),
+      };
+      kids.push(h("span", attrs,
         STEP_NO[i] || String(i + 1), " ", s.label, " ", s.done ? "✓" : (s.current ? "●" : "─")));
     });
     return h("div", { class: "row", style: "margin-top:6px" }, kids);
   }
 
-  // 六步之後的「卷層轉折」：只有這幾種 id 會把 primary 從 page-head 搶到下一步卡。
+  // 六步之後的「卷層轉折」與待審閱／待採用動作：這些 id 會把 primary 從 page-head 搶到下一步卡。
   // 單純「寫第 N 章」不算轉折：舊書的寫文 primary 留在 page-head，行為與改版前一樣。
-  const VOLUME_STEPS = ["volume_end", "volume_next", "cards"];
+  const VOLUME_STEPS = ["volume_end", "volume_next", "cards", "review_candidate", "volume_adopt", "settings_promote"];
 
   // 「開始{0}」是太泛用的範本（會套到書的內容），所以不加語言檔；改成：繁中照舊，
   // 其他語言用專用鍵的前後綴（標 skip），中間的步驟名照一般規則翻（精確鍵或「第{0}卷卷綱」這類範本）。
@@ -94,8 +123,10 @@
       extra.push(h("button", { onclick: () => Panel.openForm("promote_drafts", {}) },
         `草稿轉正式（${st.drafts} 份草稿）`));
       extra.push(h("button", { onclick: () => FE.go(bookPath("/bible")) }, "去設定集看看"));
+    } else if (ns.id === "settings_promote" && st) {
+      extra.push(h("button", { onclick: () => FE.go(bookPath("/bible?t=drafts")) }, "去設定集看看"));
     }
-    const now = ns.id === "settings" && st
+    const now = (ns.id === "settings" || ns.id === "settings_promote") && st
       ? `現在：角色 ${st.characters} 個、勢力 ${st.factions} 個、世界觀 ${st.worlds} 個正式檔（門檻：角色 ≥ ${st.min_characters}，且勢力或世界觀 ≥ 1）。`
       : null;
     return FE.section(`下一步：${ns.label}`, { color: "accent", id: "ns-ov-next" },
@@ -179,13 +210,19 @@
         h("button", {
           onclick: async () => {
             const ok = await FE.confirm("重新開始訪談會蓋掉目前答過的題目，要繼續嗎？");
-            if (ok) Panel.openForm("setup_new");
+            if (!ok) return;
+            try {
+              await FE.api(B("/setup-answers/clear"), { method: "POST", body: {} });
+              Panel.openForm("setup_new");
+            } catch (e) { FE.fail(e); }
           },
         }, "重新開始訪談"),
       ];
     } else if (state === "interrupted") {
       title = "開書訪談還沒完成";
-      desc = "訪談開始過但沒有做完，所以還沒產生 CLAUDE.md。把剩下的問題答完就會有進度與資料。";
+      const answered = Number(setup.answered) || 0;
+      desc = "訪談開始過但沒有做完，所以還沒產生 CLAUDE.md。把剩下的問題答完就會有進度與資料。"
+        + (answered ? `已答 ${answered} 題會沿用、不重問。` : "");
       buttons = [h("button", { class: "primary", onclick: () => Panel.openForm("setup_new") }, "繼續開書訪談")];
     } else {
       title = "這個資料夾還不是小說專案";
@@ -193,6 +230,7 @@
       buttons = [
         h("button", { class: "primary", onclick: () => Panel.openForm("setup_new") }, "開始開書訪談"),
         h("button", { id: "ov-spin", onclick: () => spinoffDialog() }, "用參考書產生故事骨架"),
+        h("button", { onclick: () => FE.go("#/import") }, "匯入舊稿 →"),
         hasDraft ? draftBtn : null,
       ];
     }
@@ -224,6 +262,9 @@
     // 還沒有正文的新書，以及六步完成後的卷層：頁面上唯一的 primary 由「下一步」卡決定，
     // page-head 那排一律降為次要。
     const newBook = (ov.written || 0) === 0;
+    const stepsUndone = !!(ov.steps && ov.steps.some((s) => !s.done));
+    // 開書階段＝新書且六步尚未完成：頁首右側的寫作按鈕先收起，primary 交給「下一步」卡。
+    const opening = newBook && stepsUndone;
     const volStep = VOLUME_STEPS.indexOf(ov.next_step && ov.next_step.id) >= 0;
     const showNext = newBook || volStep;
     // 整章自動流程的進度條由 app.js 的 renderPipe 畫進 .pipe-box（換頁後不要再畫到新頁上）。
@@ -259,17 +300,26 @@
         h("div", { class: "ov-stats-2x2" }, statsCards))
       : h("div", { class: "grid g4" }, statsCards);
 
+    const hasCandForNext = (ov.alerts || []).some((a) => a.kind === "候選稿" && Number(a.chapter) === Number(next.no));
+    const openWriteNext = async () => {
+      if (hasCandForNext) {
+        const ok = await FE.confirm(FE.t("第{0}章已有候選稿，重寫會覆蓋現有候選稿，要繼續嗎？", next.no));
+        if (!ok) return;
+      }
+      Panel.openForm("write", { from: next.no, to: next.no });
+    };
+
     ctx.view(
       h("div", { class: "page-head" },
         h("div", {},
           h("h1", {}, S.book),
           h("div", { class: "sub" }, ov.hook || ""),
           h("div", { class: "sub small" }, h("label", {}, "寫作語言：", langSel)),
-          // 舊書（已經有正文）的總覽行為完全不變：不加開書進度步驟條
-          newBook ? stepsBar(ov.steps) : null),
-        h("div", { class: "row" },
+          // 新書，或六步尚未完成的書（例如匯入舊稿）都要看得到開書進度；六步都完成且已有正文才收起
+          (newBook || stepsUndone) ? stepsBar(ov.steps) : null),
+        opening ? null : h("div", { class: "row" },
           next.has_card
-            ? h("button", { class: showNext ? null : "primary", onclick: () => Panel.openForm("write", { from: next.no, to: next.no }) },
+            ? h("button", { class: showNext ? null : "primary", onclick: openWriteNext },
               FE.t(`寫第${next.no}章`) + (next.title ? "《" + next.title + "》" : ""))   // 只翻「寫第N章」；章名是書的內容
             : h("button", { class: showNext ? null : "primary", onclick: () => Panel.openForm("chapter_cards", { from: next.no, to: next.no + 9 }) },
               `排第${next.no}–${next.no + 9}章的章綱`),

@@ -35,7 +35,7 @@ Run `./start.sh` in a terminal. Everything else is the same.
 
 ### First start
 
-The workbench runs only on your own machine (127.0.0.1) and is not exposed to the network. On first start the bookshelf asks you to pick a folder as the **library** — make a new folder such as `novels` inside your documents. It never reuses an existing folder on its own.
+The workbench runs only on your own machine and accepts loopback connections only (127.0.0.1 / localhost / ::1). It is not exposed to the network, and binding `0.0.0.0` or opening it to a LAN is not supported; `allowed_hosts` keeps local hosts only and is no longer an external-access switch. On first start the bookshelf asks you to pick a folder as the **library** — make a new folder such as `novels` inside your documents. It never reuses an existing folder on its own.
 
 To look around first, press "Add the sample book": it drops in a three-chapter sample you can change or delete freely. The Chinese sample is [《退婚之後》](demo/退婚之後/); the English one is [*The Lantern Road*](demo/en_TheLanternRoad/); the Japanese one is [《辺境の薬師と竜の約束》](demo/ja_辺境の薬師と竜の約束/).
 
@@ -48,15 +48,18 @@ At any moment the overview page shows exactly one primary button — "next step"
 
 ### 1. Setup layer (once)
 
-1. **Create the book.** On the bookshelf press "New book". Three ways to start: an interview (the workbench asks a round of questions and produces the skeleton), a skeleton borrowed from a reference book, or importing an existing manuscript.
-2. **Four steps to a usable skeleton:** story core → whole-book outline → first volume outline → chapter cards for the first 10 chapters. The step bar on the overview page shows where you are; pressing "next step" is exactly the next thing to do.
-3. **Initial settings.** Before writing, give characters, factions and the world some substance (at least 3 real character files, plus at least one faction or world file). Press "Grow settings from the outline" to draft them, then "Promote drafts" to make them official; drafts alone do not count.
+1. **Open-book interview.** On the bookshelf press "New book". Three ways to start: an interview (the workbench asks a round of questions and produces the skeleton), a skeleton borrowed from a reference book, or importing an existing manuscript. Resuming an interrupted interview reuses the answers you already gave; re-applying a reference skeleton to an existing book only fills missing files and never overwrites existing content.
+2. **Story core → whole-book outline → first volume outline.** The step bar on the overview page shows where you are; pressing "next step" is exactly the next thing to do.
+3. **Initial settings.** Before writing, give characters, factions and the world some substance (at least 3 real character files, plus at least one faction or world file). Press "Grow settings from the outline" to draft them, then "Promote drafts" to make them official; drafts alone do not count. Promotion is a programmatic move with no AI call; a same-name formal file is not overwritten and is listed as a conflict for you to resolve.
+4. **Chapter cards for the first 10 chapters.** The first volume defaults to 10 chapters (later volumes follow the previous volume's actual chapter count). Batch card generation skips existing cards by default and only fills gaps; a card's status is programmatically enforced as `draft` → author-approved `approved` → `written` after the chapter enters the manuscript.
+
+Step completion is decided by the program: the explicit `status: approved` / `locked` written into the files and `.studio/setup-progress.json` are authoritative and never move backwards; word-count thresholds remain only for old files without a status.
 
 The setup interview also writes a `CLAUDE.md` — the book's writing charter, read by the AI on every task.
 
 ### 2. Volume layer (repeat for every volume)
 
-1. **Plan this volume's chapter cards.** 10–12 at a time. The overview tells you which chapter the volume is planned up to and how many cards are still missing.
+1. **Plan this volume's chapter cards.** The first volume (and any volume without a previous one) defaults to 10 chapters; later volumes follow the previous volume's actual chapter count. The overview tells you which chapter the volume is planned up to and how many cards are still missing; batch generation skips existing cards by default and only fills gaps.
 2. **Write the volume.** Manually that is five actions per chapter (write → de-AI → review → revise → accept) and you can stop between paragraphs; the volume card also offers "Run the rest of this volume automatically", which hands over to Full-chapter automation.
 3. **End-of-volume check.** When the volume is full, the next step becomes "End-of-volume check": it compares the volume outline with the manuscript, reports unpaid foreshadowing and style drift, and can produce a volume-outline update draft.
 4. **Backfill this volume's settings.** The same card offers "Derive settings from the manuscript (this volume)", bringing character state, new terms and tracking data back up to date so the next volume does not write from stale material.
@@ -80,11 +83,13 @@ Several local checks sit next to the candidate: wording and typos, AI-sounding p
 
 Traditional Chinese books get one more layer: the model occasionally returns Simplified Chinese or mainland wording, and the workbench converts it to Traditional, swaps in Taiwan wording and full-width punctuation before writing, telling you what it changed. When a whole passage is simplified it does not silently convert — it asks you to re-run that step instead.
 
+Chapter cards, volume outlines, story core, book outline and bible files share the same revision flow: a revision draft is created first (the original is untouched), you compare the passage-by-passage diff and pick which version to keep, and nothing is written back until you press "Apply" (backed up first). When an upstream file changes (story core → book outline → volume outline → initial settings → chapter cards), downstream files show an orange "upstream changed" hint; it only reminds you and never edits the file automatically — you can keep the current state or revise again.
+
 ### Final draft: into the manuscript, tracking updated
 
-"Accept" moves the candidate into `manuscript/` and updates tracking (chapter summary, status card, threads, timeline, glossary) in the same move. Until then tracking does not change, so revising an old chapter never rewinds later records.
+ "Accept" moves the candidate into `manuscript/` and updates tracking (chapter summary, status card, threads, timeline, glossary) in the same move. Until then tracking does not change, so revising an old chapter never rewinds later records. Once the text is written, the program sets that card's `status` to `written`.
 
-Every file is backed up to `.studio/backup/` before it is touched, keeping the newest 30 per group.
+Every file is backed up to `.studio/backup/` before it is touched, keeping the newest 30 per group. The Backups page (indexed by `.studio/backup/index.json`) shows the diff between a backup and the current file and can restore it; before restoring, the current file is backed up again.
 
 ## Let it run on its own
 
@@ -115,7 +120,7 @@ To move machines, copy the folder. To keep versions, use git or any sync tool.
 - **Novel translation & bilingual reader (integrated `novel-studio-transfer`).** Open **Translation Shelf** under Workbench to import TXT/EPUB for JA↔ZH and EN↔ZH translation with a 4-mode bilingual reader and EPUB 3 / TXT export; for your own books, **Translate Book** under Output & Tools performs read-only incremental sync of `manuscript/` and `bible/glossary.md` into an isolated translation library without touching manuscripts. Supports local `llama.cpp` (auto-switching Hy-MT3 / SakuraLLM GGUFs), DeepSeek, native Google Gemini API, high-frequency term extraction, and Novelia JSON glossary import/export.
 - **Illustrations and visual cards.** Connect Stable Diffusion WebUI Forge Neo or ComfyUI for covers, chapter and setting images, with style presets and prompt management; characters support **structured visual cards** (`bible/visual-cards/`, compatible with comic sections and visual novel avatar / sprite / 7 expressions), with both single and **batch sequential prompt generation** from selected bible entries.
 - **Import a manuscript.** TXT, Markdown or Word; encoding is detected and chapters are split, with optional Simplified-to-Traditional conversion.
-- **Build settings from the text.** For a finished book, the AI works backwards to characters, factions, world, outlines and tracking. Drafts wait for review: reverse-engineered chapter cards go to `outline/chapters/_reverse/` and never touch the real ones, every other file is kept, replaced or merged per file, and anything overwritten is backed up first. Adopted cards can be reviewed read-only from the “Reverse chapter cards” card on the Outline page.
+- **Build settings from the text.** For a finished book, the AI works backwards to characters, factions, world, outlines and tracking. Drafts wait for review group by group; reverse-engineered chapter cards are written into the formal chapter cards as well. All four groups (settings, outline, chapter cards, tracking) default to merge: an existing file only receives missing fields, paragraphs or rows, differing content is collected at the end of the file for you to check, and a file that does not exist yet is created as a formal file (chapter cards included; volume numbers use Arabic numerals). Switch any file to replace-with-reverse or keep-current per file; anything overwritten is backed up first. Legacy reverse cards kept in `outline/chapters/_reverse/` can still be reviewed read-only from the “Reverse chapter cards” card on the Outline page.
 - **Bible merge and consolidation.** Select duplicate characters, factions or world entries to merge (preserving aliases and text while cascading updates to character states, relationships and visual cards), and use "AI consolidate sections" to fold appended merge/reverse sections back into the standard headings (backed up first).
 - **Shared library.** Build a style or a chapter structure once and apply it to every book.
 - **Reader knowledge ledger and relationship table.** What the reader knows so far and who relates to whom, fed into context when continuing.
@@ -157,6 +162,7 @@ Novel Studio covers local models, cloud APIs, and multi-stage writing workflows.
 | **Style Auto-Rewrite** | Settings → Writing Quality | General writing: **On**; **Also rewrite in chunked mode**: **Off (default)** | Rewriting a chunked draft in one pass often shrinks it; even when enabled, a built-in **80% length guard** rejects shrunken rewrites and keeps the original draft. |
 | **Pipeline Profile** | Auto-Pipeline launch dialog | **Full** for cloud flagship chapters; **Fast** for local models; **Turbo** for batch drafting | Fast skips pre-reconcile, goal check, and style rewrite (3–4 LLM calls); Turbo writes candidate drafts continuously without reviewing or modifying `manuscript/`. |
 | **Per-Step Providers** | Settings → Writing & Pipeline → Per-step providers | Best prose model for draft/revise; stable structured model for **Accept & Writeback** | Tracking writeback updates timelines, foreshadowing, and status cards directly; avoid tiny quantized models for this step. |
+| **Thread reminder threshold** | Settings → General & Library → Alerts | Chapters without a thread appearance before reminder: **20** (default) | A single threshold, reminder only — it never blocks writing. A thread's "planned payoff" may be left empty and is not treated as overdue. |
 
 ### 2. Common Issues & Fixes
 
@@ -165,7 +171,8 @@ Novel Studio covers local models, cloud APIs, and multi-stage writing workflows.
 | **Reconcile / goal check / writeback stuck in a thinking loop** | `llama.cpp` reasoning adapter is still `none`, so thinking is not disabled on the first call | Switch adapter to `llama.cpp / Qwen3` and set Structured to **Off**. |
 | **Drafts consistently come out half the target length** | `story-core.md` lacks `chapter_length`, cards have too few plot points, or the model wraps up early in one pass | Add `chapter_length`, re-plan cards, and set "Plot Points per Call" to **`2`** (or `1`). |
 | **Word count drops sharply after a style rewrite** | Single-pass rewrite compressed a chunked draft | Leave "Also rewrite in chunked mode" unchecked; the 80% length guard also protects against shrinkage. |
-| **Outline/settings written, but "Next step" does not advance** | Entries are still in `bible/drafts/` or core files are below opening thresholds | Promote drafts to formal entries and confirm thresholds (story core ≥ 120 chars, book outline ≥ 500, vol-01 ≥ 120, ≥ 3 characters and ≥ 1 faction/world). |
+| **Outline/settings written, but "Next step" does not advance** | Files are still `status: draft` (not approved), settings remain drafts in `bible/drafts/`, or legacy files are below word thresholds | Check each file's `status` (`approved` / `locked` once approved); press "Promote drafts" in Settings; progress lives in `.studio/setup-progress.json` and only moves forward. Only old files without a status use word thresholds (story core ≥ 120 chars, book outline ≥ 500, vol-01 ≥ 120, ≥ 3 characters and ≥ 1 faction/world). |
+| **A chapter card stays draft / how to approve it** | The program always forces generated or revised cards to `status: draft` | Press "Approve cards" on the card (batch approval is supported); once the chapter is accepted and written, the program marks it `written`. |
 | **Button does nothing or "claude command not found"** | Claude Code executable path is not set | Run `where claude` (Windows) or `which claude` (macOS/Linux) and paste the path into Settings. |
 | **"No permission to write this file"** | Library is inside a OneDrive / anti-virus locked folder, or venv permissions | Move the library outside cloud-synced folders, or launch from an external venv (`NS_VENV` + `start.bat`). |
 | **Output gets truncated** | Output hit the "Max output (tokens)" cap (reasoning tokens count toward output) | Raise "Max output" (e.g. 8192–16000); truncated text is saved as a recovery draft. |

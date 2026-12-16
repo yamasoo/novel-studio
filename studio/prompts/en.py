@@ -214,12 +214,11 @@ Copy the JSON keys exactly as written. For fields with listed options (such as p
     "main_progress": ["Where the main line has got to: …", "Next goal: …"],
     "present_characters": ["Character name: one-line status"],
     "next_chapter_promises": ["…"],
-    "long_term_constraints": ["…"],
     "continuity_risks": ["…"],
     "active_foreshadowing": ["F001 one-line description"]
   },
   "foreshadow": [
-    {"id": "existing ID; write new for a new foreshadowing", "content": "…", "planted_in": "Ch. N", "planned_payoff": "the chapter in which you intend to pay it off, written only as Ch. N; leave empty if not decided (chapters that merely advance or echo it do not go here)", "last_seen": "Ch. N", "status": "planted|developing|paid off|dropped", "priority": "high|medium|low"}
+    {"id": "existing ID; write new for a new foreshadowing", "content": "…", "planted_in": "Ch. N", "planned_payoff": "target payoff chapter (Ch. N) or rough volume (Vol. N); leave empty if not decided yet (chapters that merely advance or echo it do not go here)", "last_seen": "Ch. N", "status": "planted|developing|paid off|dropped", "priority": "high|medium|low"}
   ],
   "timeline": [
     {"id": "existing ID; write new for a new event", "story_time": "…", "what_really_happened": "the author's truth: …", "reader_knows_now": "…", "revealed_in": "Ch. N, or not revealed", "related_characters": "…"}
@@ -239,7 +238,7 @@ Copy the JSON keys exactly as written. For fields with listed options (such as p
   "report": "a plain-language report for the author, 2-5 sentences: which tracking data you updated and what the author should watch out for"
 }
 Rules:
-- state_card is the "now" state after this chapter ends; give all seven fields in full (the whole card is overwritten) and drop anything outdated.
+- state_card is the "now" snapshot after this chapter ends; give all six snapshot fields in full (the snapshot is rewritten whole) and drop anything outdated. Do not return long_term_constraints: the immutable facts section is maintained by the author and preserved as-is.
 - characters lists only characters who appear or change in this chapter; known_secrets holds only what the character already knows inside the story.
 - foreshadow and timeline list only rows that are new or changed in this chapter; keep the existing ID for existing rows.
 - reader is the reader-knowledge ledger: record as question what makes the reader start waiting for an answer, as misbelief what the reader comes to believe wrongly, and as known key information the reader newly learns that will affect later reading; when this chapter reveals or clarifies an old question or misbelief, fill resolved_in using the original ID. If you are not sure of the author's truth, leave it empty; do not invent an answer.
@@ -333,7 +332,19 @@ Pick severity and category from the listed options. Rules: every item needs grou
             {"key": "title", "q": "Keep the folder name as the title, or pick another one?", "options": [
                 {"id": "A", "label": "Keep the name it has now", "recommended": True},
                 {"id": "B", "label": "I will think about it, leave it blank for now"},
-                {"id": "C", "label": "I will describe it myself"}]}]},
+                {"id": "C", "label": "I will describe it myself"}]},
+            {"key": "story_dna", "q": "Core story DNA: what does the lead want, what blocks them, and what is at stake if they fail?", "options": [
+                {"id": "A", "label": "Survival / escape (failure means death or captivity)"},
+                {"id": "B", "label": "Revenge / reversal (failure means ruin or disgrace)", "recommended": True},
+                {"id": "C", "label": "Mystery / truth (failure means living under a lie or threat)"},
+                {"id": "D", "label": "Protection / faction building (failure means losing loved ones or home)"},
+                {"id": "E", "label": "I will describe it myself (lead / goal / obstacle / stakes)"}]},
+            {"key": "ending_shift", "q": "By the final chapter, what irreversible shift should the ending leave behind?", "options": [
+                {"id": "A", "label": "The lead overturns or rewrites the rules that trapped them", "recommended": True},
+                {"id": "B", "label": "The lead pays a real price for the truth and cannot go back"},
+                {"id": "C", "label": "The lead and key allies earn a hard-won new standing"},
+                {"id": "D", "label": "Open or resonant ending with a lingering question"},
+                {"id": "E", "label": "I will describe it myself"}]}]},
         {"round": 2, "title": "Round 2: How it gets written", "optional": False, "questions": [
             {"key": "pov", "q": "Which point of view?", "options": [
                 {"id": "A", "label": "First person"},
@@ -417,7 +428,7 @@ Pick severity and category from the listed options. Rules: every item needs grou
     "task_concept": "Run a story-core diagnosis and show it to the author in your report, in the format of section six of the method (minimal skeleton, selling points, story engine, suggested length, gaps and suggestions).{note}\nAlso update bible/story-core.md (output the complete file): fill in what the author has already said or confirmed and remove the <!-- ... --> template comments for filled fields; put unconfirmed proposals in the report, not in the file.",
     "task_master_outline": "Plan the whole-book outline. First show the author a volume overview (for each volume: length, goal, opponent, change by the end of the volume, big climax) and output the complete outline/book.md only after the author confirms. Do not output or modify any files under tracking/. When a needed character or setting does not exist, list it and ask the author; do not decide it yourself.{note}",
     "task_volume_outline": "Plan the outline of volume {v}. First show the author the volume contract and an overview of the plot units (one paragraph per unit) and output the complete {file} only after the author confirms. What is already written as chapter text must connect with the state card and the foreshadowing.{note}",
-    "task_volume_draft": "Write the draft outline of volume {v} (chapters {a}-{b}): output {file} directly (frontmatter: type: volume-outline, title, chapter_range: [{a}, {b}], status: draft) with the volume contract (selling point, goal, opponent, payoff at the end, new hook) and a plot-unit table (each unit: starting situation, conflict, small climax, result). This is a draft for the author to review: do not write the official volume outline and do not change other files.{note}",
+    "task_volume_draft": "Write the draft outline of volume {v} (chapters {a}-{b}): output {file} directly (frontmatter: type: volume-outline, title, chapter_range: [{a}, {b}], status: draft) with the volume contract (selling point, goal, opponent, payoff at the end, new hook, midpoint reversal chapter, low point, climax chapter) and a plot-unit table (each unit: starting situation, conflict, small climax, result). This is a draft for the author to review: do not write the official volume outline and do not change other files.{note}",
     "task_volume_revise": "Revise the outline of volume {v} (chapters {a}-{b}): read the current official volume outline, the whole-book outline, the chapter-card list, the state card and foreshadowing, keep what the written chapters already establish, and change only what needs changing. Output the complete file to {file} (frontmatter: type: volume-outline, title, chapter_range: [{a}, {b}], status: draft). Do not edit the official volume outline or other files.{note}",
     "contract_rule": "Facts in the continuation contract outrank the outline and any plan: do not bring back characters that have left the story, and do not reveal secrets marked 未揭示 early. When the contract and the outline conflict, follow the contract and say so in your report.",
     "task_cards_auto": "Write the chapter cards for chapters {a}-{b}: output one outline/chapters/ch-NNNN.md for each chapter directly (name it ch-0001.md: the chapter number zero-padded to four digits; follow the template, and fill in the four questions, plot points, foreshadowing operations, prohibitions and chapter-ending hook; set the frontmatter status to approved). Continue from the volume outline and the previous chapter card; when a card pays off an important foreshadowing, brings a major twist or a new character, take the most conservative option consistent with the existing canon and list it in your report.{note}",
@@ -443,6 +454,7 @@ Pick severity and category from the listed options. Rules: every item needs grou
     "cut_tail": "\n... (rest omitted)",
     "cut_head": "... (beginning omitted)\n",
     "fs_none": "(no foreshadowing to handle soon)",
+    "due_fs_head": "Foreshadowing due or overdue to consider in this batch (advisory only; author may skip or defer)",
     "fs_index_head": "\n\nOther foreshadowing not yet paid off (index only; do not pay it off in this chapter on your own; where the chapter card requires it, the card prevails)\n| 編號 | 內容 | 預計回收 | 重要度 |\n|---|---|---|---|\n",
     "tl_open_head": "\n\nThings not yet revealed (not directly related to this chapter; only the part the reader does not know yet is listed; do not give it away in this chapter. Where the chapter card has a reveal, the card prevails)\n| 編號 | 揭示章 | 讀者還不知道 |\n|---|---|---|\n",
     "reader_open_head": "\n\nOther suspense and misbeliefs not yet revealed (not directly related to this chapter; only what the reader currently believes is listed; do not give it away in this chapter. Where the chapter card has a reveal, the card prevails)\n| 編號 | 類型 | 內容 |\n|---|---|---|\n",
@@ -663,4 +675,34 @@ Rules:
     'drift_vanished': "Characters in the outline who don't appear",
     'drift_plan_head': '## Suggested outline changes',
     'drift_append_head': '## Volume outline update (check of chapters {a}–{b})',
+})
+
+# ---- Block 1: generic document revision (doc_revise) ----
+T.update({
+    "task_doc_revise": (
+        "[Task] Revise the document above according to the author's request. Output only the complete revised document itself "
+        "(including the YAML frontmatter; leave everything not covered by the request unchanged, keeping the paragraph breaks). "
+        "Do not wrap it in a <<<檔案 …>>> block and do not repeat the original text. "
+        "If you add a report, put it after <<<匯報>>>. Do not modify the original file. {note}"
+    ),
+    "claude_doc_revise_at": (
+        "Revise this document: {rel} (read the original with Read; do not modify the original file).\n"
+        "Follow the author's request below and write the complete revised document (including frontmatter; "
+        "leave everything not covered unchanged) to {draft}.\n{note}\nFinally, briefly explain what you changed."
+    ),
+    "doc_revise_ready": (
+        "Revision draft created (the original file was not changed). Choose per paragraph whether to keep "
+        "the original or use the revision, then press Apply."
+    ),
+})
+
+# ---- Batch chapter-card revision (doc_revise_batch) ----
+T.update({
+    "task_card_revise": (
+        "[Task] Below is the current chapter card for chapter {n}, together with the latest upstream material "
+        "(story core, book outline, volume outline, settings). Revise this chapter's card according to the author's request "
+        "and the latest upstream. Output only the complete revised card itself (including the YAML frontmatter; keep the existing ## headings "
+        "and leave everything not covered unchanged). Do not wrap it in a <<<檔案 …>>> block and do not repeat the original text. "
+        "If you add a report, put it after <<<匯報>>>. {note}"
+    ),
 })

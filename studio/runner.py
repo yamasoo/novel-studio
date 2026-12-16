@@ -2,10 +2,10 @@
 """在背景執行 Claude Code（非互動模式），把輸出整理成事件串流。"""
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -22,6 +22,33 @@ def studio_system(book_dir):
 
 IS_WIN = os.name == "nt"
 KEEP_FINISHED = 30      # 記憶體裡保留最近幾個「已結束」的任務；執行中的永遠保留（磁碟另有完整紀錄）
+_JOB_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}\Z")
+
+_CLAUDE_ENV_ALLOW = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+    "LANG", "LC_ALL", "LC_CTYPE", "TERM", "COLORTERM", "NO_COLOR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+    "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION",
+}
+
+
+def is_valid_job_id(job_id):
+    return isinstance(job_id, str) and bool(_JOB_ID_RE.match(job_id))
+
+
+def _claude_env():
+    """僅傳遞執行 Claude Code 所需的白名單環境變數，避免洩漏本機其他金鑰。"""
+    env = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku in _CLAUDE_ENV_ALLOW or ku.startswith("CLAUDE_"):
+            env[k] = v
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
 
 
 def find_claude(cmd=None):
@@ -40,7 +67,64 @@ def find_claude(cmd=None):
 
 
 # 由工作台自己編排、每一步只要 Claude 回一段文字的動作（例如從正文建立設定）
-NATIVE_WITH_CLAUDE = ("reverse", "glossary_org")
+NATIVE_WITH_CLAUDE = ("reverse", "glossary_org", "doc_revise_batch")
+
+
+def _doc_snapshot(book_dir):
+    """Claude Code 直接寫檔前，先記下開書鏈文件的內容（用來判斷這次動了哪些檔）。"""
+    from . import project, upstream
+    out = {}
+    for rel in upstream.all_rels(book_dir):
+        p = layout.path(book_dir, rel)
+        if os.path.isfile(p):
+            out[rel] = project.read_text(p)
+    return out
+
+
+def _settle_ai_writes(book_dir, before):
+    """Claude Code 寫檔後的程式化收尾：章綱強制 status: draft；開書鏈文件記上游雜湊。"""
+    from . import cards, project, upstream
+    idx = upstream.Index(book_dir)
+    for rel in upstream.all_rels(book_dir):
+        p = layout.path(book_dir, rel)
+        if not os.path.isfile(p):
+            continue
+        text = project.read_text(p)
+        if before.get(rel) == text:
+            continue
+        new = cards.force_status(text, "draft") if cards.is_card(rel) else text
+        new = idx.stamp_text(rel, new)
+        if new != text:
+            project.write_atomic(p, new)
+
+
+def _clean_cards_before(book_dir):
+    """AI 寫檔前「上游還對得上」的章綱清單（Claude Code 回寫自動登記名詞／角色後，不該害它們跳 stale）。"""
+    from . import cards, upstream
+    idx = upstream.Index(book_dir)
+    out = []
+    for rel in upstream.all_rels(book_dir):
+        if not cards.is_card(rel):
+            continue
+        chk = idx.check(rel)
+        if chk and chk["recorded"] and not chk["stale"]:
+            out.append(rel)
+    return out
+
+
+def _rebase_clean_cards(book_dir, clean_before):
+    from . import project, upstream
+    if not clean_before:
+        return
+    idx = upstream.Index(book_dir)
+    for rel in clean_before:
+        p = layout.path(book_dir, rel)
+        if not os.path.isfile(p):
+            continue
+        text = project.read_text(p)
+        new = idx.stamp_text(rel, text)
+        if new != text:
+            project.write_atomic(p, new)
 
 
 class ClaudeOnceError(Exception):
@@ -68,8 +152,7 @@ def claude_print(cfg, prompt, system="", cwd=None, should_stop=None, timeout=180
         kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         if cmd[0].lower().endswith((".cmd", ".bat")):
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
-    env = dict(os.environ)
-    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env = _claude_env()
     proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
     out = {}
 
@@ -250,9 +333,10 @@ class Runner:
         return None
 
     def start(self, job):
-        if self.running_for(job.book_id):
-            raise RuntimeError("這本書已經有任務在執行，請等它結束或先停止它。")
         with self.lock:
+            for j in self.jobs.values():
+                if j.book_id == job.book_id and j.status == "running":
+                    raise RuntimeError("這本書已經有任務在執行，請等它結束或先停止它。")
             self.jobs[job.id] = job
         t = threading.Thread(target=self._run, args=(job,), daemon=True)
         t.start()
@@ -307,11 +391,13 @@ class Runner:
         from . import shared
         cmd = [exe, "-p", "--output-format", "stream-json", "--verbose",
                "--append-system-prompt", studio_system(job.book_dir) + shared.claude_note(job.book_dir)]
-        mode = cfg.get("permission_mode") or "acceptEdits"
+        mode = cfg.get("permission_mode") or "default"
         cmd += ["--permission-mode", mode]
-        tools = cfg.get("allowed_tools") or []
+        tools = list(cfg.get("allowed_tools") or [])
         if tools:
-            cmd += ["--allowedTools"] + list(tools)
+            cmd += ["--allowedTools"] + tools
+        if not any(str(t).strip().lower().startswith("bash") for t in tools):
+            cmd += ["--disallowedTools", "Bash"]
         if self.plugin_dir and os.path.isdir(self.plugin_dir):
             # 工作台內建的 novel-* skills（不依賴 ~/.claude/skills）；非中文的書改用該語言的 plugin-<語言>/
             from . import context, lang as lang_mod
@@ -368,11 +454,12 @@ class Runner:
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
             kw["start_new_session"] = True
-        env = dict(os.environ)
-        env.setdefault("PYTHONIOENCODING", "utf-8")
+        env = _claude_env()
         if IS_WIN and cmd[0].lower().endswith((".cmd", ".bat")):
             # 透過 cmd.exe 執行的批次檔：每個參數都加引號，避免 ( ) * 等字元被誤解
             cmd = " ".join('"%s"' % a.replace('"', '""') for a in cmd)
+        before_docs = _doc_snapshot(job.book_dir)
+        before_clean_cards = _clean_cards_before(job.book_dir)
         try:
             job.proc = subprocess.Popen(cmd, cwd=job.book_dir, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
@@ -421,6 +508,12 @@ class Runner:
         elif job.status == "running":
             job.status = "done"
         job.ended = time.time()
+        if job.status == "done":
+            try:
+                _settle_ai_writes(job.book_dir, before_docs)
+                _rebase_clean_cards(job.book_dir, before_clean_cards)
+            except Exception as e:
+                job.emit("log", text="收尾（章綱狀態／上游雜湊）失敗：%s" % e)
         if job.after and job.status == "done":
             try:
                 job.after(job)
@@ -480,7 +573,15 @@ def load_history(book_dir, limit=30):
 
 
 def load_job_file(book_dir, job_id):
-    p = layout.path(book_dir, layout.STUDIO, "jobs", job_id + ".json")
+    if not is_valid_job_id(job_id):
+        return None
+    jobs_dir = os.path.realpath(layout.path(book_dir, layout.STUDIO, "jobs"))
+    p = os.path.realpath(os.path.join(jobs_dir, job_id + ".json"))
+    try:
+        if os.path.commonpath([jobs_dir, p]) != jobs_dir or p == jobs_dir:
+            return None
+    except ValueError:
+        return None
     if not os.path.isfile(p):
         return None
     with open(p, encoding="utf-8") as f:

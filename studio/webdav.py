@@ -103,13 +103,32 @@ def _join_url(base_url, *segments):
     return base + ("/" + "/".join(enc) if enc else "")
 
 
+def _origin_of(url):
+    p = urllib.parse.urlparse(url)
+    scheme = (p.scheme or "").lower()
+    host = (p.hostname or "").lower()
+    port = p.port or (443 if scheme == "https" else (80 if scheme == "http" else None))
+    return (scheme, host, port)
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """拒絕 WebDAV 3xx 跨源重新導向，防止 Basic Authorization 外洩。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        if _origin_of(req.full_url) != _origin_of(target):
+            raise urllib.error.HTTPError(target, code, "拒絕跨源重新導向（防止帳密外洩）", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
 def _request(url, method, username, password, data=None, headers=None, timeout=30):
     hdrs = {"Authorization": _auth_header(username, password)}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    opener = urllib.request.build_opener(_SameOriginRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             return resp.status, resp.read(4096)
     except urllib.error.HTTPError as e:
         code = e.code

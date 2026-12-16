@@ -28,6 +28,8 @@
 
 Claude Code comes with four choices: Default, Sonnet, Opus and Haiku. Default sends no `--model` and follows Claude Code's own setting; the other three send `--model`. llama.cpp (local) keeps one model per runner.
 
+Claude Code permissions default to `permission_mode: default` and `allowed_tools: ["Skill"]`; when Bash is not explicitly allowed, the workbench adds `--disallowedTools Bash`. Old `acceptEdits` and Bash grants are tightened once when the configuration loads; allowing Bash through the API also requires `allow_bash_explicit`. The child process gets only whitelisted environment variables via `_claude_env()` (paths, locale, proxies, `CLAUDE_*` and Anthropic / Bedrock / Vertex ADC variables); credentials are limited to local `~/.aws` and ADC, and unrelated secrets (such as other providers' API keys) are not passed to Claude Code.
+
 ### llama.cpp (local)
 
 1. Start the model with llama-server, for example:
@@ -54,12 +56,16 @@ Settings are stored in `config.json`, which is not committed to git.
 | AI runners | Claude Code, DeepSeek, llama.cpp, or your own OpenAI-compatible service |
 | Claude executable path | Leave empty to detect it automatically; if it is not found, enter the full path, for example `C:\Users\you\.local\bin\claude.exe` |
 | Model | For Claude Code, leave empty for the default, or enter `opus` or `sonnet` |
-| Permission mode | Default `acceptEdits`, which lets Claude read and write files in the book folder |
+| Permission mode | Default `default`; `allowed_tools` starts with only `Skill` and no Bash. Unless Bash is allowed explicitly, the launch command adds `--disallowedTools Bash`; opening Bash through the API requires `allow_bash_explicit` |
 | Pre-write reconciliation, automatic chapter-card check | Can be turned off separately |
-| Alert thresholds | How many chapters before a thread or a character is flagged as dormant (characters whose names contain "unnamed" or "one-off" are not flagged; dormant characters are merged into one expandable line) |
+| Alert thresholds | How many chapters before a thread (default 20; reminder only, never blocks writing; a thread's planned payoff may be empty) or a character (default 15) is flagged as dormant (characters whose names contain "unnamed" or "one-off" are not flagged; dormant characters are merged into one expandable line) |
 | Service | Port, and a "Restart the service" button |
 
 After you change the port, update the program files or when the service misbehaves, press "Restart the service" on the settings page; the page reconnects by itself (and jumps to the new address after a port change). It cannot restart while a task is running.
+
+## Network and local boundary
+
+The workbench binds and accepts loopback only (127.0.0.1 / localhost / ::1). Binding `0.0.0.0` or exposing it to a LAN is not supported, and `allowed_hosts` no longer opens the app to external hosts — local hosts only. LocalGuard validates the Host header on every request, and mutating endpoints additionally check `Sec-Fetch-Site`, `Origin` and the page token.
 
 ## When the project sits inside a sandboxed workspace
 

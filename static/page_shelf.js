@@ -60,6 +60,7 @@
     }, h("span", { class: "muted small" }, "載入中…"));
     const genBox = h("input", { type: "checkbox", id: "nb-gen" });
     const hint = h("p", { class: "muted small", id: "nb-mode-hint" });
+    const errBox = h("div", { class: "alert warn", id: "nb-err", style: "display:none;margin-top:8px" });
     const genRow = h("label", { class: "f", id: "nb-gen-row" }, genBox, " 順便產生故事骨架草稿（用上面的參考書，1–2 分鐘；不會自動套用）");
     const goBtn = h("button", { class: "primary", id: "nb-go" }, "開始開書");
 
@@ -85,6 +86,7 @@
             h("label", {}, h("input", { type: "radio", name: "nb-mode", value: "interview", checked: true }), h("span", {}, "開書訪談（推薦）")),
             h("label", {}, h("input", { type: "radio", name: "nb-mode", value: "skeleton" }), h("span", {}, "用參考書骨架直接開書"))),
           hint),
+        errBox,
       ],
       foot: (done) => [
         h("span", { class: "grow" }),
@@ -114,16 +116,30 @@
     }).catch(() => {
       kbListBox.replaceChildren(h("span", { class: "muted small" }, "（無）"));
     });
+    const showErr = (msg) => {
+      if (!msg) { errBox.style.display = "none"; errBox.textContent = ""; return; }
+      errBox.style.display = "";
+      errBox.textContent = FE.t(msg);
+    };
     const syncMode = () => {
       const mode = close.el.querySelector('input[name="nb-mode"]:checked').value;
       const skeleton = mode === "skeleton";
+      const needApi = skeleton || genBox.checked;
       genRow.style.display = skeleton ? "none" : "";
       hint.textContent = skeleton
         ? FE.t("需要選一本參考書。會先產生骨架（約 1–2 分鐘），然後直接寫入 CLAUDE.md、故事核心、全書大綱與卷綱，跳過開書訪談；骨架沒提到的欄位會標「待補」。")
         : FE.t("建立後直接在右側面板問兩輪（題目有選項，點就好）。上面也可以順便產生一份骨架草稿，但草稿不會自動套用。");
-      goBtn.textContent = skeleton ? FE.t("建立並用骨架開書") : "開始開書";
+      goBtn.textContent = skeleton ? FE.t("建立並用骨架開書") : FE.t("開始開書");
+      if (needApi && Panel.isClaude()) {
+        showErr("用參考書產生骨架需要 API 執行者，請先在右側面板切到 API 執行者（不能用 Claude Code）。");
+        goBtn.disabled = skeleton;
+      } else {
+        showErr("");
+        goBtn.disabled = false;
+      }
     };
     close.el.querySelectorAll('input[name="nb-mode"]').forEach((r) => { r.onchange = syncMode; });
+    genBox.onchange = syncMode;
     syncMode();
 
     goBtn.onclick = async () => {
@@ -135,23 +151,24 @@
       const mode = close.el.querySelector('input[name="nb-mode"]:checked').value;
       const gen = mode !== "skeleton" && genBox.checked;
       const idea = ideaArea.value;
-      if (mode === "skeleton" && !ref) return FE.toast("用骨架直接開書要先選一本參考書", "err");
-      close();
-      const busy = FE.modal({
-        title: "建立中…",
-        body: [h("p", { class: "muted small" }, `正在量參考書的文風指標與結構 DNA（大書約 20–30 秒），完成後${mode === "skeleton" ? "會開始產生骨架。" : "會開始開書訪談。"}`)],
-        foot: () => [],
-      });
+      if (mode === "skeleton" && !ref) { showErr("用骨架直接開書要先選一本參考書"); return; }
+      if ((mode === "skeleton" || gen) && Panel.isClaude()) {
+        showErr("用參考書產生骨架需要 API 執行者，請先在右側面板切到 API 執行者（不能用 Claude Code）。");
+        return;
+      }
+      showErr("");
+      goBtn.disabled = true;
+      const origLabel = goBtn.textContent;
+      goBtn.textContent = FE.t("建立中…");
       try {
         const r = await FE.api("/api/books", { method: "POST", body: { name, idea, lang, provider: Panel.prov(), ref, mode, cs_kbs, cs_kb_mode } });
         S.books = (await FE.api("/api/books")).books;
+        close();
         if (mode === "skeleton") {
           // 不要先跳書頁：那會短暫顯示「不是小說專案」的兩個按鈕，看起來像又要開一次訪談。
-          busy();
           spinoffGenerate(r.id, ref, idea, { apply: true });
           return;
         }
-        busy();
         FE.go("#/b/" + enc(r.id));
         if (r.job) Panel.attach(r.job);
         Panel.toggle(true);
@@ -160,7 +177,11 @@
         if (r.seeded && r.seeded.length) FE.toast("已沿用參考書的文風指標與章節結構");
         if (gen && ref) spinoffGenerate(r.id, ref, idea);
         else if (gen && !ref) FE.toast("要先選一本參考書", "err");
-      } catch (e) { busy(); FE.fail(e); }
+      } catch (e) {
+        goBtn.disabled = false;
+        goBtn.textContent = origLabel;
+        showErr((e && e.message) ? e.message : String(e));
+      }
     };
   }
 
@@ -170,14 +191,22 @@
     if (!others.length) { FE.toast("書庫裡沒有其他書可以參考", "err"); return; }
     const refSel = h("select", { id: "sp-ref" }, others.map((b) => h("option", { value: b.name }, b.title || b.name)));
     const noteArea = h("textarea", { id: "sp-note", rows: "2", placeholder: "例如：換成校園背景、主角改成女性" });
-    const goBtn = h("button", { class: "primary", id: "sp-go" }, "產生骨架");
+    const applyBox = h("input", { type: "checkbox", id: "sp-apply" });
+    const needApi = Panel.isClaude();
+    const spErr = needApi
+      ? h("div", { class: "alert warn", id: "sp-err", style: "margin-top:8px" },
+        "用參考書產生骨架需要 API 執行者，請先在右側面板切到 API 執行者（不能用 Claude Code）。")
+      : null;
+    const goBtn = h("button", { class: "primary", id: "sp-go", disabled: needApi }, "產生骨架");
     const close = FE.modal({
       title: "用參考書產生故事骨架",
       body: [
         h("p", { class: "muted small" }, "只沿用參考書的抽象特徵（文風、結構、視角、章節節奏），不會帶入名字或情節。請只用你自有或公有領域的作品。"),
         h("label", { class: "f" }, h("span", {}, "參考書"), refSel),
         h("label", { class: "f" }, h("span", {}, "補充要求（選填）"), noteArea),
+        h("label", { class: "cb" }, applyBox, " 重套骨架到這本書：只補缺少的檔案、不覆蓋既有內容（不再只產生草稿）"),
         h("p", { class: "muted small" }, "用右側目前的執行者生（約 3 次呼叫、1–2 分鐘）。Claude Code 不行，要先切成 API 執行者。"),
+        spErr,
       ],
       foot: (done) => [
         h("span", { class: "grow" }),
@@ -186,15 +215,18 @@
       ],
     });
     goBtn.onclick = () => {
+      if (Panel.isClaude()) return;
       const ref = refSel.value, note = noteArea.value;
       close();
-      spinoffGenerate(S.book, ref, note);
+      if (applyBox.checked) spinoffGenerate(S.book, ref, note, { apply: true, fill_missing: true });
+      else spinoffGenerate(S.book, ref, note);
     };
   }
 
   async function spinoffGenerate(id, source, note, opts) {
     const o = opts || {};
     const applyMode = !!o.apply;
+    const fillMissing = applyMode && !!o.fill_missing;
     const t0 = Date.now();
     let background = false;
     const stageEl = h("b", { id: "sp-stage" }, "排隊中…");
@@ -206,7 +238,9 @@
         h("p", { class: "muted small" }, `用《${source}》的文風指紋與結構 DNA 產生；約 1–2 分鐘（大書量指紋會久一點）。`),
         h("p", {}, stageEl, " ", elapsedEl),
         h("p", { class: "muted small" }, applyMode
-          ? "正在建立專案，請稍待…完成後會直接寫入設定與大綱。"
+          ? (fillMissing
+            ? "正在把骨架補進缺少的檔案，請稍待…完成後只會補上缺少的檔案，既有內容不會被覆蓋。"
+            : "正在建立專案，請稍待…完成後會直接寫入設定與大綱。")
           : ["這個視窗可以留著看進度；草稿會寫到 ", h("code", {}, "candidates/spinoff/"), "，不會自動套用。"]),
         bgBtn ? h("div", { class: "row" }, h("span", { class: "grow" }), bgBtn) : null,
       ],
@@ -221,7 +255,8 @@
     }, 500);
     try {
       const start = await FE.api("/api/books/" + enc(id) + "/spinoff", {
-        method: "POST", body: { source, note, provider: Panel.prov(), apply: applyMode },
+        method: "POST",
+        body: { source, note, provider: Panel.prov(), apply: applyMode, ...(applyMode ? { fill_missing: fillMissing } : {}) },
       });
       setStage(start.stage || "執行中…");
       let st = { status: "running" };
@@ -235,7 +270,7 @@
       if (!alive()) background = true;
       if (background) {
         if (st.status === "error") FE.toast(`骨架沒有產生：${st.error || "未知錯誤"}`, "err");
-        else if (applyMode) { if (S.book === id) FE.route(); FE.toast("已用骨架開書"); }
+        else if (applyMode) { if (S.book === id) FE.route(); FE.toast(fillMissing ? "已把骨架補進缺少的檔案" : "已用骨架開書"); }
         else { FE.route(); FE.toast("骨架草稿已產生"); }
         return;
       }
@@ -260,14 +295,17 @@
         return;
       }
       if (applyMode) {
-        const files = (r.applied && r.applied.files) || [];
+        const applied = r.applied || {};
+        const files = applied.files || [];
+        const skipped = applied.skipped || [];
         FE.go("#/b/" + enc(id));
         FE.modal({
-          title: "已用骨架開書",
+          title: fillMissing ? "已把骨架補進缺少的檔案" : "已用骨架開書",
           body: [
             h("p", { class: "muted small" }, files.length
-              ? `已寫入 ${files.length} 個檔案：${files.join("、")}。`
-              : "已寫入設定與大綱。"),
+              ? `${fillMissing ? "已補進" : "已寫入"} ${files.length} 個檔案：${files.join("、")}。`
+              : (fillMissing ? "沒有缺少的檔案要補。" : "已寫入設定與大綱。")),
+            skipped.length ? h("p", { class: "muted small", style: "color:#b45309" }, `略過既有 ${skipped.length} 檔：${skipped.join("、")}`) : null,
             bad.length ? h("p", { class: "muted small", style: "color:#b45309" }, `護欄：有名字和參考書重複（${bad.join("、")}），請手動改掉。`) : null,
             h("p", { class: "muted small" }, "目標讀者、平台、篇幅、讀者契約等骨架沒提到的欄位已標「待補」，可在「設定 → 故事核心」補；章綱請用「卷先行 → 排這一卷的章綱」。"),
           ],
@@ -277,7 +315,7 @@
           ],
         });
         FE.route();
-        FE.toast("已用骨架開書");
+        FE.toast(fillMissing ? "已把骨架補進缺少的檔案" : "已用骨架開書");
         return;
       }
       const previewMd = FE.md.render(r.preview || "");

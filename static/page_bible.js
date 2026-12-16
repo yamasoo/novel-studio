@@ -115,6 +115,7 @@
       h("div", { class: "row" },
         cb,
         h("span", { class: "nm" }, e.name),
+        NSRevision.staleBadge(e.stale, { rel: e.file, onAck: () => FE.route() }),
         h("span", { class: "grow" }),
         badge ? h("span", { class: "badge" }, badge) : null,
         e.status === "草稿" ? statusBadgeNode("草稿") : null),
@@ -479,7 +480,16 @@
     const pick = ENT_TABS.includes(t);
     const head = [h("div", { class: "muted small ef-count" }, `顯示 ${shown.length} / ${list.length}`)];
     if (pick) head.push(bulkBar(t, list, refresh), h("div", { id: "ef-batch-status" }));
-    if (!list.length) return h("div", {}, head, h("div", { class: "muted" }, "這裡還是空的。"));
+    if (!list.length) {
+      return h("div", {}, head,
+        h("div", { class: "muted" }, "這裡還是空的。"),
+        pick
+          ? h("button", {
+            class: "sm primary", type: "button", style: "margin-top:8px",
+            onclick: () => Panel.openForm("bible_from_outline", {}),
+          }, "✨ 生成設定")
+          : null);
+    }
     if (!shown.length) return h("div", {}, head, h("div", { class: "muted" }, "沒有符合條件的項目。"));
     if (f.group && t !== "factions") {
       const keyOf = (e) => (t === "characters" ? (e.role || "未設定") : (e.category || "未分類"));
@@ -684,7 +694,7 @@
         : h("div", { class: "muted" },
           "這本書還沒有章節結構。",
           h("br"),
-          h("a", { href: "#/shared?t=structures" }, "到共用庫套用一個 →"))),
+          h("a", { class: "btn sm", style: "margin-top:6px", href: "#/shared?t=structures" }, "到共用庫套用一個 →"))),
       h("div", {}, actions,
         file ? docEl : h("div", { class: "card empty" },
           h("div", { class: "big" }, "✦"),
@@ -852,7 +862,14 @@
               class: "sm primary", style: "margin-top:8px",
               onclick: () => FE.go("#/b/" + enc(S.book) + "/reverse"),
             }, "去核對 →"))
-          : h("div", { class: "muted" }, "這裡還是空的。"));
+          : t === "drafts"
+            ? h("div", { class: "card", style: "margin:0;padding:12px 14px" },
+              h("div", { class: "muted small" }, "還沒有草稿。"),
+              h("button", {
+                class: "sm primary", style: "margin-top:8px",
+                onclick: () => Panel.openForm("setup_new"),
+              }, "開始開書訪談"))
+            : h("div", { class: "muted" }, "這裡還是空的。"));
     }
 
     let rightNode;
@@ -867,7 +884,20 @@
       let subTab = FE.store.get("bible.subtab", "doc");
       if (!SUB_TABS.some(([id]) => id === subTab)) subTab = "doc";
       activeSubTab = subTab;
-      const paneDoc = h("div", { class: "tab-pane" + (subTab === "doc" ? "" : " hidden"), "data-sp": "doc" }, docEl, entMeta);
+      const curEnt = list.find((e) => e.file === file) || {};
+      const canRevise = !!file && file.startsWith((BIBLE_FOLDER[t] || "") + "/");
+      const reviseBtn = canRevise
+        ? h("button", {
+          class: "sm ai", type: "button",
+          onclick: () => NSRevision.reviseDialog(file, { onDone: () => FE.route() }),
+        }, FE.t("✨ 修訂這份文件"))
+        : null;
+      const staleNode = NSRevision.staleBadge(curEnt.stale, { rel: file, onAck: () => FE.route() });
+      const entDocBar = (reviseBtn || staleNode)
+        ? h("div", { class: "row", style: "gap:6px;margin-bottom:8px;flex-wrap:wrap" }, reviseBtn, staleNode)
+        : null;
+      const entRevHost = h("div", { id: "ent-revision" });
+      const paneDoc = h("div", { class: "tab-pane" + (subTab === "doc" ? "" : " hidden"), "data-sp": "doc" }, entDocBar, entRevHost, docEl, entMeta);
       const paneCard = h("div", { class: "tab-pane" + (subTab === "card" ? "" : " hidden"), "data-sp": "card" }, entCard);
       const paneIll = h("div", { class: "tab-pane" + (subTab === "illust" ? "" : " hidden"), "data-sp": "illust" }, entIll);
       const panes = [paneDoc, paneCard, paneIll];
@@ -933,6 +963,7 @@
         try {
           if (id === "doc") {
             await docView(docEl, file, { signal });
+            await NSRevision.show(entRevHost, file, { signal, onDone: () => FE.route() });
           } else if (id === "card") {
             const text = await getFileText();
             await renderCard(entCard, file, text);

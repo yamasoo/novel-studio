@@ -12,7 +12,7 @@ from . import fmkeys, layout, sections
 from . import tables
 
 MIN_MENTIONS = 3        # 正文提到幾次以上的角色，才要求角色狀態更新
-STALE_SUSPENSE = 30     # 懸念、誤認種下超過幾章還沒回收就提醒
+STALE_SUSPENSE = project.STALE_FORESHADOW_CHAPTERS     # 懸念、誤認種下超過幾章還沒回收就提醒（與總覽統一）
 CHECK_DIR = os.path.join(*layout.parts(layout.STUDIO_WRITEBACK_CHECK))
 _DONE_FS = ("已回收", "廢棄")
 _DONE_CARD = ("已寫", "定稿", "完成")
@@ -34,7 +34,6 @@ def _count(text, names):
 def check(book_dir, no, revision=False, data=None):
     """回傳問題清單（每項一句話）。data 是回寫用的 JSON（有的話多檢查新增物）。"""
     issues = []
-    label = tracking.chapter_label(no)
     _, text = context.chapter_text(book_dir, no, (layout.MANUSCRIPT,))
     text = context.body(text)
     _, card = context.card_text(book_dir, no)

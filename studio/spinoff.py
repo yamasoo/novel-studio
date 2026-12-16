@@ -363,8 +363,11 @@ def _claude_md(title, lang, fp, dna, source):
     return text + "\n\n" + note + "\n"
 
 
-def apply_new(book_dir, data, title=None, lang="zh-TW", source=""):
-    """把骨架寫成正式專案；只給「剛建立、還沒有 CLAUDE.md」的新書用。
+def apply_new(book_dir, data, title=None, lang="zh-TW", source="", fill_missing=False):
+    """把骨架寫成正式專案。
+
+    fill_missing=True（重套骨架）：只補不存在的檔案，既有檔案一律跳過、不覆蓋（回傳 skipped 清單）。
+    沒有 CLAUDE.md 的新書照舊整份寫入；已是專案又沒帶 fill_missing 會被拒絕。
 
     寫入 故事核心／世界觀／全書大綱／卷綱，最後才寫 CLAUDE.md。最後才寫是刻意的：
     前面的檔案失敗時這本書還不是專案，重跑一次就好，不會卡在「已是專案」。
@@ -379,18 +382,21 @@ def apply_new(book_dir, data, title=None, lang="zh-TW", source=""):
     cpath = os.path.join(book_dir, "CLAUDE.md")
     if os.path.isfile(cpath):
         old = project.read_text(cpath)
-        if "用參考書骨架直接開書" not in old:
+        if "用參考書骨架直接開書" not in old and not fill_missing:
             raise project.ProjectError("這本書已經是專案，不能用『直接開書』覆蓋；請改用開書訪談或手動套用。")
     fp = datakeys.to_en(_load_json(layout.path(book_dir, layout.STYLE_FINGERPRINT)) or {}, datakeys.FINGERPRINT)
     dna = datakeys.to_en(_load_json(layout.path(book_dir, layout.STRUCTURE_DNA)) or {}, datakeys.DNA)
     rows = _vol_rows(volumes)
     if not rows:
         raise project.ProjectError("骨架的卷綱格式不對，不能直接開書。")
-    files, backups = [], []
+    files, backups, skipped = [], [], []
 
     def put(rel, text):
         p = os.path.join(book_dir, *rel.split("/"))
         if os.path.isfile(p):
+            if fill_missing:
+                skipped.append(rel)
+                return
             b = tracking.backup(book_dir, p, "套用骨架前")
             if b:
                 backups.append(project.rel_of(book_dir, b))
@@ -405,6 +411,7 @@ def apply_new(book_dir, data, title=None, lang="zh-TW", source=""):
     for r in rows:
         put(layout.volume_file(int(r["no"])), _volume_md(r))
     from . import bookmeta
-    bookmeta.write(book_dir, lang=lang)       # 語言只記在 book.json
+    if not (fill_missing and os.path.isfile(layout.path(book_dir, layout.BOOK_META))):
+        bookmeta.write(book_dir, lang=lang)       # 語言只記在 book.json
     put("CLAUDE.md", _claude_md(title, lang, fp, dna, source))
-    return {"files": files, "backups": backups}
+    return {"files": files, "backups": backups, "skipped": skipped}

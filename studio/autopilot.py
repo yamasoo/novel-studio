@@ -14,7 +14,7 @@
 """
 import os
 
-from . import drift, project, style_loop
+from . import drift, project
 from . import layout
 
 EVERY = 10

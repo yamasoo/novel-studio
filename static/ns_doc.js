@@ -86,7 +86,7 @@
         opts.copyable ? h("button", {
           class: "sm", type: "button",
           onclick: async () => {
-            const text = (body || "").trim() || f.text || "";
+            const text = (f.text || "").trim() || (body || "").trim();
             if (!text) return FE.toast("目前沒有可複製的內容", "err");
             try {
               if (navigator.clipboard && navigator.clipboard.writeText) {

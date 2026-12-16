@@ -531,7 +531,6 @@ def _chapters_plan(book_dir):
 
 
 def _chapters_apply(book_dir):
-    import json
     out = _chapters_plan(book_dir)
     moves = _ch_moves(book_dir)
     v3 = v3_view()

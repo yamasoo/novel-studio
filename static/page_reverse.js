@@ -1,8 +1,9 @@
 /* 反推設定頁（轉移計畫 §8.2.7）：從 app.js 的 viewReverse 搬過來（原本 181-241）。
    三個原生 confirm 改 await FE.confirm（文字一字不差）；動作做完一律 FE.route()（同一頁重載），
    不再自己遞迴呼叫 viewReverse；草稿清單不再用偽協定的假連結。
-   2026-11 採用安全：章綱一律另存 outline/chapters/_reverse/；其餘三組逐檔三選（預設保留現有）；
-   覆蓋先備份；採用前可看新舊字數、相似度與逐段差異。
+   2026-11 採用行為：四組都逐檔三選、預設「併入缺的段落」（merge）——既有同名檔只補缺的欄位／段落／列，
+   不同內容收在檔尾「從正文反推（未併入，請核對）」；沒有現有檔就直接新建正式檔；「用反推版」先備份再整份取代；
+   章綱也直接寫進正式 outline/chapters/；採用前可看新舊字數、相似度與逐段差異。
    Panel／S／B() 仍是 app.js 全域。 */
 (function () {
   "use strict";
@@ -11,14 +12,11 @@
   const { fmtNum, unitCh, unitOfBook, bookPath } = nsShared;
   const enc = encodeURIComponent;
 
-  // 三選的順序照計畫：保留現有（預設）／用反推版／併入缺的段落。
+  // 四組都是同一組三選：併入缺的段落（預設）／用反推版／保留現有。
   // 鍵是分組 ID（studio/ids.py 的 REVERSE_GROUPS）
-  const MODES = {
-    bible: [["keep", "保留現有"], ["replace", "用反推版"], ["merge", "併入缺的段落"]],
-    outline: [["keep", "保留現有"], ["replace", "用反推版"], ["merge", "併入缺的段落"]],
-    tracking: [["keep", "保留現有"], ["replace", "用反推版"]],
-  };
-  const FALLBACK = { bible: "merge", outline: "keep", tracking: "keep", cards: "copy" };
+  const THREE_MODES = [["merge", "併入缺的段落"], ["replace", "用反推版"], ["keep", "保留現有"]];
+  const MODES = { bible: THREE_MODES, outline: THREE_MODES, cards: THREE_MODES, tracking: THREE_MODES };
+  const FALLBACK = { bible: "merge", outline: "merge", cards: "merge", tracking: "merge" };
   // 分組在畫面上顯示的名稱（介面文字，由 i18n 翻譯）
   const GROUP_LABEL = { bible: "設定", outline: "大綱", cards: "章綱", tracking: "追蹤" };
 
@@ -36,7 +34,7 @@
   function summary(g, t) {
     const parts = [];
     parts.push(g === "cards"
-      ? `已存 ${t.adopted} 份反推章綱到 outline/chapters/_reverse/`
+      ? `已採用 ${t.adopted} 份章綱到 outline/chapters/`
       : `已採用 ${t.adopted} 份`);
     if (t.merged) {
       parts.push(`${t.merged} 份併入既有檔${t.conflicts ? `，有 ${t.conflicts} 段沒併入（收在檔尾「從正文反推（未併入，請核對）」）` : ""}`);
@@ -51,17 +49,13 @@
   }
 
   async function adoptGroup(g, items, picks, signal) {
-    const how = g === "cards"
-      ? "反推的章綱會存到 outline/chapters/_reverse/，正式章綱一個字都不動。"
-      : g === "bible"
-        ? "選「保留現有」的不會被動到；「用反推版」會先備份再整份取代；「併入缺的段落」只補原檔空白的欄位與段落，有衝突的收在檔尾「從正文反推（未併入，請核對）」。"
-        : `預設不覆蓋；選「用反推版」的檔案才會先備份再取代${g === "outline" ? "；選「併入缺的段落」的只補缺的段落" : ""}。`;
+    const how = "四組都一樣：預設「併入缺的段落」只補既有檔空白的欄位、段落或列，不同內容收在檔尾「從正文反推（未併入，請核對）」，沒有現有檔就直接新建正式檔；「用反推版」會先備份再整份取代；「保留現有」的不會被動到。章綱會寫進正式 outline/chapters/。";
     if (!(await FE.confirm(`採用「${GROUP_LABEL[g]}」的草稿？${how}`))) return;
     try {
       // 後端一次只收一種 mode，所以照選擇把檔案分組，一組打一次（保留現有的也要送，回傳才算得到 kept）。
       const byMode = new Map();
       for (const x of items) {
-        const m = g === "cards" ? "copy" : (picks[x.rel] || modeOf(g, x));
+        const m = picks[x.rel] || modeOf(g, x);
         if (!byMode.has(m)) byMode.set(m, []);
         byMode.get(m).push(x.rel);
       }
@@ -128,7 +122,6 @@
   }
 
   function modeNode(g, x, picks) {
-    if (g === "cards") return h("span", { class: "badge" }, "存成反推對照，正式章綱不動");
     const cur = picks[x.rel] || modeOf(g, x);
     return (MODES[g] || []).map(([v, label]) => h("label", {
       class: "small", style: "cursor:pointer;white-space:nowrap",
@@ -158,9 +151,7 @@
   function groupCard([g, desc], items, docEl, signal, autoOpen) {
     const picks = {};
     const existing = items.filter((x) => x.exists).length;
-    const note = g === "cards"
-      ? `${items.length} 份；一律存到 outline/chapters/_reverse/，正式章綱不動${existing ? `（其中 ${existing} 份對得到正式章綱，可以看差異）` : ""}`
-      : `${items.length} 份${existing ? `，其中 ${existing} 份有現有檔案` : ""}；預設保留現有，要動的逐檔選`;
+    const note = `${items.length} 份${existing ? `，其中 ${existing} 份有現有檔案` : ""}；預設併入缺的段落${g === "cards" ? "，章綱寫進正式 outline/chapters/" : ""}，要換成反推版或保留現有的再逐檔選`;
     return h("div", { class: "card", style: "margin:10px 0;padding:12px 14px" },
       h("div", { class: "row", style: "align-items:baseline;flex-wrap:wrap" },
         h("b", {}, GROUP_LABEL[g]),
@@ -184,7 +175,7 @@
     const groups = [
       ["bible", "角色、勢力、世界觀、故事核心、名詞表"],
       ["outline", "全書大綱、卷綱"],
-      ["cards", "每章的章綱（反向整理，狀態「已寫」；採用後另存反推對照）"],
+      ["cards", "每章的章綱（反向整理，狀態「已寫」；採用後寫進正式章綱）"],
       ["tracking", "章節摘要、伏筆、時間線、讀者認知、角色關係、角色狀態、狀態卡"],
     ];
     const nDraft = groups.reduce((a, [g]) => a + (dr[g] || []).length, 0);
@@ -200,10 +191,10 @@
       h("div", { class: "page-head" },
         h("div", {},
           h("h1", {}, "從正文建立設定"),
-          h("div", { class: "sub" }, "已經寫好的書，不用開書訪談：AI 照章節順序分批讀正文，反推出設定、大綱、章綱與追蹤資料。全部先存成草稿，你核對後再分組採用。"))),
+          h("div", { class: "sub" }, "已經寫好的書，不用開書訪談：AI 照章節順序分批讀正文，反推出設定、大綱、章綱與追蹤資料。全部先存成草稿，你核對後再分組採用；四組都預設只補缺的內容（統合資訊），既有檔的不同內容收在檔尾「從正文反推（未併入，請核對）」，沒有現有檔就直接新建正式檔（章綱也是寫進正式章綱）；選「用反推版」才會整份取代，覆蓋前都會先備份。"))),
       r.has_settings
         ? h("div", { class: "alert warn", style: "margin-bottom:12px" },
-          h("span", { class: "t" }, "這本書已經有角色或伏筆資料。採用「設定」組時同名檔案會先備份，選「併入缺的段落」只補空白欄位與新段落（有衝突的收在檔尾「從正文反推（未併入，請核對）」），選「用反推版」才整份取代；大綱／追蹤預設保留現有，逐檔選了才動；章綱一律另存 outline/chapters/_reverse/，正式章綱不動。任何覆蓋都會先備份。"))
+          h("span", { class: "t" }, "這本書已經有角色或伏筆資料。四組（設定、大綱、章綱、追蹤）都預設「併入缺的段落」：同名檔案只補空白欄位、段落或列，不同內容收在檔尾「從正文反推（未併入，請核對）」，沒有現有檔就直接新建正式檔；選「用反推版」才先備份再整份取代；選「保留現有」的不會被動到。章綱會寫進正式 outline/chapters/。任何覆蓋都會先備份。"))
         : null,
       FE.section("1. 估算", {
         color: "info", id: "ns-rv-est", collapsed: nDraft > 0,

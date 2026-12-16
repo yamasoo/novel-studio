@@ -80,6 +80,7 @@ function navItems() {
       { label: "卷末體檢", icon: "△", href: base + "/drift", page: "b/:book/drift" },
       { label: "從正文建立設定", icon: "⇄", href: base + "/reverse", page: "b/:book/reverse" },
       { label: "任務紀錄", icon: "◷", href: base + "/jobs", page: "b/:book/jobs" },
+      { label: "備份與還原", icon: "↺", href: base + "/backup", page: "b/:book/backup" },
       { group: "工作台" });
   }
   items.push(

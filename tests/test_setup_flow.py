@@ -97,15 +97,15 @@ def test_steps_and_next_follow_files(tmp_path):
     assert setup_flow.next_step(d)["id"] == "volume"
 
     _write(d, "outline/volumes/vol-01.md", "---\nstatus: approved\n---\n" + ("章" * 200))
-    assert setup_flow.next_step(d)["id"] == "cards"
-
-    for n in range(1, 11):
-        _write(d, "outline/chapters/第%03d章.md" % n, "---\nstatus: approved\n---\n章綱")
-    # 排完章綱之後先做初始設定，才輪到寫第 1 章
+    # 1A：先初始設定，再排前 10 章章綱
     assert setup_flow.next_step(d)["id"] == "settings"
     _settings(d, chars=2)
     assert setup_flow.next_step(d)["id"] == "settings"     # 只有 2 個角色：還不算完成
     _settings(d, chars=3)
+    assert setup_flow.next_step(d)["id"] == "cards"
+
+    for n in range(1, 11):
+        _write(d, "outline/chapters/第%03d章.md" % n, "---\nstatus: approved\n---\n章綱")
     nxt = setup_flow.next_step(d)
     assert nxt["id"] == "write" and nxt["action"] == "write" and nxt["prefill"] == {"from": 1, "to": 1}
 
@@ -392,11 +392,11 @@ def test_volume_state_full_volume_then_reverse_then_next_volume(tmp_path):
     nxt = setup_flow.next_step(d)
     assert nxt["id"] == "volume_end" and nxt["go"] == "/drift?from=1&to=12"   # 體檢預設掃這一卷
 
-    # 卷末體檢的更新草稿落地（還沒套用）：算做過了，換下一卷
+    # 卷末體檢的更新草稿落地（還沒套用）：算做過了，換下一卷（4A：沿用上一卷 12 章長度、卷號用數字）
     _write(d, "outline/drafts/volume-update_ch-0001-0012.md", "# 卷綱更新草稿（第1–12 章體檢）\n")
     nxt = setup_flow.next_step(d)
     assert nxt["id"] == "volume_next" and nxt["action"] == "volume_draft"
-    assert nxt["prefill"] == {"volume": "二", "from": 13, "to": 22}
+    assert nxt["prefill"] == {"volume": 2, "from": 13, "to": 24}
 
     # 第二卷卷綱落地 → 排第13–22章章綱 → 寫第13章
     _write(d, "outline/volumes/vol-02.md", VOL2)
@@ -416,12 +416,12 @@ def test_short_first_volume_passes_the_cards_step(tmp_path):
     _write(d, "outline/book.md", "---\ntype: book-outline\n---\n" + ("卷" * 600))
     _write(d, "outline/volumes/vol-01.md",
            "---\ntype: volume-outline\ntitle: 短卷\nchapter_range: 第1章～第6章\nstatus: approved\n---\n" + ("卷" * 300))
+    _settings(d)
     for n in range(1, 6):
         _write(d, "outline/chapters/第%03d章.md" % n, "---\nstatus: approved\n---\n章綱")
-    assert setup_flow.steps(d)[4]["done"] is False        # 還差第 6 章
+    assert setup_flow.steps(d)[5]["done"] is False        # 還差第 6 章
     _write(d, "outline/chapters/第006章.md", "---\nstatus: approved\n---\n章綱")
-    assert setup_flow.steps(d)[4]["done"] is True
-    _settings(d)
+    assert setup_flow.steps(d)[5]["done"] is True
     nxt = setup_flow.next_step(d)
     assert nxt["id"] == "write" and nxt["prefill"] == {"from": 1, "to": 1}
 
@@ -451,4 +451,74 @@ def test_old_book_without_range_keeps_plain_next_chapter(tmp_path):
     assert setup_flow.volume_state(d)["mode"] == "單卷"
     nxt = setup_flow.next_step(d)
     assert nxt["id"] == "write" and nxt["prefill"] == {"from": 3, "to": 3}
+
+
+def test_explicit_status_and_placeholders(tmp_path):
+    """2A：明確 status: approved 不受字數門檻限制；draft 與純「待補」佔位符不算完成。"""
+    d = _book(tmp_path)
+    _write(d, "CLAUDE.md", CLAUDE_MD)
+    # 寫滿「待補」的 draft 不算完成
+    _write(d, "bible/story-core.md", "---\ntype: story-core\nstatus: draft\n---\n" + ("- 項目：待補\n" * 40))
+    assert setup_flow.steps(d)[1]["done"] is False
+    # approved 但只有精簡實質內容（< 120 字）算完成
+    _write(d, "bible/story-core.md", "---\ntype: story-core\nstatus: approved\n---\n維修工想活著下樓，卻被自己的工會鎖在太空電梯裡。")
+    assert setup_flow.steps(d)[1]["done"] is True
+    # 全書大綱：status: approved 不受 500 字門檻限制
+    _write(d, "outline/book.md", "---\ntype: book-outline\nstatus: approved\n---\n全書分三卷，從電梯求生到推翻工會。")
+    assert setup_flow.steps(d)[2]["done"] is True
+    # 單調進度：即使後續編輯移除 status 或改短，仍不倒退
+    setup_flow.record_done(d, "master")
+    _write(d, "outline/book.md", "---\ntype: book-outline\n---\n精簡版三卷大綱，從電梯求生到揭開真相。")
+    assert setup_flow.steps(d)[2]["done"] is True
+
+
+def test_next_step_recognizes_drafts_and_candidates(tmp_path):
+    """P0-1 / F3：下一步認卷綱草稿（volume_adopt）、設定草稿（settings_promote）與候選稿（review_candidate）。"""
+    d = _book(tmp_path)
+    _write(d, "CLAUDE.md", CLAUDE_MD)
+    _write(d, "bible/story-core.md", CORE)
+    _write(d, "outline/book.md", "---\ntype: book-outline\nstatus: approved\n---\n全書分三卷，從電梯求生到推翻工會。")
+
+    # 1. 有卷綱草稿時，下一步指向採用草稿
+    _write(d, "outline/drafts/vol-01.md", "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: draft\n---\n卷綱草稿內容")
+    nxt = setup_flow.next_step(d)
+    assert nxt["id"] == "volume_adopt" and nxt["go"] == "/outline"
+
+    # 2. 採用正式卷綱（含自命名）後，若有設定草稿，下一步指向草稿轉正式
+    os.remove(os.path.join(d, "outline", "drafts", "vol-01.md"))
+    _write(d, "outline/volumes/第一卷.md", "---\ntype: volume-outline\ntitle: 第一卷\nchapter_range: [1, 10]\nstatus: approved\n---\n正式卷綱內容，主角困在太空電梯。")
+    _write(d, "bible/drafts/主角.md", "---\nstatus: draft\n---\n主角草稿")
+    nxt = setup_flow.next_step(d)
+    assert nxt["id"] == "settings_promote" and nxt["action"] == "promote_drafts"
+
+    # 3. 六步完成後，若有第 1 章候選稿，下一步指向審閱候選稿而非重寫第 1 章
+    _settings(d)
+    for n in range(1, 11):
+        _write(d, "outline/chapters/ch-%04d.md" % n, "---\nstatus: approved\n---\n章綱")
+    _write(d, "candidates/ch-0001.md", "# 第1章 停電\n候選稿正文")
+    nxt = setup_flow.next_step(d)
+    assert nxt["id"] == "review_candidate" and nxt["go"] == "/ch/1?tab=candidate"
+
+
+def test_soft_foreshadow_due_brief_and_unified_threshold(tmp_path):
+    """P0-5：伏筆門檻統一，且排章綱時僅做軟性到期提醒（空值／已回收／廢棄不干擾也不硬擋）。"""
+    from studio import context, drift, wb_check
+    assert drift.THREAD_AGE == project.STALE_FORESHADOW_CHAPTERS
+    assert wb_check.STALE_SUSPENSE == project.STALE_FORESHADOW_CHAPTERS
+
+    d = _book(tmp_path)
+    _write(d, "tracking/foreshadowing.md", (
+        "---\ntype: foreshadowing\n---\n"
+        "| 編號 | 內容 | 埋設章 | 預計回收 | 最後提及 | 狀態 | 重要度 |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| F001 | 失蹤的鑰匙 | 第001章 | 第010章 | 第002章 | 已埋 | 高 |\n"
+        "| F002 | 隨口提的傳說 | 第001章 | | 第001章 | 已埋 | 低 |\n"
+        "| F003 | 已放棄的支線 | 第001章 | 第005章 | 第001章 | 廢棄 | 高 |\n"
+    ))
+    brief = context.due_foreshadow_brief(d, 8, 12)
+    assert "F001" in brief
+    assert "F002" not in brief
+    assert "F003" not in brief
+
+
 

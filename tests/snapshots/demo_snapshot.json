@@ -64,6 +64,7 @@
       "mtime": "<volatile>",
       "name": "Hob",
       "role": "主要配角",
+      "stale": false,
       "status": "正式",
       "summary": "A battered brass lantern with a dry voice and a long memory for roads.",
       "tags": [],
@@ -80,6 +81,7 @@
       "mtime": "<volatile>",
       "name": "Wren Alder",
       "role": "主角",
+      "stale": false,
       "status": "正式",
       "summary": "A copyist with a perfect memory for distances, learning to trust her own eyes.",
       "tags": [],
@@ -119,6 +121,7 @@
       "mtime": "<volatile>",
       "name": "Orrin Vale",
       "role": "配角",
+      "stale": false,
       "status": "草稿",
       "summary": "Wren's master, a cartographer who vanished from his shop three weeks ago.",
       "tags": [],
@@ -134,6 +137,7 @@
       "mtime": "<volatile>",
       "name": "Surveyors' Guild",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "The official map authority of the Marches, which has quietly struck one road fro",
       "tags": [],
@@ -174,6 +178,7 @@
       "mtime": "<volatile>",
       "name": "The Lantern",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "Hob's light shows roads that have been erased from every map, but only to someon",
       "tags": [
@@ -342,11 +347,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0001.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 425,
      "func": "",
      "no": 1,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0001.md",
      "text_file": "manuscript/ch-0001.md",
      "title": "The Missing Milestone"
@@ -355,11 +362,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0002.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 383,
      "func": "",
      "no": 2,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0002.md",
      "text_file": "manuscript/ch-0002.md",
      "title": "Names You Have Walked"
@@ -368,11 +377,13 @@
      "candidate_chars": 316,
      "candidate_file": "candidates/ch-0003.md",
      "card_file": "outline/chapters/ch-0003.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 3,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "The First Milestone"
@@ -381,11 +392,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0004.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 4,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "The Toll House"
@@ -394,11 +407,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0005.md",
+     "card_stale": false,
      "card_status": "草稿",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 5,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "The Ferryman's Count"
@@ -512,11 +527,13 @@
    "body": [
     {
      "file": "outline/book.md",
-     "name": "全書大綱"
+     "name": "全書大綱",
+     "stale": false
     },
     {
      "file": "outline/volumes/vol-01.md",
      "name": "第1卷",
+     "stale": false,
      "title": "The Erased Road"
     }
    ],
@@ -558,11 +575,14 @@
      "title": "The First Milestone"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -605,8 +625,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -617,16 +637,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "words",
@@ -925,11 +945,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -946,8 +969,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -958,16 +981,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -991,6 +1014,7 @@
       "mtime": "<volatile>",
       "name": "Hob",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -1006,6 +1030,7 @@
       "mtime": "<volatile>",
       "name": "Wren Alder",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -1353,7 +1378,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {
@@ -1452,6 +1477,7 @@
       "name": "The Erased Road",
       "no": 1,
       "rel": "outline/volumes/vol-01.md",
+      "stale": false,
       "status": "已確認"
      }
     ]
@@ -1618,6 +1644,34 @@
     {
      "fields": [
       {
+       "key": "notes",
+       "label": "想改什麼（選填）",
+       "type": "textarea"
+      }
+     ],
+     "group": "規劃",
+     "hidden": true,
+     "id": "doc_revise",
+     "label": "修訂文件",
+     "native": false
+    },
+    {
+     "fields": [
+      {
+       "key": "notes",
+       "label": "想改什麼（選填）",
+       "type": "textarea"
+      }
+     ],
+     "group": "規劃",
+     "hidden": true,
+     "id": "doc_revise_batch",
+     "label": "修訂章綱（批次）",
+     "native": false
+    },
+    {
+     "fields": [
+      {
        "key": "from",
        "label": "從第幾章",
        "type": "number"
@@ -1766,7 +1820,7 @@
      "hidden": false,
      "id": "promote_drafts",
      "label": "草稿轉正式",
-     "native": true
+     "native": false
     },
     {
      "fields": [
@@ -2247,6 +2301,7 @@
       "mtime": "<volatile>",
       "name": "エルマ・フェイン",
       "role": "主角",
+      "stale": false,
       "status": "正式",
       "summary": "濡れ衣で王都を追われた、戦えない薬師。鼻と観察で窮地を抜ける。",
       "tags": [],
@@ -2262,6 +2317,7 @@
       "mtime": "<volatile>",
       "name": "ルゥ",
       "role": "主要配角",
+      "stale": false,
       "status": "正式",
       "summary": "犬ほどの大きさの、古風でえらそうな竜。毒矢で弱っている。",
       "tags": [],
@@ -2299,6 +2355,7 @@
       "mtime": "<volatile>",
       "name": "ボルグ",
       "role": "配角",
+      "stale": false,
       "status": "草稿",
       "summary": "灰谷村の鍛冶屋。村長に頼まれて、村に来る薬師を見張っている。",
       "tags": [],
@@ -2314,6 +2371,7 @@
       "mtime": "<volatile>",
       "name": "王都薬師院",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "王国の薬を一手に管理する機関で、竜の血を使った秘薬を隠している。",
       "tags": [],
@@ -2354,6 +2412,7 @@
       "mtime": "<volatile>",
       "name": "竜約",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "竜と人が結ぶ約束。契約者は竜の命を預かり、嘘をつくと左手の印が冷える。",
       "tags": [
@@ -2516,11 +2575,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0001.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 502,
      "func": "",
      "no": 1,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0001.md",
      "text_file": "manuscript/ch-0001.md",
      "title": "追放の朝"
@@ -2529,11 +2590,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0002.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 413,
      "func": "",
      "no": 2,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0002.md",
      "text_file": "manuscript/ch-0002.md",
      "title": "三つの薬草"
@@ -2542,11 +2605,13 @@
      "candidate_chars": 398,
      "candidate_file": "candidates/ch-0003.md",
      "card_file": "outline/chapters/ch-0003.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 3,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "月涙草の沼"
@@ -2555,11 +2620,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0004.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 4,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "鍛冶屋の目"
@@ -2568,11 +2635,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0005.md",
+     "card_stale": false,
      "card_status": "草稿",
      "card_target": 3000,
      "chars": 0,
      "func": "",
      "no": 5,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "霧根の崖"
@@ -2686,11 +2755,13 @@
    "body": [
     {
      "file": "outline/book.md",
-     "name": "全書大綱"
+     "name": "全書大綱",
+     "stale": false
     },
     {
      "file": "outline/volumes/vol-01.md",
      "name": "第1卷",
+     "stale": false,
      "title": "三つの薬草"
     }
    ],
@@ -2732,11 +2803,14 @@
      "title": "月涙草の沼"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -2779,8 +2853,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -2791,16 +2865,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "chars",
@@ -3060,11 +3134,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -3081,8 +3158,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -3093,16 +3170,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -3126,6 +3203,7 @@
       "mtime": "<volatile>",
       "name": "エルマ・フェイン",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -3141,6 +3219,7 @@
       "mtime": "<volatile>",
       "name": "ルゥ",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -3500,7 +3579,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {
@@ -3599,6 +3678,7 @@
       "name": "三つの薬草",
       "no": 1,
       "rel": "outline/volumes/vol-01.md",
+      "stale": false,
       "status": "已確認"
      }
     ]
@@ -3648,6 +3728,7 @@
       "mtime": "<volatile>",
       "name": "林晚",
       "role": "主角",
+      "stale": false,
       "status": "正式",
       "summary": "不會武功的帳房腦袋，用算盤一筆一筆把沈家的帳算回來。",
       "tags": [],
@@ -3663,6 +3744,7 @@
       "mtime": "<volatile>",
       "name": "沈既白",
       "role": "主要配角",
+      "stale": false,
       "status": "正式",
       "summary": "被父親推出來退婚的沈家嫡子，比誰都想知道沈家到底欠了林家什麼。",
       "tags": [],
@@ -3700,6 +3782,7 @@
       "mtime": "<volatile>",
       "name": "周叔",
       "role": "配角",
+      "stale": false,
       "status": "草稿",
       "summary": "沈家帳房先生，三年前在林家鋪子對面租了半年屋子。",
       "tags": [],
@@ -3715,6 +3798,7 @@
       "mtime": "<volatile>",
       "name": "沈家",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "青州最大的鹽商，三年前吞下了林家的鹽引。",
       "tags": [],
@@ -3755,6 +3839,7 @@
       "mtime": "<volatile>",
       "name": "玉珮",
       "role": null,
+      "stale": false,
       "status": "正式",
       "summary": "林母留下的半塊玉珮，靠近相關的帳目或人時會發熱、浮出字。",
       "tags": [],
@@ -3879,11 +3964,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0001.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 461,
      "func": "推進",
      "no": 1,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0001.md",
      "text_file": "manuscript/ch-0001.md",
      "title": "退婚當天"
@@ -3892,11 +3979,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0002.md",
+     "card_stale": false,
      "card_status": "已寫",
      "card_target": 3000,
      "chars": 264,
      "func": "揭露",
      "no": 2,
+     "orphan_card": false,
      "summary_file": "tracking/summaries/ch-0002.md",
      "text_file": "manuscript/ch-0002.md",
      "title": "浮字"
@@ -3905,11 +3994,13 @@
      "candidate_chars": 314,
      "candidate_file": "candidates/ch-0003.md",
      "card_file": "outline/chapters/ch-0003.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "爽點",
      "no": 3,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "鋪子裡的帳"
@@ -3918,11 +4009,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0004.md",
+     "card_stale": false,
      "card_status": "已確認",
      "card_target": 3000,
      "chars": 0,
      "func": "爽點",
      "no": 4,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "大伯母的茶"
@@ -3931,11 +4024,13 @@
      "candidate_chars": 0,
      "candidate_file": null,
      "card_file": "outline/chapters/ch-0005.md",
+     "card_stale": false,
      "card_status": "草稿",
      "card_target": 3000,
      "chars": 0,
      "func": "推進",
      "no": 5,
+     "orphan_card": false,
      "summary_file": null,
      "text_file": null,
      "title": "回春堂"
@@ -4049,11 +4144,13 @@
    "body": [
     {
      "file": "outline/book.md",
-     "name": "全書大綱"
+     "name": "全書大綱",
+     "stale": false
     },
     {
      "file": "outline/volumes/vol-01.md",
      "name": "第1卷",
+     "stale": false,
      "title": "舊帳"
     }
    ],
@@ -4095,11 +4192,14 @@
      "title": "鋪子裡的帳"
     },
     "next_step": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "recent": [
      {
@@ -4142,8 +4242,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -4154,16 +4254,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ],
     "unit": "chars",
@@ -4460,11 +4560,14 @@
     ],
     "job": "",
     "next": {
-     "action": "master_outline",
-     "desc": "全書分成幾個大段、主角怎麼被推到終局，大約 3–5 分鐘。",
-     "id": "master",
-     "label": "全書大綱",
-     "prefill": {}
+     "action": "chapter_cards",
+     "desc": "排第 1–10 章的章綱，排完就能開始寫。",
+     "id": "cards",
+     "label": "前 10 章章綱",
+     "prefill": {
+      "from": 1,
+      "to": 10
+     }
     },
     "pending": [],
     "steps": [
@@ -4481,8 +4584,8 @@
       "label": "故事核心"
      },
      {
-      "current": true,
-      "done": false,
+      "current": false,
+      "done": true,
       "id": "master",
       "label": "全書大綱"
      },
@@ -4493,16 +4596,16 @@
       "label": "第一卷卷綱"
      },
      {
-      "current": false,
+      "current": true,
       "done": false,
-      "id": "cards",
-      "label": "前 10 章章綱"
+      "id": "settings",
+      "label": "初始設定"
      },
      {
       "current": false,
       "done": false,
-      "id": "settings",
-      "label": "初始設定"
+      "id": "cards",
+      "label": "前 10 章章綱"
      }
     ]
    },
@@ -4526,6 +4629,7 @@
       "mtime": "<volatile>",
       "name": "林晚",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -4541,6 +4645,7 @@
       "mtime": "<volatile>",
       "name": "沈既白",
       "role": null,
+      "stale": false,
       "status": null,
       "summary": "",
       "tags": [],
@@ -4872,7 +4977,7 @@
      ],
      "rows": []
     },
-    "stale_foreshadow": 10,
+    "stale_foreshadow": 20,
     "timeline": {
      "columns": [
       {
@@ -4963,6 +5068,7 @@
       "name": "舊帳",
       "no": 1,
       "rel": "outline/volumes/vol-01.md",
+      "stale": false,
       "status": "已確認"
      }
     ]

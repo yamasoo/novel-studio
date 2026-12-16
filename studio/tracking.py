@@ -19,6 +19,10 @@ SUMMARY_KEYS = (("what_happened", "發生了什麼"), ("situation_change", "局�
 STATE_KEYS = (("current_position", "目前位置"), ("main_progress", "主線進度"), ("present_characters", "在場角色"),
               ("next_chapter_promises", "下一章承諾"), ("long_term_constraints", "長期約束"),
               ("continuity_risks", "連續性風險"), ("active_foreshadowing", "活躍伏筆"))
+# 回寫只更新「本章快照」的六欄；長期約束（不可變更事實）由作者維護，從舊檔原樣保留。
+STATE_SNAPSHOT_KEYS = tuple((k, label) for k, label in STATE_KEYS if k != "long_term_constraints")
+STATE_FACTS_HEAD = {"zh-TW": "不可變更事實", "en": "Immutable facts", "ja": "変更不可の事実"}
+STATE_SNAPSHOT_HEAD = {"zh-TW": "本章快照", "en": "Chapter snapshot", "ja": "本章のスナップショット"}
 CHAR_KEYS = (("identity", "身分"), ("location", "位置"), ("goal", "目標"), ("physical_state", "身體狀態"),
              ("emotional_state", "情緒狀態"), ("abilities_resources", "能力與資源"), ("relationship_changes", "關係變化"),
              ("known_secrets", "知道的秘密"), ("unfinished_business", "未了結的事"))
@@ -167,11 +171,40 @@ def chapter_label(no):
     return "第%03d章" % int(no)
 
 
+def _state_head(mapping, lang):
+    return mapping.get(sections.write_lang(lang), mapping["zh-TW"])
+
+
+def _state_facts_body(path, lang):
+    """狀態卡「不可變更事實」的原文：新段落優先，舊格式沿用「長期約束」段；都沒有就用預設。
+    只去掉段落頭尾空行，段內文字（含註解、列點）原樣保留。"""
+    default = "- %s\n" % sections.none(lang)
+    if not os.path.isfile(path):
+        return default
+    text = project.read_text(path)
+    alts = "|".join(re.escape(x) for x in STATE_FACTS_HEAD.values())
+    m = re.search(r"(?mi)^##[ \t]*(?:%s)[ \t]*$\n?(.*?)(?=^#{1,2}[ \t]|\Z)" % alts, text, re.S)
+    body = m.group(1) if m else sections.find(text, "state-card", "long_term_constraints")
+    body = body.strip("\n")
+    return (body + "\n") if body.strip() else default
+
+
 def apply_writeback(book_dir, no, title, chars, data, revision=False):
     """回寫一章的追蹤資料。data 是英文鍵（jsonkeys.to_keys 換過）。回傳變更摘要（給匯報用）。"""
     label = chapter_label(no)
     log = []
     lang = lang_mod.book_lang(book_dir)
+    # 回寫的自動登記（名詞表新列、新角色檔）會改到章綱的上游來源；先記下『回寫前還是乾淨的章綱』，
+    # 回寫完再把它們的 upstream_hash 重記為基準，避免寫完一章就全部跳「上游已變更」。
+    # 回寫前就已經 stale 的章綱不動（不掩蓋真正的上游變更）。
+    from . import upstream as _upstream
+    _idx0 = _upstream.Index(book_dir)
+    _clean_cards = []
+    for _f in project._scan_dir(layout.path(book_dir, layout.CHAPTER_CARDS)).values():
+        _rel = layout.CHAPTER_CARDS + "/" + _f
+        _c = _idx0.check(_rel)
+        if _c and _c["recorded"] and not _c["stale"]:
+            _clean_cards.append(_rel)
     from . import trackjson
     trackjson.sync(book_dir)            # 先讓 .md 與 JSON 一致（只在 JSON 改過時重寫 .md；沒有 JSON 的補上）
     data, note = textguard.guard_data(book_dir, data)
@@ -191,9 +224,12 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
     sc = data.get("state_card") or {}
     if sc and not revision:
         p = layout.path(book_dir, layout.STATE_CARD)
+        facts = _state_facts_body(p, lang)        # 先讀舊檔，再整份改寫成新格式
         text = "---\ntype: state-card\nupdated_through: %s\n---\n\n# %s\n" % (fmkeys.ch_value(label), sections.title("state-card", lang))
-        for i, (k, _) in enumerate(STATE_KEYS, 1):
-            text += "\n## %d. %s\n" % (i, sections.label("state-card", k, lang))
+        text += "\n## %s\n%s" % (_state_head(STATE_FACTS_HEAD, lang), facts)
+        text += "\n## %s\n" % _state_head(STATE_SNAPSHOT_HEAD, lang)
+        for k, _ in STATE_SNAPSHOT_KEYS:
+            text += "\n### %s\n" % sections.label("state-card", k, lang)
             items = _lines(sc.get(k))
             text += "".join("- %s\n" % x for x in items) if items else "- %s\n" % sections.none(lang)
         _write(p, text)
@@ -320,6 +356,16 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
         if t2 != t:
             _write(p, t2)
             log.append("章綱狀態→已寫")
+    if _clean_cards:
+        idx = _upstream.Index(book_dir)
+        for rel in _clean_cards:
+            p = layout.path(book_dir, rel)
+            if not os.path.isfile(p):
+                continue
+            t = project.read_text(p)
+            nt = idx.stamp_text(rel, t)
+            if nt != t:
+                project.write_atomic(p, nt)
     return log
 
 
@@ -437,8 +483,17 @@ def backup(book_dir, path, tag):
         return None
     d = layout.path(book_dir, layout.STUDIO_BACKUP)
     os.makedirs(d, exist_ok=True)
-    dst = os.path.join(d, "%s_%s.%d.md" % (tag, os.path.splitext(os.path.basename(path))[0], int(time.time())))
-    with open(path, encoding="utf-8") as f, open(dst, "w", encoding="utf-8") as g:
-        g.write(f.read())
+    stem = "%s_%s.%d" % (tag, os.path.splitext(os.path.basename(path))[0], int(time.time()))
+    dst = os.path.join(d, stem + ".md")
+    seq = 1
+    while os.path.exists(dst):
+        dst = os.path.join(d, "%s_%d.md" % (stem, seq))
+        seq += 1
+    project.write_atomic(dst, project.read_text(path), newline="\n")
     prune_backups(d, os.path.basename(dst))
+    try:
+        from . import backups as backups_mod
+        backups_mod.record(book_dir, os.path.basename(dst), project.rel_of(book_dir, path), tag)
+    except Exception:
+        pass
     return dst

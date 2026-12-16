@@ -12,7 +12,11 @@ status: draft
 - The lead's goal this volume:
 - Opponent this volume:
 - Payoff at the end: <!-- the big satisfaction the reader must get by the end of the volume -->
+- Irreversible shift at volume end: <!-- situation, lead state, or relationship/resource cost that cannot be undone -->
 - New hook at the end: <!-- what makes readers want the next volume -->
+- Midpoint reversal chapter: <!-- which chapter, and what turns around (leave blank to fill in later) -->
+- Low point: <!-- which chapter, what the lead loses, how low things get -->
+- Climax chapter: <!-- which chapter, how the volume's biggest conflict erupts -->
 
 ## Standing rules
 <!-- Limits that hold throughout this volume. Example: the lead cannot use the token's second layer this volume -->

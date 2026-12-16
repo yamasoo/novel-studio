@@ -369,17 +369,62 @@ def keep_of(existing):
     return "" if kept in {x["keep_none"] for x in T.values()} else kept
 
 
+_SOURCES_HASH_FILE = layout.STUDIO + "/contract-sources.hash"
+
+
+def _sources_digest(book_dir):
+    """計算設定、卷綱與追蹤來源檔的內容雜湊，讓 ensure() 在上游修改後能自動重建合約（M3）。"""
+    import hashlib
+    h = hashlib.sha1()
+    rels = [layout.GLOSSARY, layout.STYLE, layout.AUTHOR_PREFS,
+            layout.TIMELINE, layout.FORESHADOWING, layout.READER_KNOWLEDGE, layout.RELATIONS]
+    for rel in rels:
+        p = layout.path(book_dir, rel)
+        if os.path.isfile(p):
+            try:
+                h.update(rel.encode("utf-8"))
+                with open(p, "rb") as fh:
+                    h.update(fh.read())
+            except OSError:
+                pass
+    for sub in (layout.CHARACTERS, layout.FACTIONS, layout.WORLD, layout.VOLUMES_SUBDIR, layout.CHARACTER_STATES):
+        d = layout.path(book_dir, sub)
+        if not os.path.isdir(d):
+            continue
+        for f in sorted(os.listdir(d)):
+            if not f.endswith(".md"):
+                continue
+            p = os.path.join(d, f)
+            if os.path.isfile(p):
+                try:
+                    h.update(("%s/%s" % (sub, f)).encode("utf-8"))
+                    with open(p, "rb") as fh:
+                        h.update(fh.read())
+                except OSError:
+                    pass
+    return h.hexdigest()[:16]
+
+
 def ensure(book_dir, force=False, notes=None):
     """需要時產生／更新合約；回傳寫入的相對路徑，沒動就回傳 None。"""
     p = path(book_dir)
     existing = _read(p)
     no = last_chapter(book_dir)
+    digest = _sources_digest(book_dir)
+    hash_p = layout.path(book_dir, _SOURCES_HASH_FILE)
+    prev_digest = _read(hash_p).strip() if os.path.isfile(hash_p) else ""
     if existing and not force:
         fm = project.split_frontmatter(existing)[0]
         same_lang = KEEP_MARKS[_lang(book_dir)] in existing      # 舊版（一律中文）或書改過語言：重新產生，作者補充照留
         corrupted = sum(len(re.findall(r"(?m)^" + re.escape(m) + r"[ \t]*$", existing)) for m in KEEP_MARKS.values()) > 1
-        if fmkeys.ch_int(fm.get("updated_through")) == no and same_lang and not corrupted:
-            return None                     # 章數沒變且未套娃：作者可能改過，不動它
+        same_sources = (not prev_digest) or (prev_digest == digest)
+        if fmkeys.ch_int(fm.get("updated_through")) == no and same_lang and not corrupted and same_sources:
+            if not prev_digest:
+                try:
+                    project.write_atomic(hash_p, digest + "\n")
+                except OSError:
+                    pass
+            return None                     # 章數與上游來源都沒變且未套娃：不動它
     content = build(book_dir, keep_of(existing))
     content, note = textguard.guard_text(book_dir, content)
     if note:
@@ -387,12 +432,8 @@ def ensure(book_dir, force=False, notes=None):
         if notes is not None:
             notes.append(note)
     try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        # 暫存檔名帶 pid：上一次中斷留下的 .tmp 不會擋住這次（也避免兩個流程互踩）
-        tmp = "%s.%d.tmp" % (p, os.getpid())
-        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
-        os.replace(tmp, p)
+        project.write_atomic(p, content)
+        project.write_atomic(hash_p, digest + "\n")
     except OSError as e:
         raise project.ProjectError(
             "續寫合約存不起來（%s）：%s\n"

@@ -8,7 +8,7 @@
   "use strict";
 
   const { h } = FE;
-  const { fmtNum, fmtTime } = nsShared;
+  const { fmtNum, fmtTime, statusBadgeNode } = nsShared;
   const enc = encodeURIComponent;
 
   const GOAL_ICON = { completed: ["✓", "b-ok"], unmet: ["✗", "b-bad"], unverified: ["？", "b-warn"], unknown: ["－", ""] };
@@ -281,6 +281,8 @@
     }
     const cur = tabs.find((t) => t[0] === tab);
     const base = "#/b/" + enc(S.book) + "/ch/" + no;
+    // 章綱分頁的檔案路徑：優先用 /chapters 回傳的 card_file，沒有就用版面常數拼（ch-0001.md）
+    const cardRel = c.card_file || (LAYOUT.CHAPTER_CARDS + "/ch-" + String(no).padStart(4, "0") + ".md");
 
     // ── 頁首 ──
     const headRow = h("div", { class: "row" },
@@ -323,6 +325,37 @@
         onclick: () => FE.go(base + "?tab=" + k),
       }, l)))
       : null;
+
+    // ── 章綱分頁：狀態徽章、核可、修訂、上游變更提示 ──
+    let cardOpsBox = null, cardRevBox = null;
+    if (tab === "card" && cardRel) {
+      const cardApproved = c.card_status === "已確認" || c.card_status === "已寫";
+      cardOpsBox = h("div", { class: "row", id: "card-ops", style: "margin-bottom:10px;flex-wrap:wrap;gap:6px;align-items:center" },
+        h("span", { class: "muted small" }, "章綱狀態："),
+        statusBadgeNode(c.card_status || "草稿"),
+        NSRevision.staleBadge(!!c.card_stale, { rel: cardRel, onAck: () => FE.route() }),
+        cardApproved ? null : h("button", {
+          class: "ok sm",
+          type: "button",
+          id: "card-approve",
+          onclick: async () => {
+            try {
+              const r = await FE.api(B("/cards/approve"), { method: "POST", body: { nos: [no] }, signal });
+              const miss = (r && r.missing) || [];
+              if (miss.length) FE.toast(`找不到第${no}章的章綱，沒有核可`, "warn");
+              else FE.toast(`已核可第${no}章章綱`, "ok");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          },
+        }, "核可章綱"),
+        h("button", {
+          class: "sm",
+          type: "button",
+          id: "card-revise",
+          onclick: () => NSRevision.reviseDialog(cardRel, { onDone: () => FE.route() }),
+        }, "✨ 修訂章綱"));
+      cardRevBox = h("div", { id: "card-rev-box" });
+    }
 
     let acceptBtn = null, rejectBtn = null, discardBtn = null;
     const candidateAlert = tab === "candidate"
@@ -378,6 +411,8 @@
       structBox,
       goalBox,
       reviewBox,
+      cardOpsBox,
+      cardRevBox,
       docEl);
 
     renderPipe();
@@ -402,6 +437,10 @@
       }
     }
 
+    if (tab === "card" && cardRevBox) {
+      await NSRevision.show(cardRevBox, cardRel, { signal, onDone: () => FE.route() });
+    }
+
     // 搜尋頁跳過來的高亮：舊版是 route() 的 finally 做的，FE.PAGES 之後要由本頁自己收
     if (S.hl) {
       const terms = S.hl;
@@ -411,6 +450,14 @@
 
     if (tab === "candidate" && acceptBtn) {
       acceptBtn.onclick = async () => {
+        // 這份候選稿的審查還有「必須修」時，先多問一次；不阻擋，沒有就不多問
+        let must = 0;
+        try {
+          const rec = (await FE.api(B("/review/" + no), { signal })).review;
+          if (rec && rec.path === (cur && cur[2]) && Array.isArray(rec.items))
+            must = rec.items.filter((x) => x.severity === "必須修").length;
+        } catch (e) { /* 讀不到審查結果時照常採用 */ }
+        if (must && !(await FE.confirm(`這章審查還有 ${must} 條『必須修』意見。要先採用嗎？（之後仍可回來修訂）`))) return;
         if (!(await FE.confirm(`採用第${no}章？候選稿會移到正文，並請 ${Panel.provName()} 回寫追蹤資料。`))) return;
         try {
           const r = await FE.api(B("/candidate/" + no + "/accept?provider=" + enc(stepProv("accept"))), { method: "POST", signal });

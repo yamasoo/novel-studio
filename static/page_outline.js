@@ -49,10 +49,11 @@
     } catch (e) { FE.fail(e); }
   }
 
-  async function applyRevision(no, signal, close) {
+  async function applyRevision(no, signal, close, choices) {
     if (!(await FE.confirm(FE.t("套用後會覆蓋正式卷綱（會先備份），確定嗎？")))) return;
     try {
-      const r = await FE.api(B("/volumes/revision/apply"), { method: "POST", body: { volume: no }, signal });
+      const body = choices ? { volume: no, choices } : { volume: no };
+      const r = await FE.api(B("/volumes/revision/apply"), { method: "POST", body, signal });
       const warn = (r && r.warnings) || [];
       if (close) close();
       FE.toast(warn.length ? warn.join("；") : FE.t("已套用卷綱修訂"), warn.length ? "err" : undefined);
@@ -63,25 +64,27 @@
   async function showRevision(no, signal) {
     try {
       const r = await FE.api(B("/volumes/revision/" + no), { signal });
-      const lines = (r.diff || "").split("\n").map((line) => {
-        const plus = line.charAt(0) === "+" && !line.startsWith("+++");
-        const minus = line.charAt(0) === "-" && !line.startsWith("---");
-        const color = plus ? "#1a7f37" : minus ? "#b42318" : "#666";
-        return h("div", { style: "color:" + color + ";white-space:pre-wrap" }, line);
+      const choices = {};
+      const blocks = NSRevision.blocksNode(r.blocks || [], choices, {
+        leftLabel: FE.t("正式卷綱"), rightLabel: FE.t("修訂草稿"),
       });
+      const allNew = h("button", { class: "btn sm", type: "button", onclick: () => blocks._pickAll("new") }, FE.t("全部採用修訂"));
+      const allOld = h("button", { class: "btn sm", type: "button", onclick: () => blocks._pickAll("old") }, FE.t("全部保留原文"));
       let close = null;
       close = FE.modal({
         title: `${FE.t("卷綱修訂差異")}（第 ${no} 卷）`,
+        wide: true,
         body: [
-          h("p", { class: "muted small" }, FE.t("紅色是正式卷綱被拿掉的行，綠色是修訂後新增或改寫的行。按「套用修訂」才會覆蓋正式檔（會先備份）。")),
-          h("div", { style: "max-height:55vh;overflow:auto;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5;background:#faf8f4;padding:8px;border-radius:6px" },
-            lines.length ? lines : FE.t("沒有差異。")),
+          h("p", { class: "muted small" }, FE.t("左右對照正式卷綱與修訂草稿。點左右任一邊選要保留的版本，按「套用修訂」才會覆蓋正式檔（會先備份）。")),
+          r.stale ? NSRevision.staleBadge(true, r.official ? { rel: r.official, onAck: () => FE.route() } : {}) : null,
+          h("div", { class: "row", style: "gap:6px;margin-bottom:8px" }, allNew, allOld),
+          h("div", { style: "max-height:55vh;overflow:auto" }, blocks),
         ],
         foot: (done) => [
           h("button", { class: "btn", type: "button", onclick: () => done(false) }, FE.t("取消")),
           h("button", {
             class: "btn btn-primary", type: "button",
-            onclick: () => { done(true); applyRevision(no, signal, close); },
+            onclick: () => { done(true); applyRevision(no, signal, close, choices); },
           }, FE.t("套用修訂")),
         ],
       });
@@ -92,6 +95,7 @@
     const dim = (x) => h("span", { class: "muted small" }, FE.t("第 {0}–{1} 章", x.lo, x.hi) + (x.status ? nsShared.paren(FE.t(x.status)) : ""));
     const vols = (v.volumes || []).map((x) => h("div", { class: "row" },
       h("span", {}, x.name, " ", dim(x)),
+      NSRevision.staleBadge(x.stale, { rel: x.rel, onAck: () => FE.route() }),
       h("span", { class: "grow" }),
       x.kind === "卷" ? [
         h("button", { class: "sm ai", "data-revise": String(x.no), onclick: () => Panel.openForm("volume_revise", { volume: String(x.no) }) }, nsShared.tx("修訂", "修訂（動作）")),
@@ -115,9 +119,13 @@
       h("span", { class: "grow" }),
       h("button", { class: "sm", "data-open": x.rel, onclick: () => FE.go(outlineHash(x.rel)) }, FE.t("編輯"))));
 
+    const formalVols = (v.volumes || []).filter((x) => x.kind !== "幕" && x.lo && x.hi);
+    const lastVol = formalVols.length ? formalVols[formalVols.length - 1] : null;
+    const nextSpan = lastVol ? Math.max(1, Number(lastVol.hi) - Number(lastVol.lo) + 1) : 10;
+
     return FE.section(FE.t("卷況"), {
       color: "accent", id: "ns-ol-vol", attrs: { id: "vol-card" },
-      badge: h("button", { class: "primary sm", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + 19 }) }, FE.t("開新卷")),
+      badge: h("button", { class: "primary sm", id: "vol-new", onclick: () => Panel.openForm("volume_draft", { volume: v.next, from: v.from, to: v.from + nextSpan - 1 }) }, FE.t("開新卷")),
     },
       h("div", { class: "muted small" }, FE.t("卷綱決定這一卷的邊界；不在任何卷綱範圍內的章節，整章自動流程會拒絕。")),
       h("div", {},
@@ -158,13 +166,27 @@
     const vol = await soft(FE.api(B("/volumes"), { signal }), null);
     const chs = await soft(FE.api(B("/chapters"), { signal }), []);
     const revCards = (await soft(FE.api(B("/reverse/cards"), { signal }), { cards: [] })).cards || [];
+    const stale = await soft(FE.api(B("/stale"), { signal }), { items: [] });
+    const staleByRel = {};
+    ((stale && stale.items) || []).forEach((x) => { staleByRel[x.rel] = !!x.stale; });
     const nextNo = chs.length ? Math.max(...chs.map((c) => c.no)) + 1 : 1;
     // 故事核心擺在最上方（故事核心 → 全書大綱 → 卷綱 → 草稿），直接在大綱頁檢視與編輯
-    const coreEntry = [{ name: "故事核心", file: LAYOUT.STORY_CORE }];
+    const coreEntry = [{ name: "故事核心", file: LAYOUT.STORY_CORE, stale: !!staleByRel[LAYOUT.STORY_CORE] }];
     const drafts = ((vol && vol.drafts) || []).map((x) => ({ name: x.name + "（" + FE.t("草稿") + "）", file: x.rel }));
     const plans = ((vol && vol.plans) || []).map((x) => ({ name: x.name, file: x.rel }));
     const all = coreEntry.concat(files).concat(drafts).concat(plans);
     const file = ctx.query.f || (files.length ? files[0].file : (all.length ? all[0].file : ""));
+    const curStale = !!file && (!!staleByRel[file] || !!(all.find((x) => x.file === file) || {}).stale);
+    const canRevise = !!file && !file.startsWith(LAYOUT.VOLUME_DRAFTS + "/");
+    const docBar = file && (canRevise || curStale)
+      ? h("div", { class: "row", style: "gap:6px;margin-bottom:8px;flex-wrap:wrap" },
+        canRevise ? h("button", {
+          class: "sm ai", type: "button",
+          onclick: () => NSRevision.reviseDialog(file, { onDone: () => FE.route() }),
+        }, FE.t("✨ 修訂這份文件")) : null,
+        NSRevision.staleBadge(curStale, { rel: file, onAck: () => FE.route() }))
+      : null;
+    const revHost = h("div", { id: "doc-revision" });
     const docEl = h("div", { id: "doc" });
 
     ctx.view(
@@ -182,13 +204,18 @@
             ? all.map((x) => h("div", {
               class: "item" + (x.file === file ? " active" : ""),
               onclick: () => FE.go(outlineHash(x.file)),
-            }, h("div", { class: "nm" }, FE.t(x.name) + (x.title ? "《" + x.title + "》" : ""))))   // 只翻「第N卷」；卷名是書的內容
+            }, h("div", { class: "row" },
+              h("span", { class: "nm" }, FE.t(x.name) + (x.title ? "《" + x.title + "》" : "")),   // 只翻「第N卷」；卷名是書的內容
+              NSRevision.staleBadge(x.stale, { rel: x.file, onAck: () => FE.route() }))))
             : h("div", { class: "muted" }, "還沒有大綱。")),
         file
-          ? docEl
+          ? h("div", {}, docBar, revHost, docEl)
           : h("div", { class: "card empty" }, h("div", { class: "big" }, "⌘"), "還沒有大綱。可以先做「故事核心診斷」，再規劃全書大綱。")));
 
-    if (file) await docView(docEl, file, { copyable: true, onSaved: () => FE.route() });
+    if (file) {
+      await docView(docEl, file, { copyable: true, signal, onSaved: () => FE.route() });
+      await NSRevision.show(revHost, file, { signal, onDone: () => FE.route() });
+    }
   }
 
   nsPage("b/:book/outline", "outline", { book: true }, render);

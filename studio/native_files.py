@@ -9,22 +9,19 @@
     <<<刪除 bible/drafts/周叔.md>>>
 """
 import html as html_mod
+import json
 import os
 import re
 import shutil
 import time
 import urllib.request
 
-from . import contract, context, kb, lang as lang_mod, migrate, project, prompts, setup_flow, shared, textguard, tracking, volume
+from . import cards, contract, context, kb, lang as lang_mod, migrate, netsafe, project, prompts, revision, setup_flow, shared, textguard, tracking, upstream, volume
 from . import fmkeys, layout, sections
 
 # 相容模型偶爾漏寫「檔案」（例如直接寫 <<<CLAUDE.md>>> 或 <<<bible/story-core.md>>>）、
-# 或使用簡體／英文標記（文件／档案／file、结束、删除）；省略前綴時僅接受 .md 路徑並排除保留指令字，
-# 避免誤吃 <<<追加 ...>>>、<<<刪除 ...>>> 或其他非檔案區塊。
-FILE_RE = re.compile(
-    r"<<<\s*(?:(?:檔案|档案|文件|file)\s+|(?!(?:追加|刪除|删除|結束|结束)(?:\s|>>>))(?=[^\r\n>]*?\.md[`'\"」]?\s*>>>))([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>",
-    re.S | re.I,
-)
+# 或使用簡體／英文標記（文件／档案／file、结束、删除）；檔案區塊的解析與標記偵測統一放在
+# revision.scan_file_blocks／has_block_markers，這裡不再維護另一套 FILE_RE。
 DEL_RE = re.compile(r"<<<\s*(?:刪除|删除)\s+([^\r\n>]+?)\s*>>>")
 APPEND_RE = re.compile(r"<<<\s*追加\s+([^\r\n>]+?)\s*>>>[ \t]*\r?\n(.*?)\r?\n?[ \t]*<<<\s*(?:結束|结束)\s*>>>", re.S)
 APPEND_TARGETS = (layout.GLOSSARY,)   # 名詞表太大，只能用追加，不讓模型整份重寫
@@ -114,16 +111,19 @@ def blank_files(book_dir):
 # 檔案區塊
 # ---------------------------------------------------------------------------
 def _norm(path):
-    p = path.strip().strip("`'\"「」").replace("\\", "/").lstrip("./").lstrip("/")
-    return p
+    return revision.normalize_block_path(path)
 
 
 def parse_blocks(text):
     t = text.strip()
     t_no_append = APPEND_RE.sub("", t)
-    files = [(_norm(m.group(1)), m.group(2)) for m in FILE_RE.finditer(t_no_append)]
+    blocks = revision.scan_file_blocks(t_no_append)
+    files = [(rel, body) for rel, body, _start, _end in blocks]
     dels = [_norm(m.group(1)) for m in DEL_RE.finditer(t_no_append)]
-    report = DEL_RE.sub("", FILE_RE.sub("", t_no_append)).strip()
+    rest = t_no_append
+    for _rel, _body, start, end in reversed(blocks):
+        rest = rest[:start] + rest[end:]
+    report = DEL_RE.sub("", rest).strip()
     report = re.sub(r"\n{3,}", "\n\n", report)
     return files, dels, report
 
@@ -182,6 +182,7 @@ def apply_appends(book_dir, appends):
         added = ("\n" if not cur.endswith("\n") else "") + "\n".join(new_rows) + "\n"
         added, note = textguard.guard_text(book_dir, added)
         project.write_atomic(full, cur + added)
+        upstream.stamp(book_dir, rel)
         done.append("追加名詞 %d 筆：%s%s" % (len(new_rows), "、".join(r.split("|")[1].strip() for r in new_rows),
                                             ("（%s）" % note) if note else ""))
         if dup:
@@ -191,6 +192,7 @@ def apply_appends(book_dir, appends):
 
 def apply_blocks(book_dir, files, dels, appends=None):
     done, skipped = [], []
+    idx = upstream.Index(book_dir)
     for rel, content in files:
         if rel in APPEND_TARGETS:
             skipped.append("%s（名詞表不整份改寫，請用 <<<追加 bible/glossary.md>>> 只列新增的列）" % rel)
@@ -207,6 +209,9 @@ def apply_blocks(book_dir, files, dels, appends=None):
         if not ok:
             skipped.append("%s（不允許寫入這個位置）" % rel)
             continue
+        if revision.has_block_markers(content):
+            skipped.append("%s（內容仍含檔案區塊標記，未寫入）" % rel)
+            continue
         if os.path.isfile(full):
             tracking.backup(book_dir, full, "修改前")
             verb = "更新"
@@ -216,6 +221,9 @@ def apply_blocks(book_dir, files, dels, appends=None):
         text = project.normalize_frontmatter(text)   # 舊檔的「欄名：」寫回半形
         text = migrate.fm_rewrite(text)              # 模型寫出中文 frontmatter 鍵或固定值（如 status: 已確認）時轉成 v3 英文 ID
         text = project.ensure_role(text)             # 模型漏寫「定位」時補預設，不要留下空白的角色
+        if cards.is_card(rel):
+            text = cards.force_status(text, "draft")   # 章綱 status 由程式強制寫入（不採信 AI 輸出）
+        text = idx.stamp_text(rel, text)             # 上游雜湊：程式寫入時記下目前的上游來源
         project.write_atomic(full, text)
         done.append("%s %s%s" % (verb, rel, ("（%s）" % note) if note else ""))
     for rel in dels:
@@ -341,7 +349,7 @@ def setup_interview(c, p):
     from . import runner as runner_mod
     P = prompts.cur()
     rounds = P.get("setup_rounds") or []
-    answers = dict(p.get("answers") or {})
+    answers = dict(p.get("answers") or load_setup_answers(c.book))   # 中斷後續答：重用上次已答的答案
     skip = P.get("setup_skip_option") or "跳過"
     for rnd in rounds:
         qs = rnd.get("questions") or []
@@ -372,6 +380,7 @@ def setup_interview(c, p):
                 c.job.save()
             except Exception:
                 pass
+            save_setup_answers(c.book, answers)
             if rnd.get("optional") and i == 0 and default:
                 skipped = True
                 break
@@ -386,8 +395,42 @@ def run_setup_new(c, p, system):
         params["answers"] = setup_interview(c, params)
         c.job.meta["params"] = params
     run_spec(c, params, spec_setup_new, system)
+    clear_setup_answers(c.book)        # 完成了：下次開書訪談不沿用這本書的舊答案
     report = setup_flow.report_md(c.book, c.job.meta)
     c.job.result = ((c.job.result or "").rstrip() + "\n\n" + report).strip()
+
+
+SETUP_ANSWERS_REL = layout.STUDIO + "/setup-answers.json"
+
+
+def load_setup_answers(book_dir):
+    """上次開書訪談答過的答案（中斷後續答重用；已答題不重問）。"""
+    p = layout.path(book_dir, SETUP_ANSWERS_REL)
+    if not os.path.isfile(p):
+        return {}
+    try:
+        with open(p, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if isinstance(data, dict):
+        a = data.get("answers")
+        return a if isinstance(a, dict) else data
+    return {}
+
+
+def save_setup_answers(book_dir, answers):
+    try:
+        project.write_atomic(layout.path(book_dir, SETUP_ANSWERS_REL),
+                             json.dumps({"answers": answers}, ensure_ascii=False, indent=1))
+    except OSError:
+        pass
+
+
+def clear_setup_answers(book_dir):
+    p = layout.path(book_dir, SETUP_ANSWERS_REL)
+    if os.path.isfile(p):
+        os.remove(p)
 
 
 def spec_setup_new(c, p):
@@ -442,6 +485,35 @@ def spec_preference(c, p):
     return "記錄偏好", task, pk, False
 
 
+def _done_rel(entry):
+    """從 apply_blocks 的 done 字串（如「更新 bible/story-core.md（標點 1 處）」）取出純相對路徑。"""
+    s = str(entry or "").strip()
+    for prefix in ("新增 ", "更新 ", "追加 ", "刪除 "):
+        if s.startswith(prefix):
+            s = s[len(prefix):].strip()
+            break
+    for sep in ("（", "("):
+        if sep in s:
+            s = s.split(sep, 1)[0].strip()
+    return s.replace("\\", "/")
+
+
+def _approve_written(book_dir, done, rel, step_id):
+    """作者於閘門確認寫入後，由程式標記 status: approved 並記錄完成（2A：狀態由程式設定、不倒退）。"""
+    target = rel.replace("\\", "/")
+    if not any(_done_rel(x) == target for x in (done or [])):
+        return
+    fp = layout.path(book_dir, rel)
+    if not os.path.isfile(fp):
+        return
+    text = project.read_text(fp)
+    updated = project.set_frontmatter_field(text, "status", "approved")
+    if updated != text:
+        project.write_atomic(fp, updated)
+    from . import setup_flow
+    setup_flow.record_done(book_dir, step_id)
+
+
 def spec_concept(c, p):
     pk = _pack(c)
     pk.add(0, "故事核心診斷方法", ref(c, "novel-outline/references/concept.md"))
@@ -449,6 +521,7 @@ def spec_concept(c, p):
     add_book_core(pk, c, light=True)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_concept"].format(note=prompts.cur()["note_inline_files"].format(note=note) if note else "")
+    c.after_files = lambda done: _approve_written(c.book, done, layout.STORY_CORE, "concept")
     return "故事核心診斷", task, pk, True
 
 
@@ -460,6 +533,7 @@ def spec_master_outline(c, p):
     add_book_core(pk, c)
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_master_outline"].format(note=prompts.cur()["note_line_files"].format(note=note) if note else "")
+    c.after_files = lambda done: _approve_written(c.book, done, layout.BOOK_OUTLINE, "master")
     return "全書大綱", task, pk, True
 
 
@@ -660,6 +734,9 @@ def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=Fa
             if card:
                 pk.add(1, "既有的第%d章章綱" % n, context.body(card))
     scope = "\n".join(x for x in (target_vol, overview_plan, context.body(prev)) if x)
+    due_fs = context.due_foreshadow_brief(c.book, a, b)
+    if due_fs:
+        pk.add(1, prompts.cur()["due_fs_head"], due_fs)
     pk.add(2, "伏筆總表", context.foreshadow_for(c.book, scope, a, b, pk=pk))
     cat = shared.book_structure_catalog(c.book)
     if cat:
@@ -716,7 +793,7 @@ def spec_volume_draft(c, p):
     note = (p.get("note") or "").strip()
     task = prompts.cur()["task_volume_draft"].format(
         v=v, a=a, b=b, file=layout.volume_file(volume.no_of(v, 1), base=layout.VOLUME_DRAFTS), note=prompts.cur()["note_line_files"].format(note=note) if note else "")
-    return "第%s卷卷綱草稿" % v, task + "\n\n" + prompts.cur()["contract_rule"], pk, True
+    return "第%s卷卷綱草稿" % v, task + "\n\n" + prompts.cur()["contract_rule"], pk, False
 
 
 def spec_volume_revise(c, p):
@@ -782,7 +859,7 @@ def fetch_urls(raw, limit=3, max_chars=6000):
     for u in urls:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "novel-studio/1.17"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with netsafe.urlopen(req, timeout=10) as resp:
                 data = resp.read(300 * 1024).decode("utf-8", "replace")
             data = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", data, flags=re.S | re.I)
             txt = re.sub(r"<[^>]+>", " ", data)
@@ -874,26 +951,12 @@ def spec_design_draft(c, p):
     return "設計設定草稿", task, pk, False
 
 
-def spec_promote(c, p):
-    pk = _pack(c)
-    pk.add(0, "入庫規則", ref(c, "novel-bible/references/intake-rules.md"))
-    for e in project.list_entries(c.book, layout.BIBLE_DRAFTS):
-        pk.add(0, "草稿：%s（%s）" % (e["name"], e["file"]), context.read(c.book, e["file"]))
-    pk.add(1, "角色範本", tpl(c, layout.TPL_CHARACTER))
-    pk.add(2, "勢力範本", tpl(c, layout.TPL_FACTION))
-    pk.add(2, "世界觀範本", tpl(c, layout.TPL_WORLD))
-    pk.add(1, "目前的名詞表（bible/glossary.md）", context.read(c.book, layout.GLOSSARY))
-    add_book_core(pk, c)
-    task = prompts.cur()["task_promote"].format(text=p.get("text") or prompts.cur()["promote_none"])
-    return "草稿轉正式", task, pk, False
-
-
 SPECS = {"setup_new": spec_setup_new, "style": spec_style, "preference": spec_preference, "concept": spec_concept,
          "master_outline": spec_master_outline,
          "volume_draft": spec_volume_draft,
          "chapter_cards": spec_chapter_cards, "character": spec_character, "gen_drafts": spec_gen_drafts,
          "bible_from_outline": spec_bible_from_outline, "volume_revise": spec_volume_revise,
-         "intake": spec_intake, "promote_drafts": spec_promote}
+         "intake": spec_intake}
 
 
 GATE_MAX_ROUNDS = 6          # 作者說「我要改」時最多再改幾輪，避免聊兩句就被強制結束且按鈕消失
@@ -947,8 +1010,10 @@ def _kb_query_for_spec(c, p, task):
     return "\n".join(parts)
 
 
-def _call_spec_once(c, p, label, task, pk, system, confirm=False):
-    """組裝 Pack（含 KB 檢索）並執行一次 plan 呼叫，回傳 (msgs, out)。"""
+def _call_spec_once(c, p, label, task, pk, system, confirm=False, file_rule=True):
+    """組裝 Pack（含 KB 檢索）並執行一次 plan 呼叫，回傳 (msgs, out)。
+
+    file_rule=False：這次輸出不是要寫檔的檔案區塊（例如文件修訂只回完整文件本體）。"""
     kb_title, kb_block = kb.context_block(
         c.book, _kb_query_for_spec(c, p, task), top_k=6, max_chars=4500,
         lang=lang_mod.book_lang(c.book),
@@ -960,33 +1025,209 @@ def _call_spec_once(c, p, label, task, pk, system, confirm=False):
     if dropped:
         c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
     P = prompts.cur()
-    user = ctx_text + P["task_h"] + task + "\n\n" + P["file_rule"] + ("\n\n" + P["confirm_rule"] if confirm else "")
+    user = ctx_text + P["task_h"] + task
+    if file_rule:
+        user += "\n\n" + P["file_rule"]
+    if confirm:
+        user += "\n\n" + P["confirm_rule"]
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=_out_tokens(c), label=label, stage="plan")
     return msgs, out
 
 
+def _doc_revise_rel(p):
+    rel = str((p or {}).get("rel") or "").replace("\\", "/").lstrip("/")
+    if not revision.doc_revisable(rel):
+        raise project.ProjectError("這份文件不支援修訂：%s" % rel)
+    return rel
+
+
+def spec_doc_revise(c, p):
+    rel = _doc_revise_rel(p)
+    full = project.safe_path(c.book, rel)
+    if not os.path.isfile(full):
+        raise project.ProjectError("找不到文件：%s" % rel)
+    pk = _pack(c)
+    pk.add(0, "要修訂的文件（%s）" % rel, project.read_text(full))
+    pk.add(1, "全書大綱", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
+    pk.add(2, "故事核心", context.body(context.read(c.book, layout.STORY_CORE)))
+    note = str(p.get("notes") or "").strip()
+    P = prompts.cur()
+    task = P["task_doc_revise"].format(note=(P["author_req"] + note) if note else "")
+    return "修訂 %s" % rel.rsplit("/", 1)[-1], task, pk, False
+
+
+def _doc_revision_output(out, rel, base_text=""):
+    """拆出修訂本體與匯報；包膜的抽取與驗證統一交給 revision.sanitize_doc_text。
+
+    base_text 保留給呼叫端標明原稿（漏寫 frontmatter 的沿用由 save_doc_revision 處理）。"""
+    t = (out or "").strip()
+    report = ""
+    from . import native
+    if native.DELIM in t:
+        t, report = t.split(native.DELIM, 1)
+    return revision.sanitize_doc_text(rel, t), report.strip()
+
+
+def run_doc_revise(c, p, system):
+    """通用文件修訂（API 模型）：輸出修訂後的完整文件 → 存成修訂草稿（不動原檔）。"""
+    rel = _doc_revise_rel(p)
+    full = project.safe_path(c.book, rel)
+    if not os.path.isfile(full):
+        raise project.ProjectError("找不到文件：%s" % rel)
+    base_text = project.read_text(full)
+    label, task, pk, _ = spec_doc_revise(c, p)
+    msgs, out = _call_spec_once(c, p, label, task, pk, system, confirm=False, file_rule=False)
+    new_text, report = _doc_revision_output(out, rel, base_text)
+    rec = revision.save_doc_revision(c.book, rel, base_text, new_text,
+                                     str(p.get("notes") or ""), report, c.prov.get("id"))
+    n = sum(1 for b in revision.diff_blocks_full(base_text, rec["new_text"]) if b["type"] == "change")
+    c.save_messages(msgs + [{"role": "assistant", "content": out}], {"kind": "files", "stage": "plan"})
+    c.job.result = "**%s 的修訂草稿好了**：%d 處段落變更，原檔沒有被改動。\n\n%s\n\n%s" % (
+        rel, n, prompts.cur()["doc_revise_ready"], report or "")
+
+
+def spec_card_revise(c, p):
+    """批次修訂章綱用：一份章綱＋最新上游資料（故事核心／全書大綱／所屬卷綱／設定／合約）。"""
+    no = int(p.get("chapter") or 0)
+    rel, card = context.card_text(c.book, no)
+    if not rel or not card.strip():
+        raise project.ProjectError("第%d章沒有章綱" % no)
+    P = prompts.cur()
+    pk = _pack(c)
+    pk.add(0, "要修訂的章綱（%s）" % rel, card)
+    target_vol, _other = _volume_outline_texts(c, no, no)
+    if target_vol:
+        pk.add(0, "所屬卷綱（最新）", target_vol)
+    ct = contract_text(c)
+    if ct:
+        pk.add(0, "續寫合約（不可變更事實、卷末承諾）", ct)
+    pk.add(1, "全書大綱（最新）", context.body(context.read(c.book, layout.BOOK_OUTLINE)))
+    pk.add(1, "故事核心（最新）", context.body(context.read(c.book, layout.STORY_CORE)))
+    pk.add(1, "設定索引（角色／勢力／世界觀）", entity_index(c.book))
+    if no > 1:
+        _, prev = context.card_text(c.book, no - 1)
+        if prev:
+            pk.add(1, "前一章（第%d章）章綱" % (no - 1), context.body(prev))
+    scope = target_vol or ""
+    due_fs = context.due_foreshadow_brief(c.book, no, no)
+    if due_fs:
+        pk.add(1, P["due_fs_head"], due_fs)
+    pk.add(2, "伏筆總表", context.foreshadow_for(c.book, scope, no, no, pk=pk))
+    pk.add(2, "名詞表", context.glossary_for(c.book, scope, pk=pk))
+    cat = shared.book_structure_catalog(c.book)
+    if cat:
+        pk.add(2, "本書可用的章節結構（章綱 frontmatter 的 structure 欄位）", cat)
+    pk.add(2, "字數與情節點建議", _card_length_guidance(c.book))
+    pk.add(3, "狀態卡", context.body(context.read(c.book, layout.STATE_CARD)))
+    add_book_core(pk, c, light=True)
+    note = str(p.get("notes") or "").strip()
+    task = P["task_card_revise"].format(n=no, note=(P["author_req"] + note) if note else "")
+    return "修訂章綱 第%d章" % no, task, pk, False
+
+
+def run_doc_revise_batch(c, p, system):
+    """批次修訂章綱：對每個選中且有章綱的章節產生一份修訂草稿（原檔不動；逐章看差異後再套用）。"""
+    from . import runner as runner_mod
+    p = dict(p or {})
+    raw = p.get("noses")
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise project.ProjectError("請先勾選要修訂的章節")
+    try:
+        nos = sorted({int(x) for x in raw if int(x) > 0})
+    except (TypeError, ValueError):
+        raise project.ProjectError("章號清單格式錯誤")
+    notes = str(p.get("notes") or "").strip()
+    only_stale = bool(p.get("only_stale"))
+    idx = upstream.Index(c.book)
+    todo, skipped = [], []
+    for no in nos:
+        rel, text = context.card_text(c.book, no)
+        if not rel or not text.strip():
+            skipped.append((no, "no_card"))
+            continue
+        if only_stale:
+            chk = idx.check(rel)
+            if not (chk and chk["stale"]):
+                skipped.append((no, "not_stale"))
+                continue
+        todo.append((no, rel))
+    if not todo:
+        c.job.result = ("選的章節裡沒有「上游已變更」的章綱。" if only_stale else "選的章節沒有可以修訂的章綱。")
+        return
+    done, failed = [], []
+    for i, (no, rel) in enumerate(todo, 1):
+        if getattr(c.job, "status", "running") != "running":
+            raise runner_mod.JobStopped()
+        c.job.emit("log", text="修訂章綱（%d/%d）：第%d章" % (i, len(todo), no))
+        try:
+            base = project.read_text(layout.path(c.book, rel))
+            pp = dict(p, chapter=no)
+            label, task, pk, _ = spec_card_revise(c, pp)
+            _msgs, out = _call_spec_once(c, pp, label, task, pk, system, confirm=False, file_rule=False)
+            new_text, report = _doc_revision_output(out, rel, base)
+            rec = revision.save_doc_revision(c.book, rel, base, new_text, notes, report, c.prov.get("id"))
+            n = sum(1 for b in revision.diff_blocks_full(base, rec["new_text"]) if b["type"] == "change")
+            done.append((no, n))
+        except runner_mod.JobStopped:
+            raise
+        except Exception as e:
+            failed.append((no, str(e)))
+            c.job.emit("log", text="第%d章修訂失敗：%s" % (no, e))
+    lines = []
+    if done:
+        lines.append("**章綱修訂草稿好了**：%d 章（原檔沒有被改動）。請逐章看差異、選要保留的段落，再按「套用」。" % len(done))
+        lines.append("\n".join("- 第%d章：%d 處變更" % (no, n) for no, n in done))
+    if skipped:
+        lines.append("略過：" + "、".join("第%d章（%s）" % (no, "沒有章綱" if why == "no_card" else "上游沒有變更") for no, why in skipped))
+    if failed:
+        lines.append("失敗：" + "、".join("第%d章（%s）" % (no, err) for no, err in failed))
+    c.job.result = "\n\n".join(lines)
+
+
 def run_chapter_cards(c, p, system):
     """連續排章綱：超過單次安全上限時自動分批生成、每批重建捲動上下文並即時落盤，
     若單批仍被截斷或漏章則自動縮小批次續排。"""
-    from . import runner as runner_mod
     p = dict(p or {})
-    a = int(p.get("from") or 1)
-    b = int(p.get("to") or a)
-    a, b = min(a, b), max(a, b)
-    total_ch = b - a + 1
+    a0 = int(p.get("from") or 1)
+    b0 = int(p.get("to") or a0)
+    a0, b0 = min(a0, b0), max(a0, b0)
+    overwrite = bool(p.get("overwrite"))
+    have = sorted(n for n in range(a0, b0 + 1) if context.card_text(c.book, n)[1])
+    prefix = ""
+    need = list(range(a0, b0 + 1))
+    if not overwrite and have:
+        # 批次排章綱：一律略過既有章綱，只補缺（要重產既有請明確帶 overwrite=True）
+        need = [n for n in range(a0, b0 + 1) if n not in set(have)]
+        prefix = ("第 %d～%d 章中已有 %d 章章綱，已略過（第 %s 章）；只補缺的 %d 章。\n\n" % (
+            a0, b0, len(have), "、".join(str(n) for n in have), len(need)))
+        c.job.emit("log", text=prefix.strip())
+        if not need:
+            c.job.result = prefix + "範圍內的章綱都已經有了，沒有重產。（要改既有章綱請用單章修訂，或明確勾選「重產既有章綱」。）"
+            return
+    total_ch = len(need)
     batch_size = _cards_batch_size(c, c.book, p)
+    runs = _group_ranges(need, batch_size)
+    a, b = need[0], need[-1]
+    p = dict(p, **{"from": a, "to": b})
 
-    # 小範圍（單批即可完成）：沿用原本 run_spec，若意外截斷且多章時自動補排缺章
-    if total_ch <= batch_size:
-        run_spec(c, p, spec_chapter_cards, system)
-        if not c.truncated or total_ch <= 1:
+    def _with_prefix(res):
+        return (prefix + res) if prefix else res
+
+    # 小範圍（單批即可完成）：沿用原本 run_spec，只有本輪確實落盤部分章綱卻漏章時才自動補排（尊重閘門跳過）
+    if len(runs) == 1 and total_ch <= batch_size:
+        wrote_done = run_spec(c, p, spec_chapter_cards, system) or []
+        wrote_cards = [x for x in wrote_done if _done_rel(x).startswith(layout.CHAPTER_CARDS + "/")]
+        if total_ch <= 1 or not wrote_cards:
+            c.job.result = _with_prefix(c.job.result or "")
             return
         written = {n for n in range(a, b + 1) if context.card_text(c.book, n)[1]}
         missing = [n for n in range(a, b + 1) if n not in written]
         if not missing or len(missing) == total_ch:
+            c.job.result = _with_prefix(c.job.result or "")
             return
-        c.job.emit("log", text="單批輸出被截斷，自動補排未完成的章綱：%s" % "、".join("第%d章" % n for n in missing))
+        reason = "單批輸出被截斷" if c.truncated else "模型漏寫部分章綱"
+        c.job.emit("log", text="%s，自動補排未完成的章綱：%s" % (reason, "、".join("第%d章" % n for n in missing)))
         sub_sz = max(1, total_ch // 2)
         extra_done, extra_skipped, still_missing = _run_card_batches(
             c, p, system, a, b, _group_ranges(missing, sub_sz), overview_plan="", start_depth=1
@@ -997,6 +1238,7 @@ def run_chapter_cards(c, p, system):
             c.job.result = (c.job.result or "").rstrip() + "\n\n**自動補排略過：**\n" + "\n".join("- " + x for x in extra_skipped)
         if still_missing:
             c.job.result = (c.job.result or "").rstrip() + "\n\n⚠ 仍有章節未完成：%s。" % "、".join("第%d章" % n for n in still_missing)
+        c.job.result = _with_prefix(c.job.result or "")
         return
 
     P = prompts.cur()
@@ -1016,30 +1258,30 @@ def run_chapter_cards(c, p, system):
                 done, skipped = apply_blocks(c.book, files, dels, appends) if (files or dels or appends) else ([], [])
                 msgs.append({"role": "assistant", "content": out})
                 c.save_messages(msgs, {"kind": "files", "stage": "plan"})
-                c.job.result = result_text(report, done, skipped) + "\n\n" + P["gate_text_hint"]
+                c.job.result = _with_prefix(result_text(report, done, skipped) + "\n\n" + P["gate_text_hint"])
                 return
             verdict = _gate_verdict(answer, P)
             if verdict == "skip":
                 msgs.append({"role": "assistant", "content": out})
                 c.save_messages(msgs, {"kind": "files", "stage": "plan"})
-                c.job.result = result_text(report, [], []) + "\n\n" + P["gate_skipped"]
+                c.job.result = _with_prefix(result_text(report, [], []) + "\n\n" + P["gate_skipped"])
                 return
             if verdict == "ok":
                 # 若模型已一次吐完所有章且未截斷，直接落盤即可
                 if files and not c.truncated:
                     got = {project.chapter_no(os.path.basename(r)) for r, _ in files if r.startswith(layout.CHAPTER_CARDS + "/")}
-                    if all(n in got for n in range(a, b + 1)):
+                    if all(n in got for n in need):
                         done, skipped = apply_blocks(c.book, files, dels, appends)
                         msgs.append({"role": "assistant", "content": out})
                         c.save_messages(msgs, {"kind": "files", "stage": "plan"})
-                        c.job.result = result_text(report, done, skipped)
+                        c.job.result = _with_prefix(result_text(report, done, skipped))
                         return
                 overview_plan = (report or out or "").strip()
                 break
             if rounds >= GATE_MAX_ROUNDS:
                 msgs.append({"role": "assistant", "content": out})
                 c.save_messages(msgs, {"kind": "files", "stage": "plan"})
-                c.job.result = result_text(report, [], []) + "\n\n" + P["gate_give_up"].format(n=rounds)
+                c.job.result = _with_prefix(result_text(report, [], []) + "\n\n" + P["gate_give_up"].format(n=rounds))
                 return
             rounds += 1
             msgs = msgs + [{"role": "assistant", "content": out},
@@ -1051,7 +1293,7 @@ def run_chapter_cards(c, p, system):
             c.job.emit("log", text="已依作者的意見調整單元總覽（第 %d 輪）。" % rounds)
 
     # 階段二：分批生成各章章綱，每批重建精簡上下文並即時落盤
-    batches = _group_ranges(list(range(a, b + 1)), batch_size)
+    batches = runs
     c.job.emit("log", text="開始分批排章綱：第%d～%d章，共 %d 批（每批最多 %d 章）。" % (a, b, len(batches), batch_size))
     all_done, all_skipped, still_missing, reports, last_msgs = _run_card_batches(
         c, p, system, a, b, batches, overview_plan=overview_plan, start_depth=0, return_details=True
@@ -1066,7 +1308,7 @@ def run_chapter_cards(c, p, system):
         res += "\n\n⚠ 以下章節多次重試後仍未寫出（建議調高「最大輸出」或單獨補排）：%s" % "、".join("第%d章" % n for n in still_missing)
     if last_msgs:
         c.save_messages(last_msgs, {"kind": "files", "stage": "plan"})
-    c.job.result = res
+    c.job.result = _with_prefix(res)
 
 
 def _run_card_batches(c, p, system, full_a, full_b, initial_ranges, overview_plan="", start_depth=0, return_details=False):
@@ -1194,6 +1436,7 @@ def run_spec(c, p, spec, system, draft_only=False):
     c.job.result = result_text(report, done, skipped)
     if gate_note:
         c.job.result += "\n\n" + gate_note
+    return done
 
 
 def reply_files(c, out):

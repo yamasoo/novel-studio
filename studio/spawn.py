@@ -11,7 +11,7 @@ import json
 import os
 import shutil
 
-from . import datakeys, fingerprint, project, sdna
+from . import datakeys, project
 from . import layout, sections
 
 KEY_DIRS = (layout.MANUSCRIPT, layout.CANDIDATES, layout.CHAPTER_CARDS, layout.VOLUMES_SUBDIR, layout.SUMMARIES, layout.CHARACTER_STATES,

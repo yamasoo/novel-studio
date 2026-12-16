@@ -10,7 +10,7 @@ import shutil
 import time
 import urllib.parse
 
-from . import lang as lang_mod, prompts, context, fidelity, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
+from . import lang as lang_mod, prompts, context, contract, fidelity, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
 from . import layout
 
 DELIM = "<<<匯報>>>"
@@ -165,7 +165,16 @@ class Ctx:
 
 
 def load_messages(book_dir, job_id):
-    p = layout.path(book_dir, layout.STUDIO, "jobs", job_id + ".messages.json")
+    from . import runner as runner_mod
+    if not runner_mod.is_valid_job_id(job_id):
+        return None
+    jobs_dir = os.path.realpath(layout.path(book_dir, layout.STUDIO, "jobs"))
+    p = os.path.realpath(os.path.join(jobs_dir, job_id + ".messages.json"))
+    try:
+        if os.path.commonpath([jobs_dir, p]) != jobs_dir or p == jobs_dir:
+            return None
+    except ValueError:
+        return None
     if not os.path.isfile(p):
         return None
     with open(p, encoding="utf-8") as f:
@@ -224,6 +233,10 @@ def _split_output(text, no, fallback_title):
     report = ""
     if DELIM in t:
         t, report = t.split(DELIM, 1)
+    blocks = revision.scan_file_blocks(t)
+    if blocks:                      # 模型誤用檔案區塊包住全文：只取區塊本體
+        t = blocks[0][1]
+    t = re.sub(r"^[ \t]*<<<[ \t]*(?:結束|结束)[ \t]*>>>[ \t]*\r?\n?", "", t, flags=re.M)
     t = t.strip().rstrip("`").strip()
     m = re.match(r"#\s*第\s*0*\d+\s*章\s*(.*)", t)
     title = (m.group(1).strip() if m else "") or fallback_title or "未命名"
@@ -486,6 +499,14 @@ def _write_chunked(c, n, ctx_text, target, pts, pts_per_call, note, out_tok):
     return combined, last_msgs
 
 
+def _ensure_contract(c):
+    """寫章／改稿前檢查來源雜湊，必要時重建續寫合約（失敗只記錄日誌，不阻斷寫作）。"""
+    try:
+        contract.ensure(c.book)
+    except Exception as e:
+        c.job.emit("log", text="續寫合約更新失敗（沿用現有合約）：%s" % e)
+
+
 def act_write(c, p):
     a = int(p.get("from") or 0)
     b = int(p.get("to") or a)
@@ -500,6 +521,7 @@ def act_write(c, p):
     except (TypeError, ValueError):
         ppc = 0
     reports = []
+    _ensure_contract(c)
     for n in range(a, b + 1):
         if c.job.status == "cancelled":
             return
@@ -602,6 +624,7 @@ def act_write(c, p):
 
 
 def _rewrite(c, no, src_text, instruction, label):
+    _ensure_contract(c)
     target = max(project.count_chars(src_text), 500)
     out_tok = _out_tokens(c, target)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(src_text)),
@@ -1004,6 +1027,7 @@ def act_revise_notes(c, p):
     text = context.read(c.book, rel) if rel else ""
     if not text:
         raise NativeError("第%d章沒有可以修訂的稿子" % no)
+    _ensure_contract(c)
     out_tok = _out_tokens(c)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(text)),
                                                   include_craft=False,
@@ -1016,7 +1040,7 @@ def act_revise_notes(c, p):
     msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=out_tok, label="修訂第%d章" % no, stage="draft", recover={"chapter": no, "kind": "chapter"})
     title, new_text, report = _split_output(out, no, _card_title(c.book, no))
-    rec = revision.save_revision(c.book, no, rel, text, title, new_text, notes, report, c.prov.get("id"))
+    revision.save_revision(c.book, no, rel, text, title, new_text, notes, report, c.prov.get("id"))
     n = sum(1 for b in revision.diff_blocks(text, new_text) if b["type"] == "change")
     c.job.result = ("**第%d章修訂好了**：共 %d 處段落變更，原稿沒有被改動。請到章節頁逐段選擇要保留原文還是採用修訂，再按「套用」。\n\n%s"
                     % (no, n, report or ""))
@@ -1029,6 +1053,7 @@ def act_recover_continue(c, p):
         raise NativeError("這份恢復稿不屬於任何章節，無法續寫；可以直接複製內容使用。")
     no = int(no)
     partial = rec["text"]
+    _ensure_contract(c)
     out_tok = _out_tokens(c)
     ctx_text, used, dropped = context.for_chapter(c.book, c.plugin_dir, no, c.budget(out_tok + context.est_tokens(partial)),
                                                   include_craft=False, prev_from_candidate=True,
@@ -1394,6 +1419,8 @@ for _k, _spec in native_files.SPECS.items():
     HANDLERS[_k] = (lambda s: (lambda c, p: native_files.run_spec(c, p, s, c.sys())))(_spec)
 HANDLERS["setup_new"] = lambda c, p: native_files.run_setup_new(c, p, c.sys())
 HANDLERS["chapter_cards"] = lambda c, p: native_files.run_chapter_cards(c, p, c.sys())
+HANDLERS["doc_revise"] = lambda c, p: native_files.run_doc_revise(c, p, c.sys())
+HANDLERS["doc_revise_batch"] = lambda c, p: native_files.run_doc_revise_batch(c, p, c.sys())
 
 
 def run(job, prov, home, plugin_dir, checker, opts=None):

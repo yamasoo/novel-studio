@@ -50,6 +50,12 @@ jobs:
       - name: check_literals
         run: python tools/check_literals.py --check
 
+      # 0d) ruff（Block 4）：最小規則集（E4/E7/E9/F，忽略既有風格 E402/E741/E731），設定在 pyproject.toml
+      - name: ruff
+        run: |
+          pip install ruff
+          ruff check app.py studio ns_jobs.py
+
       # 1) 既有檢查：提示詞包的鍵／變數、語言檔的變數與空值、路徑不被翻譯
       - name: check_i18n
         run: python tools/check_i18n.py

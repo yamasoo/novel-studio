@@ -13,13 +13,13 @@
 import os
 import re
 
-from . import contract, datakeys, enums, project, prompts, recall, shared, style_loop, textguard, volume
+from . import contract, datakeys, enums, project, prompts, recall, style_loop, textguard, volume
 from . import layout, sections, tables
 
 IDLE_CHARS = 20      # 幾章沒登場算「消失」
-THREAD_AGE = 30      # 伏筆埋設後幾章還沒回收算「欠帳」
+THREAD_AGE = project.STALE_FORESHADOW_CHAPTERS      # 伏筆埋設後幾章還沒回收算「欠帳」（與總覽統一）
 LOW_COVER = 0.20     # 章綱覆蓋率低於這個就列出
-KEEP_ROLES = ("主角", "主要配角", "配角")     # 反派／怪物／一次性角色不算「消失」
+KEEP_ROLES = ("主角", "主要配角", "配角", "反派", "主要反派", "對手")     # 重要角色與反派久未登場都提醒；一次性路人不算
 # 章綱分段：情節點是「要寫到的內容」；出場角色與伏筆操作另外處理（一個查名字、一個是簿記）
 PLOT_HEADS = ("情節點", "章末鉤子", "場景", "衝突", "轉折")
 NAME_HEAD = "出場角色"
@@ -294,6 +294,8 @@ def findings(d, lang="zh-TW"):
 def report_md(book_dir, d=None, title=None, lang="zh-TW"):
     d = d or drift(book_dir)
     t = _t(lang)
+    if d.get("error"):
+        return t["no_text"]
     a, b = d["range"]
     L = [t["title"] % (a, b, d["chapters"]), ""]
     fs = findings(d, lang)
@@ -325,6 +327,8 @@ def llm_pass(prov, book_dir, d, max_chars=4000):
     要求更嚴），並把回覆片段放進錯誤訊息，方便判斷是「空回覆」還是「回傳了散文」。
     """
     from . import providers
+    if d.get("error"):
+        return {"error": d["error"]}
     a, b = d["range"]
     P = prompts.cur()          # 呼叫端已經 set_lang(書的語言)
     volume = contract.volume_outline(book_dir, a) or ""
@@ -420,6 +424,7 @@ def apply_plan(book_dir, no, text, a=None, b=None, notes=None):
     p = project.safe_path(book_dir, rel)
     bak = tracking.backup(book_dir, p, "卷綱更新前")
     old = project.read_text(p) if os.path.isfile(p) else ("---\ntype: volume-outline\n---\n\n# 卷綱\n")
+    old = project.set_frontmatter_field(old, "volume_checked", "true")
     from . import lang as lang_mod
     head = "\n\n---\n\n" + prompts.t(lang_mod.book_lang(book_dir), "drift_append_head", a=a or "?", b=b or "?") + "\n\n"
     body = text.strip()

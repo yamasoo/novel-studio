@@ -31,7 +31,7 @@ import uuid
 from html.parser import HTMLParser
 from pathlib import Path
 
-from . import project
+from . import netsafe, project
 
 CJK_RE = re.compile(r"[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯]+")
 WORD_RE = re.compile(r"[A-Za-z0-9_]+")
@@ -874,7 +874,7 @@ def _wiki_api(api_url: str, params: dict) -> dict:
         headers={"User-Agent": "NovelStudio/3.0 (+local; Wiki KB Importer)"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with netsafe.urlopen(req, timeout=25) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except (urllib.error.HTTPError, OSError, ValueError) as e:
         raise KBError("Wiki API 請求失敗：%s" % e)
@@ -900,6 +900,10 @@ def import_wiki(book_dir: str, kb_id: str, urls: list[str], max_pages: int = 20,
         p = urllib.parse.urlsplit(u)
         if p.scheme not in ("http", "https"):
             raise KBError("網址必須以 http:// 或 https:// 開頭：%s" % u)
+        try:
+            netsafe.validate_url(u)
+        except netsafe.UnsafeURLError as e:
+            raise KBError("不允許抓取此 Wiki 網址：%s" % e)
         origin = "%s://%s" % (p.scheme, p.netloc)
         qs = urllib.parse.parse_qs(p.query)
         title, apis = "", []
@@ -952,7 +956,7 @@ def import_wiki(book_dir: str, kb_id: str, urls: list[str], max_pages: int = 20,
                 real_title = parsed.get("title") or target
             else:
                 req = urllib.request.Request(target, headers={"User-Agent": "NovelStudio/3.0 (+local)"})
-                with urllib.request.urlopen(req, timeout=25) as r:
+                with netsafe.urlopen(req, timeout=25) as r:
                     html_body = r.read().decode("utf-8", errors="replace")
                 tm = re.search(r"<title[^>]*>([\s\S]*?)</title>", html_body, re.I)
                 real_title = re.sub(r"\s+", " ", tm.group(1)).strip() if tm else target

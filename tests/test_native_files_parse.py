@@ -72,6 +72,41 @@ class TestParseBlocks(unittest.TestCase):
         self.assertEqual(dels, [])
         self.assertIn("<<<文風>>>", report)
 
+    def test_missing_closer_does_not_swallow_next_file(self):
+        text = (
+            "<<<bible/style.md>>>\n前一檔內容\n"
+            "<<<檔案 bible/story-core.md>>>\n後一檔內容\n<<<結束>>>\n\n"
+            "## 匯報\n完成。"
+        )
+        files, dels, report = native_files.parse_blocks(text)
+        self.assertEqual(files, [("bible/style.md", "前一檔內容"), ("bible/story-core.md", "後一檔內容")])
+        self.assertNotIn("後一檔內容", files[0][1])
+        self.assertNotIn("<<<", files[0][1])
+        self.assertNotIn("<<<", files[1][1])
+        self.assertEqual(report, "## 匯報\n完成。")
+
+    def test_closer_followed_by_report_text_on_same_line(self):
+        text = (
+            "<<<檔案 bible/a.md>>>\nA 內容\n<<<結束>>>報告開始\n"
+            "<<<檔案 bible/b.md>>>\nB 內容\n<<<結束>>>\n"
+        )
+        files, dels, report = native_files.parse_blocks(text)
+        self.assertEqual(files, [("bible/a.md", "A 內容"), ("bible/b.md", "B 內容")])
+        self.assertNotIn("<<<", files[0][1])
+        self.assertNotIn("報告開始", files[0][1])
+        self.assertEqual(report, "報告開始")
+
+    def test_apply_blocks_skips_content_with_residual_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, layout.BIBLE), exist_ok=True)
+            target = layout.path(tmp, layout.STORY_CORE)
+            content = ("---\ntype: story-core\n---\n\n# 故事核心\n"
+                       "<<<檔案 bible/style.md>>>\n被吞進來的內容\n<<<結束>>>\n")
+            done, skipped = native_files.apply_blocks(tmp, [(layout.STORY_CORE, content)], [])
+            self.assertEqual(done, [])
+            self.assertTrue(any("內容仍含檔案區塊標記" in s for s in skipped))
+            self.assertFalse(os.path.exists(target))
+
     def test_apply_blocks_normalizes_v3_frontmatter_values(self):
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "outline"), exist_ok=True)

@@ -16,8 +16,8 @@ class TestSetupRoundsParity(unittest.TestCase):
             ])
         self.assertEqual(shapes[0], shapes[1])
         self.assertEqual(shapes[0], shapes[2])
-        # 確認擴充後總題數為 15 題（4 + 4 + 7）
-        self.assertEqual(sum(len(r["questions"]) for r in langs[0]), 15)
+        # 確認擴充後總題數為 17 題（6 + 4 + 7，第一輪含故事 DNA 與終局改觀兩題）
+        self.assertEqual(sum(len(r["questions"]) for r in langs[0]), 17)
 
 
 if __name__ == "__main__":

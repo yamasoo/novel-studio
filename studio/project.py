@@ -5,12 +5,12 @@ import re
 import time
 import json
 import threading
+import copy
 
 import yaml
 
 from . import enums
 from . import fmkeys, layout, sections
-from . import ids
 
 CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]")
 # 章號：v3 的 ch-0001（也收 ch-001、ch1、CH-1），以及舊的「第001章」（技能或手寫的舊檔名照樣認得）
@@ -28,8 +28,11 @@ class ProjectError(Exception):
 # 基本工具
 # ---------------------------------------------------------------------------
 def read_text(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError as e:
+        raise ProjectError("檔案不是 UTF-8 編碼，無法讀取：%s" % os.path.basename(path)) from e
 
 
 def write_atomic(path, text, newline="\n"):
@@ -42,7 +45,7 @@ def write_atomic(path, text, newline="\n"):
     d = os.path.dirname(path)
     if d:
         os.makedirs(d, exist_ok=True)
-    tmp = "%s.%d.tmp" % (path, os.getpid())
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
     try:
         with open(tmp, "w", encoding="utf-8", newline=newline) as f:
             f.write(text)
@@ -226,13 +229,20 @@ def chapter_title(name, text=None):
 
 
 def safe_path(book_dir, rel):
-    """把相對路徑解析到書目錄內，防止跳出。"""
+    """把相對路徑解析到書目錄內，防止跳出（含符號連結指到書外）。"""
     if rel is None:
         raise ProjectError("缺少路徑")
     rel = rel.replace("\\", "/").lstrip("/")
     full = os.path.normpath(os.path.join(book_dir, rel))
     root = os.path.normpath(book_dir)
-    if os.path.commonpath([full, root]) != root:
+    try:
+        if os.path.commonpath([full, root]) != root:
+            raise ProjectError("路徑超出書目錄")
+        real_root = os.path.realpath(root)
+        real_full = os.path.realpath(full)
+        if os.path.commonpath([real_full, real_root]) != real_root:
+            raise ProjectError("路徑超出書目錄")
+    except ValueError:
         raise ProjectError("路徑超出書目錄")
     return full
 
@@ -319,31 +329,34 @@ def list_books(library):
                 continue
             info = {"id": name, "name": name, "is_book": is_book(d)}
             from . import migrate
-            if info["is_book"] and migrate.needs_migration(d):
-                info["needs_migration"] = True      # 舊格式（v2）：要先轉換才能開，不算統計
-                books.append(info)
-                continue
             if info["is_book"]:
-                fp = _scan_fingerprint(d)
-                hit = cache.get(d)
-                if hit and hit.get("v") == _CACHE_VERSION and hit.get("fp") == fp:
-                    info.update(hit.get("info") or {})
-                else:
-                    chs = scan_chapters(d)
-                    written = [c for c in chs if c["text_file"]]
-                    stats = {
-                        "chapters_written": len(written),
-                        "chapters_planned": len(chs),
-                        "chars": sum(c["chars"] for c in written),
-                        "hook": read_hook(d),
-                        "pending_candidates": sum(1 for c in chs if c["candidate_file"]),
-                    }
-                    info.update(stats)
-                    cache[d] = {"v": _CACHE_VERSION, "fp": fp, "info": stats}
-                    dirty = True
-                info["updated"] = fp[2]          # 最新 mtime（跟 latest_mtime 同義）
-                info["lang"] = lang_mod.book_lang(d)
-                info["unit"] = lang_mod.count_unit(info["lang"])
+                try:
+                    if migrate.needs_migration(d):
+                        info["needs_migration"] = True      # 舊格式（v2）：要先轉換才能開，不算統計
+                        books.append(info)
+                        continue
+                    fp = _scan_fingerprint(d)
+                    hit = cache.get(d)
+                    if hit and hit.get("v") == _CACHE_VERSION and hit.get("fp") == fp:
+                        info.update(hit.get("info") or {})
+                    else:
+                        chs = scan_chapters(d)
+                        written = [c for c in chs if c["text_file"]]
+                        stats = {
+                            "chapters_written": len(written),
+                            "chapters_planned": len(chs),
+                            "chars": sum(c["chars"] for c in written),
+                            "hook": read_hook(d),
+                            "pending_candidates": sum(1 for c in chs if c["candidate_file"]),
+                        }
+                        info.update(stats)
+                        cache[d] = {"v": _CACHE_VERSION, "fp": fp, "info": stats}
+                        dirty = True
+                    info["updated"] = fp[2]          # 最新 mtime（跟 latest_mtime 同義）
+                    info["lang"] = lang_mod.book_lang(d)
+                    info["unit"] = lang_mod.count_unit(info["lang"])
+                except (ProjectError, OSError, UnicodeDecodeError) as e:
+                    info["error"] = str(e)
             books.append(info)
         if dirty:
             _cache_save()
@@ -410,12 +423,15 @@ def scan_chapters(book_dir):
     cands = _scan_dir(layout.path(book_dir, layout.CANDIDATES))
     sums = _scan_dir(layout.path(book_dir, layout.SUMMARIES))
     nums = sorted(set(cards) | set(texts) | set(cands))
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    _orphans = {x["no"] for x in upstream.orphans(book_dir)}
     rows = []
     for n in nums:
         row = {"no": n, "title": "", "card_file": None, "card_status": None,
                "card_target": None, "text_file": None, "chars": 0,
                "candidate_file": None, "candidate_chars": 0,
-               "summary_file": None, "func": ""}
+               "summary_file": None, "func": "", "card_stale": False, "orphan_card": False}
         card_text = _read_maybe(layout.path(book_dir, layout.CHAPTER_CARDS, cards[n])) if n in cards else None
         if card_text is not None:
             p = layout.path(book_dir, layout.CHAPTER_CARDS, cards[n])
@@ -424,6 +440,9 @@ def scan_chapters(book_dir):
             row["card_status"] = fmkeys.disp("status", fm.get("status"))
             row["card_target"] = fm.get("target_length")
             row["title"] = str(fm.get("title") or "")
+            _chk = _idx.check(layout.CHAPTER_CARDS + "/" + cards[n], text=card_text)
+            row["card_stale"] = bool(_chk and _chk["stale"])
+            row["orphan_card"] = n in _orphans
             m = re.search(r"-\s*功能：([^\n<]*)", body)
             if m:
                 row["func"] = m.group(1).strip()
@@ -639,7 +658,13 @@ def list_entries(book_dir, rel_dir):
                 "first": fmkeys.ch_disp(fm.get("first_appearance")),
                 "summary": one[:80],
                 "mtime": os.path.getmtime(p),
+                "stale": False,
             })
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    for e in out:
+        _c = _idx.check(e["file"])
+        e["stale"] = bool(_c and _c["stale"])
     return out
 
 
@@ -676,6 +701,8 @@ def outline_files(book_dir):
     以前直接用檔名排序，中文字會排成「一、三、二」（碼位順序），看起來像亂的。
     """
     from . import volume
+    from . import upstream
+    _idx = upstream.Index(book_dir)
     rows = []
     for sub in (layout.OUTLINE, layout.VOLUMES_SUBDIR):
         d = layout.path(book_dir, sub)
@@ -704,6 +731,8 @@ def outline_files(book_dir):
                 else:
                     key = (2, 0)
             row = {"file": sub + "/" + f, "name": name}
+            _c = _idx.check(row["file"])
+            row["stale"] = bool(_c and _c["stale"])
             if sub == layout.VOLUMES_SUBDIR:
                 try:
                     t = split_frontmatter(read_text(os.path.join(d, f)))[0].get("title")
@@ -730,9 +759,53 @@ def _ch(s):
 
 
 ONE_OFF_MARKS = ("不具名", "一次性")   # 角色名稱含這些字：一次性配角，不提醒久未登場
+STALE_FORESHADOW_CHAPTERS = 20        # 伏筆久未推進／逾期提醒的統一預設門檻（只提醒、不硬擋寫作）
 
 
-def overview(book_dir, stale_foreshadow=10, stale_character=15):
+_OVERVIEW_CACHE = {}
+_OVERVIEW_CACHE_MAX = 32
+_OVERVIEW_LOCK = threading.Lock()
+_OVERVIEW_FP_DIRS = (layout.CHAPTER_CARDS, layout.MANUSCRIPT, layout.CANDIDATES, layout.SUMMARIES,
+                     layout.CHARACTER_STATES, layout.CHARACTERS, layout.FACTIONS, layout.WORLD,
+                     layout.VOLUMES_SUBDIR, layout.BIBLE_DRAFTS)
+_OVERVIEW_FP_FILES = (layout.STATE_CARD, layout.FORESHADOWING, layout.TIMELINE, layout.RELATIONS,
+                      layout.READER_KNOWLEDGE, layout.BOOK_OUTLINE, layout.STORY_CORE, layout.GLOSSARY)
+
+
+def _overview_fingerprint(book_dir):
+    """只用 stat 的總覽指紋：目錄內 .md 的 (檔名, mtime_ns, 大小)＋單檔的 (mtime_ns, 大小)。"""
+    parts = []
+    for rel in _OVERVIEW_FP_DIRS:
+        d = layout.path(book_dir, rel)
+        items = []
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            names = []
+        for f in names:
+            if not f.endswith(".md"):
+                continue
+            try:
+                st = os.stat(os.path.join(d, f))
+            except OSError:
+                continue
+            items.append((f, st.st_mtime_ns, st.st_size))
+        parts.append(tuple(items))
+    for rel in _OVERVIEW_FP_FILES:
+        try:
+            st = os.stat(layout.path(book_dir, rel))
+            parts.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            parts.append(None)
+    return tuple(parts)
+
+
+def clear_overview_cache():
+    with _OVERVIEW_LOCK:
+        _OVERVIEW_CACHE.clear()
+
+
+def _overview_uncached(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
     chs = scan_chapters(book_dir)
     written = [c for c in chs if c["text_file"]]
     latest = max((c["no"] for c in written), default=0)
@@ -817,6 +890,25 @@ def overview(book_dir, stale_foreshadow=10, stale_character=15):
     if drafts:
         alerts.append({"level": "info", "kind": "設定草稿",
                        "text": "有 %d 份設定草稿等你確認。" % len(drafts)})
+    # 上游已變更（stale）與孤兒章綱（Block 1；只提示、不阻擋）
+    from . import upstream
+    _idx = upstream.Index(book_dir)
+    stale_items = []
+    for _rel in upstream.all_rels(book_dir):
+        _c = _idx.check(_rel)
+        if _c and _c["stale"]:
+            stale_items.append({"rel": _rel, "kind": _c["kind"]})
+    if stale_items:
+        alerts.append({"level": "warn", "kind": "上游已變更", "action": "stale",
+                       "text": "%d 份文件在產生之後上游被改過（橘色提示；不阻擋，可重新產生或按「維持現狀」）。" % len(stale_items),
+                       "details": [x["rel"] for x in stale_items], "items": stale_items})
+    _orph = upstream.orphans(book_dir)
+    if _orph:
+        alerts.append({"level": "warn", "kind": "孤兒章綱", "action": "orphans",
+                       "text": "%d 章章綱不在任何卷綱的章節範圍內（第 %s 章）。可到章節頁查看，或移到備份。" % (
+                           len(_orph), "、".join(str(x["no"]) for x in _orph)),
+                       "details": ["第%d章：%s" % (x["no"], x["rel"]) for x in _orph],
+                       "chapters": [x["no"] for x in _orph]})
 
     next_no = latest + 1
     next_card = next((c for c in chs if c["no"] == next_no and c["card_file"]), None)
@@ -834,6 +926,23 @@ def overview(book_dir, stale_foreshadow=10, stale_character=15):
         "hook": read_hook(book_dir),
         "recent": [{"no": c["no"], "title": c["title"], "chars": c["chars"]} for c in written[-5:]][::-1],
     }
+
+
+def overview(book_dir, stale_foreshadow=STALE_FORESHADOW_CHAPTERS, stale_character=15):
+    """總覽：以書目錄＋門檻為鍵做記憶體快取，指紋沒變就回 deepcopy（呼叫端可任意改）。"""
+    key = (os.path.abspath(book_dir), stale_foreshadow, stale_character)
+    fp = _overview_fingerprint(book_dir)
+    with _OVERVIEW_LOCK:
+        hit = _OVERVIEW_CACHE.get(key)
+        if hit is not None and hit[0] == fp:
+            return copy.deepcopy(hit[1])
+    data = _overview_uncached(book_dir, stale_foreshadow, stale_character)
+    with _OVERVIEW_LOCK:
+        _OVERVIEW_CACHE.pop(key, None)
+        _OVERVIEW_CACHE[key] = (fp, data)
+        while len(_OVERVIEW_CACHE) > _OVERVIEW_CACHE_MAX:
+            _OVERVIEW_CACHE.pop(next(iter(_OVERVIEW_CACHE)))
+    return copy.deepcopy(data)
 
 
 # ---------------------------------------------------------------------------
@@ -855,6 +964,11 @@ def accept_candidate(book_dir, no):
         os.replace(old, os.path.join(bak_dir, "%s.%d.md" % (os.path.splitext(texts[no])[0], int(time.time()))))
     dst = os.path.join(dst_dir, layout.chapter_md(no))     # 一律存成 ch-0003.md（候選稿可能是舊檔名或 .v2）
     os.replace(src, dst)
+    try:
+        from . import cards
+        cards.mark_written(book_dir, no)     # 正文定稿 → 該章章綱 status: written（Block 1）
+    except Exception:
+        pass
     return rel_of(book_dir, dst)
 
 

@@ -560,6 +560,11 @@ def render_core(c, title):
 
 
 CN_VOL = "一二三四五六七八九十"
+VOL_STRUCT_HEADS = {
+    "zh-TW": ("中點反轉章", "最低點", "高潮章"),
+    "en": ("Midpoint reversal chapter", "Low point", "Climax chapter"),
+    "ja": ("中点反転章", "最低点", "クライマックス章"),
+}
 
 
 def _vol_name(i):
@@ -589,10 +594,16 @@ def render_outline(book, vols, arcs):
             j + 1, _v(u.get("name")), _clean(u.get("chapter_range")), _v(u.get("starting_situation")), _v(u.get("conflict")),
             _v(u.get("mini_climax")), _v(u.get("outcome_cost"))) for j, u in enumerate(units)) or unknown()
         arcs_in = [x for x in arcs if x["start"] <= b and x["end"] >= a]
+        # 結構節點：欄位名先照書的語言寫好（sections.localize 不認得的欄位會原樣保留）
+        lang = prompts.cur_lang()
+        heads = VOL_STRUCT_HEADS.get(lang, VOL_STRUCT_HEADS["zh-TW"])
+        sep = ": " if lang == "en" else "："
+        nodes = "".join("- %s%s%s\n" % (h, sep, _v(v.get(k))) for h, k in
+                        zip(heads, ("midpoint_reversal_chapter", "low_point", "climax_chapter")))
         vt = ("---\ntype: volume-outline\ntitle: %s\nchapter_range: %s\nstatus: draft\nsource: 從正文反推\n---\n\n# 卷綱：%s\n\n## 卷契約\n- 本卷賣點：%s\n"
-              "- 主角本卷目標：%s\n- 本卷對手：%s\n- 卷末兌現：%s\n- 卷末新鉤子：%s\n\n## 本卷摘要\n%s\n\n## 劇情單元\n\n%s\n\n## 人物弧線\n%s\n") % (
+              "- 主角本卷目標：%s\n- 本卷對手：%s\n- 卷末兌現：%s\n- 卷末新鉤子：%s\n%s\n## 本卷摘要\n%s\n\n## 劇情單元\n\n%s\n\n## 人物弧線\n%s\n") % (
             nm, fmkeys.range_value(a, b), nm, unknown(), _v(v.get("volume_goal")), _v(v.get("main_opponent")), _v(v.get("volume_climax")),
-            _v(v.get("volume_new_hook")), "\n\n".join(x.get("segment_summary", "") for x in arcs_in) or unknown(), ut,
+            _v(v.get("volume_new_hook")), nodes, "\n\n".join(x.get("segment_summary", "") for x in arcs_in) or unknown(), ut,
             "\n".join("- " + _v(x) for x in (v.get("character_arcs") or [])) or "- " + unknown())
         files.append((layout.volume_file(i + 1), vt))
     if _flag(book):
@@ -794,19 +805,18 @@ def draft_groups(book_dir):
     return out
 
 
-DEFAULT_MODE = {"bible": "merge", "outline": "keep", "cards": "copy", "tracking": "keep"}
-ALLOWED_MODES = {"bible": ("merge", "replace", "keep"), "outline": ("merge", "replace", "keep"),
-                 "cards": ("copy",), "tracking": ("replace", "keep")}
-# 表格類設定檔：沒有「## 段落」，merge_entry 併不進任何一列（整份反推內容會被丟掉），
-# 所以當機器快照處理——預設／被要求 merge 時一律整份取代，一樣先備份；「保留現有」照舊可用。
-SNAPSHOT_RELS = (layout.GLOSSARY,)
+DEFAULT_MODE = {"bible": "merge", "outline": "merge", "cards": "merge", "tracking": "merge"}
+ALLOWED_MODES = {g: ("merge", "replace", "keep") for g in ("bible", "outline", "cards", "tracking")}
+# 表格類檔案（沒有 ## 段落）：merge 改成逐列統合——同鍵只補空白格、不覆蓋既有內容；新鍵追加；
+# 內容不同另列檔尾「從正文反推（未併入，請核對）」。見 _merge_table()。
+TABLE_KINDS = {layout.FORESHADOWING: "foreshadow", layout.TIMELINE: "timeline",
+               layout.READER_KNOWLEDGE: "reader", layout.GLOSSARY: "glossary",
+               layout.RELATIONS: "relations"}
 
 
 def _mode_for(group, rel, mode=None):
-    """這一組／這一份草稿實際要用的模式（表格類只允許 replace／keep）。"""
+    """這一組／這一份草稿實際要用的模式：預設 merge（已存在→統合、不存在→新建正式檔）。"""
     m = mode or DEFAULT_MODE[group]
-    if _canon_rel(group, rel) in SNAPSHOT_RELS:
-        m = "keep" if m == "keep" else "replace"
     if m not in ALLOWED_MODES[group]:
         raise project.ProjectError("「%s」不支援「%s」模式" % (GROUP_LABEL.get(group, group), m))
     return m
@@ -814,21 +824,13 @@ CHAPTER_DRAFT_DIR = layout.REVERSE_CARDS
 
 
 def _canon_rel(group, rel):
-    """草稿要落到哪個正式路徑：章綱一律落 outline/chapters/_reverse/；卷綱草稿本來就用正式檔名（vol-01.md）。"""
-    if group == "cards":
-        return "%s/%s" % (CHAPTER_DRAFT_DIR, os.path.basename(rel))
+    """草稿要落到的正式路徑：四組都落正式位置（章綱也寫進 outline/chapters/；_reverse/ 只留舊版資料）。"""
     return rel
 
 
 def _existing_rel(book_dir, group, rel):
-    """這份草稿和哪個正式檔比對。章綱看章號對應的正式章綱，其餘看落點本身。"""
-    if group != "cards":
-        return _canon_rel(group, rel)
-    no = project.chapter_no(os.path.basename(rel))
-    if no is None:
-        return None
-    f = project._scan_dir(layout.path(book_dir, layout.CHAPTER_CARDS)).get(no)
-    return layout.CHAPTER_CARDS + "/" + f if f else None
+    """這份草稿和哪個正式檔比對：就是它的正式落點。"""
+    return _canon_rel(group, rel)
 
 
 def _read_rel(book_dir, rel):
@@ -891,13 +893,80 @@ def diff_group(book_dir, group, rel):
             "blocks": revision.diff_blocks(old, new)}
 
 
+def _merge_table(kind, old, new, lang=None):
+    """表格逐列統合：同鍵的列只補空白格（不覆蓋既有內容）；新鍵追加；內容不同列為衝突。"""
+    from . import tables, tracking
+    head, headers, rows, tail = tracking._split_table(old)
+    _nh, nheaders, nrows, _nt = tracking._split_table(new)
+    if not nheaders:
+        return old, []
+    if not headers:
+        headers = list(nheaders)
+    key_cands = ("名詞", "term") if kind == "glossary" else ("編號", "id", tables.header_of(kind, "id"))
+
+    def key_of(row):
+        for k in key_cands:
+            v = str(row.get(k) or "").strip()
+            if v:
+                return v
+        return ""
+
+    merged = [dict(r) for r in rows]
+    by_key = {}
+    for i, r in enumerate(merged):
+        k = key_of(r)
+        if k:
+            by_key[k] = i
+    added, conflict_rows = 0, []
+    for nr in nrows:
+        k = key_of(nr)
+        if k and k in by_key:
+            cur = merged[by_key[k]]
+            diff = False
+            for h in headers:
+                nv = str(nr.get(h) or "").strip()
+                if not nv:
+                    continue
+                cv = str(cur.get(h) or "").strip()
+                if not cv:
+                    cur[h] = nr[h]
+                elif cv != nv:
+                    diff = True
+            if diff:
+                conflict_rows.append(nr)
+            continue
+        merged.append({h: nr.get(h, "") for h in headers})
+        if k:
+            by_key[k] = len(merged) - 1
+        added += 1
+    if not added and not conflict_rows:
+        return old, []
+    out = head.rstrip("\n") + "\n\n" + tracking._render_table(headers, merged) + "\n"
+    if tail.strip():
+        out += "\n" + tail.strip() + "\n"
+    if conflict_rows:
+        from . import sections as sec_mod
+        heading = sec_mod.label("common", "rev_unmerged", lang)
+        lines = ["- " + "；".join("%s：%s" % (h, nr.get(h, "")) for h in headers if str(nr.get(h) or "").strip())
+                 for nr in conflict_rows]
+        out = out.rstrip("\n") + "\n\n## %s\n%s\n" % (heading, "\n".join(lines))
+    return out, [key_of(r) for r in conflict_rows]
+
+
+def _merge_text(rel, old, new, lang):
+    """依檔案類型統合：表格走逐列統合，其餘走 project.merge_entry（## 段落）。"""
+    kind = TABLE_KINDS.get(rel)
+    if kind:
+        return _merge_table(kind, old, new, lang)
+    return project.merge_entry(old, new, lang=lang)
+
+
 def adopt(book_dir, group, mode=None, files=None):
     """採用這組草稿。
 
-    mode：keep（保留現有，什麼都不動）／replace（先備份再整份取代）／merge（先備份再併入，
-    只補空白與缺的段落）／copy（章綱專用：寫進 outline/chapters/_reverse/，正式章綱不動）。
-    mode 省略時用各組預設（設定 merge、大綱／追蹤 keep、章綱 copy）。
-    例外：名詞表是表格、沒有「## 段落」，merge 併不進去，一律當快照整份取代（除非選 keep）。
+    mode：merge（預設：目標已存在→只補缺、不覆蓋既有，不同內容列在檔尾請核對；目標不存在→直接新建正式檔）
+    ／replace（先備份再整份取代）／keep（保留現有，什麼都不動）。
+    反推新建或整份取代的正式檔：bible／outline 寫 status: canon、章綱寫 written；merge 不動舊檔 status。
     files：只處理這幾個相對路徑（None＝全部）。舊呼叫 adopt(book_dir, group) 仍可用。
 
     回傳 adopted（實際寫入份數）、merged、kept、backed_up、conflicts、backups（備份檔名）、targets。
@@ -921,6 +990,7 @@ def adopt(book_dir, group, mode=None, files=None):
     n_adopted = n_merged = n_kept = n_bak = n_conf = 0
     backups, targets = [], []
     book_lang = lang_mod.book_lang(book_dir)
+    from . import cards as cards_mod, upstream
     for it in items:
         rel = it["rel"]
         m = _mode_for(group, rel, mode)
@@ -940,12 +1010,19 @@ def adopt(book_dir, group, mode=None, files=None):
                 backups.append(os.path.basename(bak))
                 n_bak += 1
         if m == "merge" and has_old:
-            merged, conflicts = project.merge_entry(old_text, new_text, lang=book_lang)
+            merged, conflicts = _merge_text(dst_rel, old_text, new_text, book_lang)
             project.write_atomic(dst, merged)
             n_conf += len(conflicts)
             n_merged += 1
         else:
-            project.write_atomic(dst, new_text)
+            text = new_text
+            if m == "replace" or not has_old:
+                if group == "cards":
+                    text = cards_mod.force_status(text, "written")
+                elif group in ("bible", "outline"):
+                    text = project.set_frontmatter_field(text, "status", "canon")
+            project.write_atomic(dst, text)
+        upstream.stamp(book_dir, dst_rel)
         os.remove(src)
         n_adopted += 1
     tracking.git_commit(book_dir, "從正文建立設定：採用%s" % group)

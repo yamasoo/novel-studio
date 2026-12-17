@@ -662,25 +662,49 @@ def _written_card_nos(files, done):
     return nos
 
 
-def _batch_note(lang, a, b, full_a, full_b, idx, total):
+def _batch_note(lang, a, b, full_a, full_b, idx, total, overview=True):
+    """這一輪分批的提醒。overview=False（整章自動流程）時不能提「已確認的單元總覽表」，
+    因為那個流程根本沒有先請作者確認總覽表，模型會反過來抱怨沒收到。"""
     if lang == "en":
+        tail = ("follow the confirmed overview table and continue seamlessly from the previous chapter card"
+                if overview else "continue from the volume outline and the previous chapter card, staying consistent with the earlier batches")
         return (
             f"This is batch {idx}/{total} of the chapters {full_a}-{full_b} plan. "
-            f"Output ONLY the chapter card files for chapters {a}-{b} (follow the confirmed overview table "
-            f"and continue seamlessly from the previous chapter card)."
+            f"Output ONLY the chapter card files for chapters {a}-{b} ({tail})."
         )
     if lang == "ja":
+        tail = ("確認済みの概観表に従って展開し、前章カードから自然につなげること"
+                if overview else "巻プロットと前章カードから続け、前のバッチと矛盾しないこと")
         return (
             f"これは第{full_a}〜{full_b}章計画の第 {idx}/{total} バッチです。"
-            f"第{a}〜{b}章の章カードファイルのみを出力してください（確認済みの概観表と前章カードから自然につなげること）。"
+            f"第{a}〜{b}章の章カードファイルのみを出力してください（{tail}）。"
         )
+    tail = "嚴格依已確認的單元總覽表展開，並順暢接續前一章章綱" if overview else "依卷綱與前一章章綱接續，保持與前幾批一致"
     return (
         f"這是第{full_a}～{full_b}章排綱計畫的第 {idx}/{total} 批。"
-        f"本次只需輸出第{a}～{b}章的章綱檔案（嚴格依已確認的單元總覽表展開，並順暢接續前一章章綱）。"
+        f"本次只需輸出第{a}～{b}章的章綱檔案（{tail}）。"
     )
 
 
 def _overview_only_note(lang, a, b, batch_size):
+    one_batch = (b - a + 1) <= max(1, int(batch_size))
+    if one_batch:
+        if lang == "en":
+            return (
+                f"Output ONLY the unit overview table for chapters {a}-{b} in this turn "
+                f"(one row per chapter; do NOT output individual chapter files yet). "
+                f"Once the author confirms, the studio will write the chapter card files."
+            )
+        if lang == "ja":
+            return (
+                f"このターンでは第{a}〜{b}章の単位の概観表のみを出力してください"
+                f"（1章1行。個別の章カードファイルはまだ出力しないでください）。"
+                f"作者が確認したら、ワークベンチが各章の章カードファイルを書き込みます。"
+            )
+        return (
+            f"本輪請只輸出第{a}～{b}章的單元總覽表（一章一行；先不要輸出個別章綱檔案區塊）。"
+            f"作者確認後，工作台會再寫入各章章綱檔案。"
+        )
     if lang == "en":
         return (
             f"Because chapters {a}-{b} span many chapters, output ONLY the unit overview table in this turn "
@@ -696,6 +720,52 @@ def _overview_only_note(lang, a, b, batch_size):
         f"因為第{a}～{b}章章數較多，本輪請「只輸出單元總覽表」（先不要輸出個別章綱檔案區塊）。"
         f"作者確認總覽表後，工作台會自動按每批最多 {batch_size} 章分批生成各章檔案，避免輸出被截斷。"
     )
+
+
+def _entry_type(book_dir, e):
+    fm, _ = project.split_frontmatter(project.read_text(layout.path(book_dir, e["file"])))
+    return str(fmkeys.value_en("type", fm.get("type")) or "").strip().lower()
+
+
+def _card_setting_entries(book_dir, scope):
+    """排章綱要帶進上下文的設定檔本體（角色／勢力／世界觀，含草稿）。
+
+    scope（卷綱、已確認的總覽表、前一章章綱）點到名的先帶；正式角色不到 9 位時全部帶上。
+    以前只給 entity_index 的一行摘要，模型看不到動機、弱點與首次登場，容易自己另創人物。"""
+    formal = []
+    for sub in (layout.CHARACTERS, layout.FACTIONS, layout.WORLD):
+        formal.extend(project.list_entries(book_dir, sub))
+    drafts = project.list_entries(book_dir, layout.BIBLE_DRAFTS)
+    picked, used = [], set()
+
+    def mentioned(e):
+        names = [e["name"]] + [str(a) for a in (e.get("aliases") or [])]
+        return any(n and context.name_in_text(n, scope) for n in names)
+
+    for e in formal:
+        if mentioned(e):
+            picked.append((e, False))
+            used.add(e["name"])
+    formal_names = {e["name"] for e in formal}
+    for e in drafts:
+        if e["name"] in formal_names or e["name"] in used:
+            continue          # 正式檔優先：同名的草稿不重複帶
+        if mentioned(e):
+            picked.append((e, True))
+            used.add(e["name"])
+    formal_chars = [e for e in formal if _entry_type(book_dir, e) == "character"]
+    if len(formal_chars) <= 8:
+        for e in formal_chars:
+            if e["name"] not in used:
+                picked.append((e, False))
+                used.add(e["name"])
+    return picked
+
+
+def _add_card_setting_context(pk, c, scope):
+    for e, is_draft in _card_setting_entries(c.book, scope):
+        title = ("設定草稿：%s" if is_draft else "設定：%s") % e["name"]
+        pk.add(2, title, context.body(context.read(c.book, e["file"])))
 
 
 def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=False):
@@ -734,6 +804,7 @@ def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=Fa
             if card:
                 pk.add(1, "既有的第%d章章綱" % n, context.body(card))
     scope = "\n".join(x for x in (target_vol, overview_plan, context.body(prev)) if x)
+    _add_card_setting_context(pk, c, scope)
     due_fs = context.due_foreshadow_brief(c.book, a, b)
     if due_fs:
         pk.add(1, prompts.cur()["due_fs_head"], due_fs)
@@ -753,12 +824,17 @@ def spec_chapter_cards(c, p, overview_plan="", batch_info=None, overview_only=Fa
     rule = prompts.cur()["contract_rule"]
     len_rule = _card_length_guidance(c.book)
     extra_parts = [len_rule, rule]
-    if not project.list_entries(c.book, layout.CHARACTERS):
+    formal_chars = project.list_entries(c.book, layout.CHARACTERS)
+    draft_chars = [e for e in project.list_entries(c.book, layout.BIBLE_DRAFTS)
+                   if _entry_type(c.book, e) == "character"]
+    if not formal_chars and not draft_chars:
         extra_parts.append(prompts.cur()["cards_no_bible_guard"])
+    elif not formal_chars:
+        extra_parts.append(prompts.cur()["cards_drafts_only_note"])
     if overview_only:
         extra_parts.insert(0, _overview_only_note(lang, a, b, _cards_batch_size(c, c.book, p)))
     elif batch_info:
-        extra_parts.insert(0, _batch_note(lang, a, b, *batch_info))
+        extra_parts.insert(0, _batch_note(lang, a, b, *batch_info, overview=bool(overview_plan)))
     if p.get("auto"):   # 整章自動流程或分批寫入：直接寫入，不先確認
         task = prompts.cur()["task_cards_auto"].format(a=a, b=b, note=prompts.cur()["note_line_files"].format(note=note) if note else "")
         return "寫章綱 %d～%d" % (a, b), task + "\n\n" + "\n\n".join(extra_parts), pk, False
@@ -1214,8 +1290,9 @@ def run_chapter_cards(c, p, system):
     def _with_prefix(res):
         return (prefix + res) if prefix else res
 
-    # 小範圍（單批即可完成）：沿用原本 run_spec，只有本輪確實落盤部分章綱卻漏章時才自動補排（尊重閘門跳過）
-    if len(runs) == 1 and total_ch <= batch_size:
+    # 小範圍且不先確認（整章自動流程的 auto）：沿用單批 run_spec；本輪確實落盤部分章綱卻漏章時才自動補排。
+    # 互動模式一律先總覽確認、再用每批全新的上下文寫檔（不靠多輪歷史；確認過的總覽表會明確帶進每一批）。
+    if p.get("auto") and len(runs) == 1 and total_ch <= batch_size:
         wrote_done = run_spec(c, p, spec_chapter_cards, system) or []
         wrote_cards = [x for x in wrote_done if _done_rel(x).startswith(layout.CHAPTER_CARDS + "/")]
         if total_ch <= 1 or not wrote_cards:
@@ -1246,7 +1323,10 @@ def run_chapter_cards(c, p, system):
     msgs = []
     # 階段一：互動模式下先產整段單元總覽表並請作者確認（避免總覽就爆輸出）
     if not p.get("auto"):
-        c.job.emit("log", text="共 %d 章（超過單批安全上限 %d 章），先產出單元總覽表供確認，確認後自動分批寫入。" % (total_ch, batch_size))
+        if total_ch > batch_size:
+            c.job.emit("log", text="共 %d 章（超過單批安全上限 %d 章），先產出單元總覽表供確認，確認後自動分批寫入。" % (total_ch, batch_size))
+        else:
+            c.job.emit("log", text="共 %d 章，先產出單元總覽表供確認，確認後寫入各章章綱。" % total_ch)
         label, task, pk, _ = spec_chapter_cards(c, p, overview_only=True)
         msgs, out = _call_spec_once(c, p, label + "（總覽）", task, pk, system, confirm=True)
         files, dels, report = parse_blocks(out)

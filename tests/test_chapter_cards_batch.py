@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """連續排章綱（chapter_cards）：自動分批、捲動上下文、截斷補排測試。"""
 import os
+import re
 import tempfile
 import unittest
 
-from studio import context, layout, native_files, project, prompts
+from studio import actions, context, layout, native_files, project, prompts
 
 
 class _FakeJob:
@@ -40,7 +41,8 @@ class _FakeCtx:
         return max(4000, int(self.prov.get("context_tokens", 32768)) - reserve)
 
     def call(self, msgs, max_tokens=8192, label="", stage="plan"):
-        self.calls.append({"label": label, "user": msgs[-1]["content"], "max_tokens": max_tokens})
+        self.calls.append({"label": label, "user": msgs[-1]["content"], "max_tokens": max_tokens,
+                           "roles": [m["role"] for m in msgs]})
         out, trunc = self._responder(len(self.calls), label, msgs)
         self.truncated = bool(trunc)
         return out
@@ -81,6 +83,11 @@ def _make_book(root):
 class ChapterCardsBatchTest(unittest.TestCase):
     def setUp(self):
         prompts.set_lang("zh-TW")
+
+    @staticmethod
+    def _range_from(msgs):
+        m = re.search(r"本次只需輸出第(\d+)～(\d+)章", msgs[-1]["content"])
+        return (int(m.group(1)), int(m.group(2))) if m else (None, None)
 
     def test_batch_size_adapts_to_max_output(self):
         with tempfile.TemporaryDirectory() as d:
@@ -184,6 +191,121 @@ class ChapterCardsBatchTest(unittest.TestCase):
             for n in range(1, 7):
                 _, txt = context.card_text(d, n)
                 self.assertIn("第%d章主線推進" % n, txt)
+
+    def test_interactive_small_range_uses_confirmed_overview_in_fresh_pack(self):
+        """1～8 章（單批）也要先總覽確認，再用全新的單次上下文寫檔，不靠多輪歷史。"""
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+            P = prompts.pack("zh-TW")
+
+            def responder(idx, label, msgs):
+                if idx == 1:
+                    return "OVERVIEW_TOKEN\n| 章號 | 章名 |\n| 1 | 起 |", False
+                a, b = self._range_from(msgs)
+                if a is None:
+                    return "", False
+                return "\n\n".join(_card_block(n) for n in range(a, b + 1)), False
+
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 32768, "context_tokens": 1000000},
+                         responder=responder, answers=[P["gate_option_confirm"]])
+            native_files.run_chapter_cards(c, {"from": 1, "to": 8}, "sys")
+            self.assertEqual(2, len(c.calls), [x["label"] for x in c.calls])
+            self.assertIn("（總覽）", c.calls[0]["label"])
+            self.assertNotIn("章數較多", c.calls[0]["user"])
+            self.assertEqual(["system", "user"], c.calls[1]["roles"])      # 不是多輪歷史
+            self.assertIn("OVERVIEW_TOKEN", c.calls[1]["user"])            # 已確認總覽表明確重注入
+            self.assertIn("已確認的單元總覽表", c.calls[1]["user"])
+            self.assertIn("第一卷主線事件", c.calls[1]["user"])
+            for n in range(1, 9):
+                _, txt = context.card_text(d, n)
+                self.assertIn("第%d章主線推進" % n, txt)
+
+    def test_interactive_partial_write_keeps_overview_on_retry(self):
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+            P = prompts.pack("zh-TW")
+
+            def responder(idx, label, msgs):
+                if idx == 1:
+                    return "OVERVIEW_TOKEN\n| 章號 | 章名 |\n| 1 | 起 |", False
+                a, b = self._range_from(msgs)
+                if idx == 2:
+                    return "\n\n".join(_card_block(n) for n in (1, 2)), False
+                if a is None:
+                    return "", False
+                return "\n\n".join(_card_block(n) for n in range(a, b + 1)), False
+
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 32768, "context_tokens": 1000000},
+                         responder=responder, answers=[P["gate_option_confirm"]])
+            native_files.run_chapter_cards(c, {"from": 1, "to": 8}, "sys")
+            self.assertGreaterEqual(len(c.calls), 3, [x["label"] for x in c.calls])
+            for call in c.calls[1:]:
+                self.assertIn("OVERVIEW_TOKEN", call["user"])
+            for n in range(1, 9):
+                _, txt = context.card_text(d, n)
+                self.assertIn("第%d章主線推進" % n, txt)
+
+    def test_auto_batch_prompt_does_not_claim_confirmed_overview(self):
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+
+            def responder(idx, label, msgs):
+                a, b = self._range_from(msgs)
+                if a is None:
+                    return "", False
+                return "\n\n".join(_card_block(n) for n in range(a, b + 1)), False
+
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 8192, "context_tokens": 32768}, responder=responder)
+            native_files.run_chapter_cards(c, {"from": 1, "to": 4, "auto": True, "cards_per_call": 2}, "sys")
+            self.assertEqual(2, len(c.calls))
+            for call in c.calls:
+                self.assertNotIn("已確認的單元總覽表", call["user"])
+            for n in range(1, 5):
+                _, txt = context.card_text(d, n)
+                self.assertIn("第%d章主線推進" % n, txt)
+
+    def test_card_context_injects_formal_and_draft_character_bodies(self):
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+            project.write_atomic(layout.path(d, layout.CHARACTERS, "林默.md"),
+                                 "---\ntype: character\nname: 林默\nstatus: canon\n---\n\n# 林默\n\n## 一句話\n\n記者\n\n## 動機\n\nFORMAL_CHAR_FULL_TOKEN\n")
+            project.write_atomic(layout.path(d, layout.BIBLE_DRAFTS, "蘇晴.md"),
+                                 "---\ntype: character\nname: 蘇晴\nstatus: draft\n---\n\n# 蘇晴\n\n## 一句話\n\n證人\n\n## 動機\n\nDRAFT_CHAR_FULL_TOKEN\n")
+            project.write_atomic(layout.path(d, layout.VOLUMES_SUBDIR, "vol-01.md"),
+                                 "---\nchapter_range: 1-10\n---\n# 第一卷\n\n林默遇見證人蘇晴。\n")
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 32768, "context_tokens": 1000000})
+            _label, task, pk, _ = native_files.spec_chapter_cards(c, {"from": 1, "to": 2})
+            txt, _used, _dropped = pk.build()
+            self.assertIn("FORMAL_CHAR_FULL_TOKEN", txt)
+            self.assertIn("DRAFT_CHAR_FULL_TOKEN", txt)
+            self.assertNotIn(prompts.pack("zh-TW")["cards_no_bible_guard"], task)
+            self.assertNotIn(prompts.pack("zh-TW")["cards_drafts_only_note"], task)
+
+    def test_drafts_only_uses_draft_note_not_no_bible_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+            project.write_atomic(layout.path(d, layout.BIBLE_DRAFTS, "蘇晴.md"),
+                                 "---\ntype: character\nname: 蘇晴\nstatus: draft\n---\n\n# 蘇晴\n\n## 動機\n\nDRAFT_ONLY_TOKEN\n")
+            project.write_atomic(layout.path(d, layout.VOLUMES_SUBDIR, "vol-01.md"),
+                                 "---\nchapter_range: 1-10\n---\n# 第一卷\n\n蘇晴登場。\n")
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 32768, "context_tokens": 1000000})
+            _label, task, pk, _ = native_files.spec_chapter_cards(c, {"from": 1, "to": 2})
+            txt, _used, _dropped = pk.build()
+            self.assertIn("DRAFT_ONLY_TOKEN", txt)
+            self.assertIn(prompts.pack("zh-TW")["cards_drafts_only_note"], task)
+            self.assertNotIn(prompts.pack("zh-TW")["cards_no_bible_guard"], task)
+
+    def test_no_characters_at_all_keeps_original_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            _make_book(d)
+            c = _FakeCtx(d, prov={"type": "openai", "max_output": 32768, "context_tokens": 1000000})
+            _label, task, _pk, _ = native_files.spec_chapter_cards(c, {"from": 1, "to": 2})
+            self.assertIn(prompts.pack("zh-TW")["cards_no_bible_guard"], task)
+
+    def test_form_exposes_overwrite_checkbox(self):
+        fields = {f["key"]: f for f in actions.ACTIONS["chapter_cards"]["fields"]}
+        self.assertIn("overwrite", fields)
+        self.assertEqual("checkbox", fields["overwrite"]["type"])
 
 
 if __name__ == "__main__":

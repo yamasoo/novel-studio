@@ -16,6 +16,7 @@ STALE_SUSPENSE = project.STALE_FORESHADOW_CHAPTERS     # 懸念、誤認種下�
 CHECK_DIR = os.path.join(*layout.parts(layout.STUDIO_WRITEBACK_CHECK))
 _DONE_FS = ("已回收", "廢棄")
 _DONE_CARD = ("已寫", "定稿", "完成")
+_PAYOFF_RX = re.compile(r"回收|收線|收尾|揭曉|pay\s*off|payoff|resolv|reveal|回収", re.I)
 
 
 def _ids(text, prefix):
@@ -79,8 +80,65 @@ def check(book_dir, no, revision=False, data=None):
         r = fs.get(fid)
         if not r:
             issues.append("章綱提到 %s，伏筆表沒有這一條" % fid)
-        elif r.get("status") not in _DONE_FS and _ch(r.get("last_seen")) < no:
+        elif (r.get("status") not in _DONE_FS and _ch(r.get("last_seen")) < no
+              and project.due_chapter(r.get("planned_payoff")) is not None):
+            # 只有排了「預計回收」章號、要追到回收的伏筆才要求推進；超長線／記事不算
             issues.append("章綱提到 %s，伏筆表的「最後出現」沒有推進到本章" % fid)
+
+    # 伏筆：章綱寫了要回收，表卻還沒結案（那一行提到更後面的章號，當遠期備註不算）
+    from . import foreshadow_audit as audit
+    for line in (card or "").split("\n"):
+        if not _PAYOFF_RX.search(line):
+            continue
+        fids = _ids(line, "F")
+        if not fids:
+            continue
+        rest = re.sub(r"(?<![A-Za-z0-9])[A-Z]{1,2}\d{2,}(?!\d)", " ", line)
+        if any(int(x) > no for x in re.findall(r"\d+", rest)):
+            continue
+        for fid in fids:
+            r = fs.get(fid)
+            if r and str(r.get("status") or "").strip() not in _DONE_FS and project.due_chapter(r.get("planned_payoff")) is not None:
+                issues.append("章綱寫到 %s 要回收，但伏筆表狀態還是「%s」" % (fid, r.get("status") or "空白"))
+
+    # 狀態卡的活躍伏筆 vs 伏筆表（新格式 ###、舊格式 ## 都找）
+    sc_path = layout.path(book_dir, layout.STATE_CARD)
+    sc_text = project.read_text(sc_path) if os.path.isfile(sc_path) else ""
+    af = sections.find(sc_text, "state-card", "active_foreshadowing", level=3) or sections.find(sc_text, "state-card", "active_foreshadowing", level=2) if sc_text else ""
+    for fid in _ids(af, "F"):
+        r = fs.get(fid)
+        if not r:
+            issues.append("狀態卡的活躍伏筆列了 %s，伏筆表沒有這一條" % fid)
+        elif str(r.get("status") or "").strip() in _DONE_FS:
+            issues.append("狀態卡的活躍伏筆還列著 %s，但伏筆表已經是「%s」" % (fid, r.get("status")))
+
+    # 回寫列自相矛盾：改成已回收／廢棄卻沒把「最後出現」更新到本章；或最後出現有動、狀態還停在已埋
+    for it in ((data or {}).get("foreshadow") or []) if data else []:
+        if not isinstance(it, dict):
+            continue
+        fid = str(it.get("id") or "").strip()
+        if fid not in fs:
+            continue
+        st = tables.internal("foreshadow", "status", it.get("status"))
+        ls = _ch(it.get("last_seen"))
+        if st in _DONE_FS and ls != no:
+            issues.append("%s 的狀態是「%s」，但「最後出現」沒有填本章（第%d章）" % (fid, st, no))
+        if st == "已埋" and ls == no:
+            issues.append("%s 的「最後出現」更新到本章，狀態還是「已埋」（是不是漏了推進？）" % fid)
+
+    # 不可變更事實：有效期（選填）過了要提醒；到期那一章要求 facts_check 回答（只提醒，不改檔案）
+    flines = audit.facts_lines(sc_text) if sc_text else []
+    exp = audit.expiring_facts(flines, max(no, tracking.tracked_to(book_dir)))
+    for ln, until in exp:
+        issues.append("不可變更事實已過有效期（至第%d章）：「%s」── 請改寫、刪除，或把變動寫進時間線" % (until, ln[:40]))
+    if data is not None and exp and not revision:
+        accepted_facts, f_issues = audit.validate_facts(data.get("facts_check"), [ln for ln, _u in exp], text)
+        issues.extend(f_issues)
+        for f in accepted_facts:
+            if f["status"] != "仍成立":
+                issues.append("不可變更事實「%s」這章判為「%s」：%s%s" % (
+                    f["fact"][:30], f["status"], f["grounds"] or "",
+                    ("（引文：%s）" % f["quote"]) if f["quote"] else ""))
 
     # 時間線
     tl = tables.read(book_dir, "timeline", layout.TIMELINE)["rows"]

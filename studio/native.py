@@ -10,7 +10,7 @@ import shutil
 import time
 import urllib.parse
 
-from . import lang as lang_mod, prompts, context, contract, fidelity, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
+from . import lang as lang_mod, prompts, context, contract, fidelity, foreshadow_audit, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
 from . import layout
 
 DELIM = "<<<匯報>>>"
@@ -19,7 +19,7 @@ SYSTEM = prompts.pack("zh-TW")["native_system"]   # 相容舊程式碼；實際�
 
 NATIVE_ACTIONS = {"write", "reject", "revise", "deslop", "accept", "sync_tracking", "review", "free", "reply",
                   "setup_check", "review_all", "goal_check", "review_notes", "revise_notes",
-                  "recover_continue", "illust_prompt", "visual_card", "style_design", "reader_init", "reader_reconcile", "reverse", "glossary_org", "consolidate_entry"} | set(native_files.SPECS)
+                  "recover_continue", "illust_prompt", "visual_card", "style_design", "reader_init", "reader_reconcile", "foreshadow_reconcile", "reverse", "glossary_org", "consolidate_entry"} | set(native_files.SPECS)
 
 
 class NativeError(Exception):
@@ -1310,6 +1310,24 @@ def act_reader_reconcile(c, p):
         raise NativeError(str(e))
 
 
+def act_foreshadow_reconcile(c, p):
+    """伏筆回收：拿後面的時間線與章節摘要比對，找出已經回收、推進、廢棄的伏筆（結果存成草稿）。"""
+    try:
+        packs = foreshadow_audit.recon_packs(c.book, c.budget(_out_tokens(c)))
+    except project.ProjectError as e:
+        raise NativeError(str(e))
+    results = []
+    for label, user, dropped in packs:
+        if dropped:
+            c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
+        msgs = [{"role": "system", "content": c.sys("json")}, {"role": "user", "content": user}]
+        results.append(_json_call(c, msgs, label, conv=_en))
+    try:
+        c.job.result = foreshadow_audit.apply_recon(c.book, results)
+    except project.ProjectError as e:
+        raise NativeError(str(e))
+
+
 def act_reverse(c, p):
     """從成稿反推設定：逐章抽取 → 本機累積 → 整理 → 產生四組草稿。中斷了下次從斷的地方接。"""
     out_tok = _out_tokens(c)
@@ -1410,6 +1428,7 @@ HANDLERS = {"write": act_write, "reject": act_reject, "revise": act_revise, "des
             "style_design": lambda c, p: act_style_design(c, p),
             "reader_init": lambda c, p: act_reader_init(c, p),
             "reader_reconcile": lambda c, p: act_reader_reconcile(c, p),
+            "foreshadow_reconcile": lambda c, p: act_foreshadow_reconcile(c, p),
             "reverse": lambda c, p: act_reverse(c, p),
             "glossary_org": lambda c, p: act_glossary_org(c, p),
             "consolidate_entry": lambda c, p: act_consolidate_entry(c, p)}

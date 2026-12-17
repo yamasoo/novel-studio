@@ -220,6 +220,12 @@ Copy the JSON keys exactly as written. For fields with listed options (such as p
   "foreshadow": [
     {"id": "existing ID; write new for a new foreshadowing", "content": "…", "planted_in": "Ch. N", "planned_payoff": "target payoff chapter (Ch. N) or rough volume (Vol. N); leave empty if not decided yet (chapters that merely advance or echo it do not go here)", "last_seen": "Ch. N", "status": "planted|developing|paid off|dropped", "priority": "high|medium|low"}
   ],
+  "foreshadow_check": [
+    {"id": "F001", "action": "unchanged|advance|pay off|dropped", "quote": "a fragment from this chapter's text (8-30 words, copied verbatim; may be left empty for unchanged)", "grounds": "one sentence of reasoning"}
+  ],
+  "facts_check": [
+    {"fact": "the due immutable fact, copied as written", "status": "still holds|changed|expired", "quote": "a fragment from this chapter's text (8-30 words, copied verbatim; may be left empty for still holds)", "grounds": "one sentence of reasoning"}
+  ],
   "timeline": [
     {"id": "existing ID; write new for a new event", "story_time": "…", "what_really_happened": "the author's truth: …", "reader_knows_now": "…", "revealed_in": "Ch. N, or not revealed", "related_characters": "…"}
   ],
@@ -240,7 +246,9 @@ Copy the JSON keys exactly as written. For fields with listed options (such as p
 Rules:
 - state_card is the "now" snapshot after this chapter ends; give all six snapshot fields in full (the snapshot is rewritten whole) and drop anything outdated. Do not return long_term_constraints: the immutable facts section is maintained by the author and preserved as-is.
 - characters lists only characters who appear or change in this chapter; known_secrets holds only what the character already knows inside the story.
-- foreshadow and timeline list only rows that are new or changed in this chapter; keep the existing ID for existing rows.
+- foreshadow and timeline list only rows that are new or changed in this chapter; keep the existing ID for existing rows. Record the advance, pay off or drop of an existing foreshadowing item in foreshadow_check instead of repeating it in foreshadow (foreshadow lists only new rows, or rows whose content, planned payoff, priority or other fields change).
+- foreshadow_check: answer every item in the "foreshadowing to answer" list above, once each. action must be one of unchanged, advance, pay off, dropped; advance, pay off or dropped needs quote (this chapter's text, copied verbatim) and grounds, and the studio checks that quote appears in the chapter text; unchanged needs no quote.
+- facts_check: answer every item in the "due immutable facts" list above, once each; status must be one of still holds, changed, expired; changed or expired needs quote (this chapter's text) and grounds. Immutable facts are maintained by the author; do not change them.
 - reader is the reader-knowledge ledger: record as question what makes the reader start waiting for an answer, as misbelief what the reader comes to believe wrongly, and as known key information the reader newly learns that will affect later reading; when this chapter reveals or clarifies an old question or misbelief, fill resolved_in using the original ID. If you are not sure of the author's truth, leave it empty; do not invent an answer.
 - relations is the character-relationship table: list only relationships that CHANGED in this chapter or were established clearly for the first time; do not rewrite unchanged ones (the "character relationships" above are the currently valid ones; compare against them). One direction per row: A toward B and B toward A are separate rows, and if only one side changes write only that side. Use the formal names from the character files. Fields whose relationship and attitude did not change may be left empty. The studio marks the old relationship with an end chapter and opens a new row itself; do not rewrite the whole table.
 - Write only what really happens in the chapter text; do not write what the chapter card planned but the text did not deliver.""",
@@ -557,6 +565,23 @@ Write every free-text value in English.""",
     "rl_recon_claude": "Read {rel}, tracking/timeline.md and the chapter summaries in tracking/summaries/ (with Read; if there are many summaries, start from each suspense item's 種下章 and read onward). This book has been written up to chapter {n}. The reader-knowledge ledger was converted from the timeline, so it only records what the reader did not know at the time, not which later chapter reveals it. For each suspense or misbelief whose 回收章 is empty, decide whether it has been revealed by chapter {n}.\n{rules}\n\n{schema}\n\nDo not modify any file. Your last reply must contain only the JSON, with no explanation or code fences.",
     "rl_tl_line": "- {id} ({ch}) the reader knows: {text}",
     "rl_sum_line": "Chapter {n}: {text}",
+    # Foreshadow payoff audit (foreshadow_audit.py)
+    "fs_recon_schema": """Output a single JSON object only (foreshadowing items that did not change need not be listed):
+{"changes": [
+  {"id": "F027", "action": "pay off|dropped",
+   "chapter": "Ch. N (the chapter in which it is paid off or dropped; cannot be later than the chapter written so far)",
+   "content": "optional: content to rewrite along the way",
+   "grounds": "one sentence giving the grounds (which chapter's summary or timeline row)"}
+]}
+Write every free-text value in English.""",
+    "fs_recon_rules": """Rules:
+- "Foreshadowing to judge" above are the threads the author gave a planned payoff chapter — they are meant to be paid off.
+- pay off: a later chapter summary or timeline row states that this foreshadowing has been fulfilled (not merely mentioned again — the promised thing actually happens); chapter is the chapter where it is fulfilled, not the planting chapter.
+- dropped: later events make payoff impossible, or the author has clearly abandoned it; do not use "it has not appeared for a long time" as the grounds.
+- Advancing, mentioning or getting close does not count as a payoff — do not list it.
+- Judge only from the material provided; if you cannot tell, do not list it. It is better to miss one than to mark something not yet fulfilled as paid off.""",
+    "fs_recon_task": "This book has been written up to chapter {n}. For each item in \"Foreshadowing to judge\" above, decide whether it has been paid off or should be marked dropped by chapter {n}.\n{rules}\n\n{schema}",
+    "fs_recon_claude": "Read {rel}, tracking/timeline.md, the chapter summaries in tracking/summaries/ and the chapter text where needed (with Read; if there are many summaries, start from each foreshadowing item's planting chapter and read onward). This book has been written up to chapter {n}. For each item in \"Foreshadowing to judge\", decide whether it has been paid off or should be marked dropped by chapter {n}.\n{rules}\n\n{schema}\n\nDo not modify any file. Your last reply must contain only the JSON, with no explanation or code fences.",
     # Revision from review notes (revision.py)
     "rv_note_line": "- [{sev} | {cat}] {issue}{where}\n  Fix: {fix}",
     "rv_note_where": "\n  Where: \"{quote}\"",

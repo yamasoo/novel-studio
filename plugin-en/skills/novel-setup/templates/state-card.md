@@ -9,6 +9,7 @@ updated_through:
 
 ## Immutable facts
 <!-- Settled setting and rules that hold through the whole book or this volume and must not be rewritten by AI; add or remove only with the author's explicit consent -->
+<!-- For a fact that stops holding later, end the line with "(through ch. N)": it holds through chapter N, and from chapter N+1 the studio reminds you to rewrite it, delete it, or move it to the timeline -->
 -
 
 ## Chapter snapshot

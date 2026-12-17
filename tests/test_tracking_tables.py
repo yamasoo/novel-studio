@@ -139,12 +139,13 @@ class TrackingTablesTest(unittest.TestCase):
                 with open(layout.path(book, layout.TIMELINE), "w", encoding="utf-8", newline="\n") as f:
                     f.write(tl_table())
                 log = tracking.apply_writeback(book, 22, "回收", 2000, json.loads(json.dumps(data, ensure_ascii=False)))
-                res.append((log[1:3], open(layout.path(book, layout.FORESHADOWING), encoding="utf-8").read(),
+                res.append((log, open(layout.path(book, layout.FORESHADOWING), encoding="utf-8").read(),
                             open(layout.path(book, layout.TIMELINE), encoding="utf-8").read()))
             finally:
                 shutil.rmtree(tmp)
-        self.assertEqual(res[0], res[1])
-        self.assertEqual(["伏筆（新增 1、更新 1）", "時間線（新增 1、更新 1）"], res[0][0])
+        self.assertEqual(res[0][1:], res[1][1:])
+        for want in ("伏筆（新增 1、更新 1）", "時間線（新增 1、更新 1）"):
+            self.assertIn(want, res[0][0])
 
     def test_scenario_reaches_the_filtered_paths(self):
         """確認測試資料真的走到篩選路徑（不是整份帶）。"""

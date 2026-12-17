@@ -73,6 +73,7 @@ READER_KNOWLEDGE = TRACKING + "/reader-knowledge.md"
 RELATIONS = TRACKING + "/relations.md"
 READER_KNOWLEDGE_DRAFT = TRACKING + "/reader-knowledge.draft.md"
 RELATIONS_DRAFT = TRACKING + "/relations.draft.md"
+FORESHADOWING_DRAFT = TRACKING + "/foreshadowing.draft.md"
 
 # ---------------------------------------------------------------------------
 # 候選

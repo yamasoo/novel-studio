@@ -11,13 +11,14 @@
 推不出來的欄位寫「（正文未明確）」或「待補」，不編造。
 """
 import difflib
+import hashlib
 import json
 import os
 import re
 import shutil
 import time
 
-from . import context, enums, project, prompts, tracking
+from . import context, enums, foreshadow_audit, project, prompts, tracking
 from . import fmkeys, layout, sections
 from . import lang as lang_mod
 from . import tables
@@ -148,6 +149,18 @@ def chapters(book_dir):
         out.append({"no": no, "title": project.chapter_title(f, text), "file": layout.MANUSCRIPT + "/" + f,
                     "chars": project.count_chars(context.body(text))})
     return out
+
+
+def official_tracking(book_dir):
+    """這本書已經有的正式追蹤（決定反推要出草稿，還是只做核對）。空範本不算。"""
+    return {
+        "fs": tables.read(book_dir, "foreshadow", layout.FORESHADOWING)["rows"],
+        "timeline": tables.read(book_dir, "timeline", layout.TIMELINE)["rows"],
+        "reader": tables.read(book_dir, "reader", tracking.RP_FILE)["rows"],
+        "state": tracking.tracked_to(book_dir) > 0,
+        "summaries": bool(project._scan_dir(layout.path(book_dir, layout.SUMMARIES))),
+        "char_states": bool(project.list_entries(book_dir, layout.CHARACTER_STATES)),
+    }
 
 
 def state(book_dir):
@@ -669,6 +682,7 @@ def run(book_dir, call, log, upto=None, should_stop=lambda: False, budget=32768,
     titles = {c["no"]: c["title"] for c in chs}
     st = _load(_p(book_dir, "state.json"), {})
     acc = load_acc(book_dir)
+    official = official_tracking(book_dir)     # 有正式表的追蹤，反推不再出草稿（伏筆改成核對）
     done = {int(k) for k in (acc.get("summaries") or {})}
     batches = plan_batches(book_dir, upto, budget, out_reserve, start=(max(done) + 1) if done else 1)
     if batches:
@@ -707,6 +721,25 @@ def run(book_dir, call, log, upto=None, should_stop=lambda: False, budget=32768,
             arcs.append(dict(d, start=a, end=b))
         book = step("book", "整理故事核心、全書大綱與卷綱", book_prompt(acc, arcs, title))
         sc = step("state", "整理狀態卡", state_prompt(acc, last))
+        # 已有正式伏筆表：不產反推草稿，改拿正式表對這次反推的摘要／時間線核對（結果寫進 tracking/foreshadowing.draft.md）
+        fs_report = None
+        if official["fs"]:
+            try:
+                packs = foreshadow_audit.recon_packs(book_dir, budget, upto=last, summaries=acc.get("summaries") or {},
+                                                     timeline=acc.get("events") or [])
+            except project.ProjectError as e:
+                packs, fs_report = None, "**伏筆核對**：%s" % e
+            if packs is not None:
+                h = hashlib.sha1(json.dumps(official["fs"], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+                fs_results = []
+                for i, (lb, pr, dropped) in enumerate(packs):
+                    if dropped:
+                        log("伏筆核對：上下文超出長度，略過：%s" % "、".join(dropped))
+                    fs_results.append(step("fs_recon_%d_%s" % (i, h), lb, pr) or {})
+                try:
+                    fs_report = foreshadow_audit.apply_recon(book_dir, fs_results, upto=last)
+                except project.ProjectError as e:
+                    fs_report = "**伏筆核對**：%s" % e
     except StopIteration:
         return None
 
@@ -721,7 +754,8 @@ def run(book_dir, call, log, upto=None, should_stop=lambda: False, budget=32768,
         name, text, stext = render_character(ch, acc, label)
         core.append(name)
         _write_draft(book_dir, layout.entry(layout.CHARACTERS, _fname(name)), text)
-        _write_draft(book_dir, layout.entry(layout.CHARACTER_STATES, _fname(name)), stext)
+        if not official["char_states"]:
+            _write_draft(book_dir, layout.entry(layout.CHARACTER_STATES, _fname(name)), stext)
     for w in (world or {}).get("world") or []:
         if isinstance(w, dict):
             n, t = render_world(w)
@@ -738,32 +772,45 @@ def run(book_dir, call, log, upto=None, should_stop=lambda: False, budget=32768,
     for k, card in (acc.get("cards") or {}).items():
         no = int(k)
         _write_draft(book_dir, layout.CHAPTER_CARDS + "/" + layout.chapter_md(no), render_card(no, card, vols, []))
-        _write_draft(book_dir, layout.SUMMARIES + "/" + layout.chapter_md(no),
-                     render_summary(no, card.get("title", ""), chinfo.get(no, {}).get("chars", 0), acc["summaries"][k]))
+        if not official["summaries"]:
+            _write_draft(book_dir, layout.SUMMARIES + "/" + layout.chapter_md(no),
+                         render_summary(no, card.get("title", ""), chinfo.get(no, {}).get("chars", 0), acc["summaries"][k]))
     fs, tl, rows = render_tables(acc, label, set(core))
-    _write_draft(book_dir, layout.FORESHADOWING, fs)
-    _write_draft(book_dir, layout.TIMELINE, tl)
+    if not official["fs"]:
+        _write_draft(book_dir, layout.FORESHADOWING, fs)
+    if not official["timeline"]:
+        _write_draft(book_dir, layout.TIMELINE, tl)
     # 名詞：細分類、主題檔、重要條目獨立、勢力合併，名詞表留作索引
     from . import glossary_org
     try:
         org = glossary_org.organize(book_dir, rows, call, lambda rel, t: _write_draft(book_dir, rel, t), log=log, step=step)
     except StopIteration:
         return None
-    tracking.write_reader_table(_p(book_dir, layout.REVERSE_DRAFTS, *layout.parts(layout.READER_KNOWLEDGE)), acc.get("reader") or [], label, keep_ids=True)
+    if not official["reader"]:
+        tracking.write_reader_table(_p(book_dir, layout.REVERSE_DRAFTS, *layout.parts(layout.READER_KNOWLEDGE)), acc.get("reader") or [], label, keep_ids=True)
     stc = "---\ntype: state-card\nupdated_through: %s\n---\n\n# 狀態卡\n" % fmkeys.ch_value(label)
     for i, (k, head) in enumerate(tracking.STATE_KEYS, 1):
         items = (sc or {}).get(k) or []
         items = items if isinstance(items, list) else [items]
         stc += "\n## %d. %s\n%s\n" % (i, head, "\n".join("- " + _clean(x) for x in items if _clean(x)) or "- " + unknown())
-    _write_draft(book_dir, layout.STATE_CARD, stc)
+    if not official["state"]:
+        _write_draft(book_dir, layout.STATE_CARD, stc)
     st["done"] = time.time()
     _save(_p(book_dir, "state.json"), st)
     g = draft_groups(book_dir)
+    skipped = [name for key, name in (("fs", "伏筆表"), ("timeline", "時間線"), ("reader", "讀者認知"),
+                                      ("state", "狀態卡"), ("summaries", "章節摘要"), ("char_states", "角色狀態"))
+               if official.get(key)]
+    tail = ""
+    if skipped:
+        tail += "已有正式追蹤，不再產反推草稿：%s。\n" % "、".join(skipped)
+    if fs_report:
+        tail += fs_report + "\n"
     return ("**從正文建立設定完成**（第1～%d章）\n\n草稿：設定 %d 份、大綱 %d 份、章綱 %d 份、追蹤 %d 份。\n"
-            "人物 %d 位（建角色檔 %d 位，其餘列進名詞表）、名詞 %d 個、伏筆 %d 條、時間線 %d 條、讀者認知 %d 條。\n%s\n\n"
+            "人物 %d 位（建角色檔 %d 位，其餘列進名詞表）、名詞 %d 個、伏筆 %d 條、時間線 %d 條、讀者認知 %d 條。\n%s\n%s\n"
             "請到這一頁（設定集右上角「從正文建立設定」）逐組核對後按「採用」。推不出來的欄位標成「（正文未明確）」或「待補」。" % (
                 last, len(g["bible"]), len(g["outline"]), len(g["cards"]), len(g["tracking"]), len(acc.get("chars") or {}), len(core),
-                len(acc.get("terms") or {}), len(acc.get("fs") or []), len(acc.get("events") or []), len(acc.get("reader") or []), org))
+                len(acc.get("terms") or {}), len(acc.get("fs") or []), len(acc.get("events") or []), len(acc.get("reader") or []), org, tail))
 
 
 # ---------------------------------------------------------------------------

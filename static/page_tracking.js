@@ -292,8 +292,45 @@
 
     if (t === "foreshadow") {
       const rows = d.foreshadow.rows;
+      const fd = d.foreshadow_draft;
+      const parts = [];
+      const fsTable = (x, id) => tableNode(id, x.columns, x.rows, {
+        rowClass: (r) => (["已回收", "廢棄"].includes(r.status) ? "dim done" : ""),
+        cell: (r, c) => (c.key === "status" ? statusBadgeNode(r.status) : r[c.key]),
+      });
+      if (fd && fd.rows.length) {
+        const adoptBtn = h("button", { class: "sm primary", id: "fs-adopt" }, "採用草稿");
+        const discardBtn = h("button", { class: "sm danger", id: "fs-discard" }, "捨棄");
+        parts.push(FE.section(`草稿（${fd.rows.length} 列，尚未生效）`, {
+          color: "warn", id: "ns-trk-fs-draft",
+          badge: h("span", { class: "row", style: "gap:6px" },
+            adoptBtn,
+            h("button", { class: "sm", onclick: () => openCharState(LAYOUT.FORESHADOWING_DRAFT) }, "編輯草稿"),
+            discardBtn),
+        },
+          h("div", { class: "muted small" },
+            "AI 比對的結果（拿後面的時間線與章節摘要逐條看還沒回收的伏筆；比對的逐條理由在草稿最後，按「編輯草稿」可以看）。請檢查引文與章號；採用後會取代現在的伏筆總表（舊的會先備份）。"),
+          fsTable(fd, "fs-draft")));
+        after.push(() => {
+          adoptBtn.onclick = async () => {
+            if (!(await FE.confirm("採用這份草稿？伏筆總表會換成草稿的內容（舊的會先備份）。"))) return;
+            try {
+              await FE.api(B("/tracking/foreshadow/adopt"), { method: "POST", signal });
+              FE.toast("已採用伏筆總表");
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          };
+          discardBtn.onclick = async () => {
+            if (!(await FE.confirm("捨棄這份草稿？（會移到 .studio/backup）"))) return;
+            try {
+              await FE.api(B("/tracking/foreshadow/discard"), { method: "POST", signal });
+              FE.route();
+            } catch (e) { FE.fail(e); }
+          };
+        });
+      }
       if (!rows.length) {
-        body = h("div", { class: "card empty" }, h("div", { class: "big" }, "⟲"), "還沒有伏筆紀錄。寫完章節後 Claude 會自動登記。");
+        parts.push(h("div", { class: "card empty" }, h("div", { class: "big" }, "⟲"), "還沒有伏筆紀錄。寫完章節後 Claude 會自動登記。"));
       } else {
         const hideBox = h("input", { type: "checkbox", id: "hide-done", checked: true });
         const fsOps = (r) => {
@@ -333,22 +370,29 @@
           cell: (r, x) => (x.key === "status" ? statusBadgeNode(r.status)
             : x.key === "__ops" ? fsOps(r) : r[x.key]),
         });
-        body = FE.section("伏筆", {
+        parts.push(FE.section("伏筆", {
           color: "warn", id: "ns-trk-fs",
-          badge: h("span", { class: "badge" }, String(rows.length)),
+          badge: h("span", { class: "row", style: "gap:6px" },
+            h("span", { class: "badge" }, String(rows.length)),
+            h("button", {
+              class: "sm",
+              onclick: () => Panel.run("foreshadow_reconcile", {}),
+              title: "拿後面的時間線與章節摘要逐條比對還沒回收的伏筆，結果存成草稿（按「採用草稿」才會生效）",
+            }, "比對回收")),
         },
           h("div", { class: "row" },
             h("label", { class: "cb", style: "margin:0" }, hideBox, " 隱藏已回收／廢棄"),
             h("span", { class: "grow" }),
             h("span", { class: "muted small" },
               `黃底：重要度中以上、超過 ${d.stale_foreshadow} 章沒出現，或已過預計回收章（「預計回收」要寫成「第N章」才算；「起推進」「呼應」不算）`)),
-          table);
+          table));
         after.push(() => {
           const apply = () => table.querySelectorAll("tr.done").forEach((tr) => { tr.style.display = hideBox.checked ? "none" : ""; });
           hideBox.onchange = apply;
           apply();
         });
       }
+      body = parts.length === 1 ? parts[0] : h("div", {}, parts);
     } else if (t === "timeline") {
       const rows = d.timeline.rows;
       body = rows.length

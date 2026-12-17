@@ -211,6 +211,14 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
     if note:
         log.append(note)
 
+    # 伏筆候選在回寫前先算（寫完後狀態已變，名單會不同）；核對引文用本章正文
+    from . import foreshadow_audit as _fsa
+    from . import context as _ctx
+    _fs_rows0 = _fsa.rows(book_dir)
+    _fs_cands = _fsa.candidate_ids(_fs_rows0, no, _fsa.card_text(book_dir, no))
+    _fs_known = {str(r.get("id") or "") for r in _fs_rows0}
+    _chapter_text = _ctx.body(_ctx.chapter_text(book_dir, no, (layout.MANUSCRIPT,))[1] or "")
+
     # 1. 章節摘要
     s = data.get("summary") or {}
     body = "---\ntype: chapter-summary\nchapter: %d\ntitle: %s\nlength: %d\n---\n\n# %s\n" % (
@@ -242,6 +250,15 @@ def apply_writeback(book_dir, no, title, chars, data, revision=False):
         log.append("伏筆（新增 %d、更新 %d）" % (a, u))
     else:
         _touch_updated(layout.path(book_dir, layout.FORESHADOWING), label)
+
+    # 3.5 伏筆候選核對（foreshadow_check）：候選都要答、引文要在正文裡，通過才寫回
+    accepted, fs_issues = _fsa.validate_checks(data.get("foreshadow_check"), _fs_cands, _chapter_text, known_ids=_fs_known)
+    items = _fsa.applied_items(accepted, no)
+    if items:
+        upsert_table(layout.path(book_dir, layout.FORESHADOWING), "foreshadow", items, "F", "伏筆總表", "伏筆總表", label, lang)
+        log.append("伏筆核對（推進／回收／廢棄 %d 條）" % len(items))
+    for m in fs_issues:
+        log.append("伏筆核對：" + m)
 
     # 4. 時間線
     tl = data.get("timeline") or []
@@ -438,6 +455,35 @@ def discard_reader_draft(book_dir):
     src = os.path.join(book_dir, *RP_DRAFT.split("/"))
     if os.path.isfile(src):
         backup(book_dir, src, "讀者認知草稿")
+        os.remove(src)
+
+
+FS_DRAFT = layout.FORESHADOWING_DRAFT
+FS_RECON_HEAD = "## 回收比對紀錄"
+
+
+def adopt_foreshadow_draft(book_dir):
+    """採用伏筆草稿：舊的總表先備份，草稿改名成正式檔，拿掉草稿標記與比對紀錄。"""
+    src = os.path.join(book_dir, *FS_DRAFT.split("/"))
+    dst = os.path.join(book_dir, *layout.FORESHADOWING.split("/"))
+    if not os.path.isfile(src):
+        raise project.ProjectError("沒有伏筆草稿")
+    if os.path.isfile(dst):
+        backup(book_dir, dst, "伏筆總表")
+    text = project.read_text(src)
+    text = re.sub(r"(?m)^(?:status|狀態): (?:draft|草稿)\n", "", text, count=1)
+    text = text.replace("（草稿：確認後按「採用」）", "", 1)
+    if "\n" + FS_RECON_HEAD in text:
+        text = text.split("\n" + FS_RECON_HEAD, 1)[0].rstrip() + "\n"
+    _write(dst, text)
+    os.remove(src)
+    return layout.FORESHADOWING
+
+
+def discard_foreshadow_draft(book_dir):
+    src = os.path.join(book_dir, *FS_DRAFT.split("/"))
+    if os.path.isfile(src):
+        backup(book_dir, src, "伏筆總表草稿")
         os.remove(src)
 
 

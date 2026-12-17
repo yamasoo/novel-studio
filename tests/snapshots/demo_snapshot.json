@@ -1713,6 +1713,11 @@
        "type": "select"
       },
       {
+       "key": "overwrite",
+       "label": "重產既有章綱（覆蓋範圍內已存在的章綱）",
+       "type": "checkbox"
+      },
+      {
        "key": "note",
        "label": "補充要求（選填）",
        "type": "textarea"

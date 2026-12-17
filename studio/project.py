@@ -258,6 +258,20 @@ def is_book(path):
     return os.path.isfile(os.path.join(path, "CLAUDE.md"))
 
 
+def half_open_book(path):
+    """開書開到一半的書（有 book.json、還沒有 CLAUDE.md，也不是要轉換的舊格式）。
+    書架要讓它看得到、點得進去繼續開書；同名再開時也可以接續同一個資料夾。"""
+    if not os.path.isdir(path) or is_book(path):
+        return False
+    from . import bookmeta, migrate
+    if not bookmeta.exists(path):
+        return False
+    try:
+        return not migrate.needs_migration(path)
+    except Exception:
+        return False
+
+
 _CACHE_LOCK = threading.Lock()
 _INFO_CACHE = None
 _CACHE_VERSION = 2          # 書架統計的算法一改就 +1，舊快取自動失效
@@ -328,6 +342,9 @@ def list_books(library):
             if not os.path.isdir(d) or name.startswith(".") or name == layout.SHARED:
                 continue
             info = {"id": name, "name": name, "is_book": is_book(d)}
+            if not info["is_book"] and half_open_book(d):
+                info["is_book"] = True          # 書架看得到；點進去是「繼續開書訪談」
+                info["incomplete"] = True
             from . import migrate
             if info["is_book"]:
                 try:
@@ -398,9 +415,25 @@ def create_book(library, name):
     if os.path.exists(d):
         raise ProjectError("已經有同名資料夾")
     os.makedirs(d)
-    from . import bookmeta
-    bookmeta.write(d)      # 書名、格式版本、建立日期；語言等作者選了再寫（沒寫時照舊看故事核心）
+    try:
+        from . import bookmeta
+        bookmeta.write(d)      # 書名、格式版本、建立日期；語言等作者選了再寫（沒寫時照舊看故事核心）
+    except Exception:
+        # 目錄是這次剛建的：寫入失敗就收回，不要留下書架看不到的空殼
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+        raise
     return d
+
+
+def resumable_book_dir(library, name):
+    """上次開書中斷留下的半成品目錄（有 book.json、沒有 CLAUDE.md）。
+    是這種目錄才回傳路徑，讓同名的「開新書」可以接續，不必手動刪資料夾。"""
+    name = (name or "").strip()
+    if not name or re.search(r'[\\/:*?"<>|]', name):
+        return None
+    d = os.path.join(library, name)
+    return d if half_open_book(d) else None
 
 
 # ---------------------------------------------------------------------------

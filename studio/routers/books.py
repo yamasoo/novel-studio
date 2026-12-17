@@ -113,11 +113,21 @@ async def new_book(req: Request):
     if mode == "skeleton" and prov.get("type") == "claude_code":
         raise HTTPException(400, "用骨架直接開書要走 API 的執行者（Claude Code 不行），請先切換執行者。")
     os.makedirs(lib, exist_ok=True)
-    d = _APP.wrap(lambda: project.create_book(lib, body.get("name", "")))
+    resumed = False
+    try:
+        d = project.create_book(lib, body.get("name", ""))
+    except project.ProjectError as e:
+        d = project.resumable_book_dir(lib, body.get("name", ""))
+        if not d:
+            raise HTTPException(400, str(e))
+        resumed = True
+        _APP._guard_book(os.path.basename(d))     # 上一輪的開書任務還在跑就不要重開
     name = os.path.basename(d)
-    lang_mod.set_book_lang(d, body.get("lang"))   # 先記下這本書的語言，開書訪談的指令與之後的所有提示詞才會用對的語言
-    if mode == "skeleton":            # 先把空白範本建好，之後套用骨架時才有檔案可備份、覆寫
-        _APP.wrap(lambda: native_files.ensure_skeleton(d, _APP.PLUGIN_DIR))
+    if not resumed or body.get("lang"):
+        lang_mod.set_book_lang(d, body.get("lang"))   # 先記下這本書的語言，開書訪談的指令與之後的所有提示詞才會用對的語言
+    # 一建立就把資料夾與空白範本補齊（CLAUDE.md 仍由開書訪談產生）；訪談中途取消時
+    # 書架會把它當成未完成的書顯示，同名再開也能接續同一個資料夾，不必手動刪除。
+    _APP.wrap(lambda: native_files.ensure_skeleton(d, _APP.PLUGIN_DIR))
     seeded = []
     if ref:                          # 參考書（P6）：把它的風格指標與章節結構補進新書，全程不呼叫模型
         try:

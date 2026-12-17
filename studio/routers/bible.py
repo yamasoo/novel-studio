@@ -67,6 +67,7 @@ def book_tracking(book_id: str):
     ov = project.overview(d)
     return {
         "foreshadow": tables.read(d, "foreshadow", layout.FORESHADOWING),
+        "foreshadow_draft": tables.read(d, "foreshadow", layout.FORESHADOWING_DRAFT),
         "timeline": tables.read(d, "timeline", layout.TIMELINE),
         "glossary": tables.read(d, "glossary", layout.GLOSSARY),
         "reader": tables.read(d, "reader", tracking.RP_FILE),
@@ -142,6 +143,18 @@ def reader_draft_op(book_id: str, op: str):
         return {"ok": True, "file": rel}
     if op == "discard":
         tracking.discard_reader_draft(d)
+        return {"ok": True}
+    raise HTTPException(404, "不支援的操作")
+
+
+def foreshadow_draft_op(book_id: str, op: str):
+    d = _APP.book_dir(book_id)
+    if op == "adopt":
+        rel = _APP.wrap(lambda: tracking.adopt_foreshadow_draft(d))
+        tracking.git_commit(d, "採用伏筆總表")
+        return {"ok": True, "file": rel}
+    if op == "discard":
+        tracking.discard_foreshadow_draft(d)
         return {"ok": True}
     raise HTTPException(404, "不支援的操作")
 
@@ -264,6 +277,7 @@ def build_relations_router(appmod):
     _bind(appmod)
     router = APIRouter()
     router.post("/api/books/{book_id}/tracking/reader/{op}")(reader_draft_op)
+    router.post("/api/books/{book_id}/tracking/foreshadow/{op}")(foreshadow_draft_op)
     router.post("/api/books/{book_id}/tracking/relations/{op}")(relations_op)
     return router
 

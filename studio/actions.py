@@ -131,6 +131,7 @@ ACTIONS = {
     "style_design": {"group": "專案", "label": "設計文風", "hidden": True, "fields": []},
     "reader_init": {"group": "專案", "label": "從時間線建立讀者認知", "hidden": True, "fields": []},
     "reader_reconcile": {"group": "專案", "label": "比對讀者認知回收", "hidden": True, "fields": []},
+    "foreshadow_reconcile": {"group": "專案", "label": "比對伏筆回收", "hidden": True, "fields": []},
     "reverse": {"group": "專案", "label": "從正文建立設定", "hidden": True, "fields": []},
     "glossary_org": {"group": "專案", "label": "整理名詞表進設定集", "hidden": True, "fields": []},
     "consolidate_entry": {"group": "專案", "label": "AI 整併重複段落", "hidden": True, "fields": []},
@@ -268,6 +269,8 @@ def build(action, p, book_name, lang="zh-TW"):
         return ("從時間線建立讀者認知", "（由工作台組裝）")
     if action == "reader_reconcile":
         return ("比對讀者認知回收", "（由工作台組裝）")
+    if action == "foreshadow_reconcile":
+        return ("比對伏筆回收", "（由工作台組裝）")
     if action == "glossary_org":
         return ("整理名詞表進設定集", "（由工作台組裝）")
     if action == "consolidate_entry":

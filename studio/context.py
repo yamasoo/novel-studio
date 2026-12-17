@@ -630,6 +630,16 @@ def for_writeback(book_dir, no, text, budget):
     pk.add(3, "名詞表（已登記的不用再列為新增物）", body(read(book_dir, layout.GLOSSARY)))
     names = [e["name"] for e in project.list_entries(book_dir, layout.CHARACTERS)]
     pk.add(3, "已建檔的角色", "、".join(names))
+    # 必答清單（小名單，成本封頂）：候選伏筆與到期的不可變更事實
+    from . import foreshadow_audit as _fsa
+    cand = _fsa.candidates(book_dir, no)
+    if cand:
+        ks = tables.file_keys(tables.read(book_dir, "foreshadow", layout.FORESHADOWING))
+        pk.add(0, "本章必答伏筆（每一條都要在 foreshadow_check 回答；未動可留空 quote，推進／回收／廢棄要附本章正文原文 quote）",
+               tables.md("foreshadow", ks, cand))
+    due = [ln for ln, _u in _fsa.expiring_facts(_fsa.facts_lines(read(book_dir, layout.STATE_CARD)), no)]
+    if due:
+        pk.add(0, "到期的不可變更事實（每一條都要在 facts_check 回答 仍成立／已變／已失效；已變或已失效要附本章正文原文 quote）", "\n".join("- " + x for x in due))
     return pk.build()
 
 

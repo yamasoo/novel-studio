@@ -4,7 +4,7 @@
   "logs": [
    "整理第3章的追蹤資料：有認不得的選項值，照原樣寫入：重要度=very important"
   ],
-  "result": "**第3章《The Toll-house》追蹤已回寫**：章節摘要、狀態卡、伏筆（新增 1、更新 1）、時間線（新增 1、更新 0）、讀者認知（新增 1、更新 0）、角色狀態（Mara）、角色關係（新增 1、變更 0）、名詞表（Toll-house、Toll-keeper）、章綱狀態→已寫\n\nUpdated the foreshadowing.\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 章節摘要有 4 段空白\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
+  "result": "**第3章《The Toll-house》追蹤已回寫**：章節摘要、狀態卡、伏筆（新增 1、更新 1）、伏筆核對：候選伏筆沒有回答（foreshadow_check 漏了）：F002、F001、F004、F003、時間線（新增 1、更新 0）、讀者認知（新增 1、更新 0）、角色狀態（Mara）、角色關係（新增 1、變更 0）、名詞表（Toll-house、Toll-keeper）、章綱狀態→已寫\n\nUpdated the foreshadowing.\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 章節摘要有 4 段空白\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
  },
  "en_files": {
   "bible/characters/Hob.md": "---\ntype: character\nname: Hob\naliases: [the lantern]\nrole: main-supporting\nfirst_appearance: 1\nstatus: canon\n---\n\n# Hob\n\n## One line\nA battered brass lantern with a dry voice and a long memory for roads.\n\n## Outer\n- Age / status: older than the Guild, by his own account\n- Distinguishing looks: dented brass, a cracked left pane, a handle worn smooth\n\n## Inner\n- Wants: to see the Lantern Road walked again\n- Fears: the light going cold for good\n- Flaw: tells the truth in small pieces, and only when asked\n- Bottom line: will not light a road for someone who lies to him\n- Secret: he remembers who first carried him down the road, and has not said\n\n## Voice card\n- Habitual sentence patterns: understatement, short declaratives\n- Catchphrase: \"Noted.\"\n- Reaction when pushed: goes quiet; the glass fogs\n- Speaks to everyone as if they were slightly late\n\n## Relationships\n- Wren Alder: reluctant trust that grows\n- Master Orrin Vale: carried him once; Hob has not said how that ended\n\n## Character arc\nFrom a lantern that answers questions to one that volunteers the truth.\n",
@@ -33,7 +33,7 @@
   "logs": [
    "整理第3章的追蹤資料：輸出的文字語言不對（5／5 段不是這本書的語言），請模型重寫一次……"
   ],
-  "result": "**第3章《The Toll-house》追蹤已回寫**：章節摘要、章綱狀態→已寫\n\nSecond try in English.\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 狀態卡沒有更新到本章\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
+  "result": "**第3章《The Toll-house》追蹤已回寫**：章節摘要、伏筆核對：候選伏筆沒有回答（foreshadow_check 漏了）：F002、F001、F004、F003、章綱狀態→已寫\n\nSecond try in English.\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 狀態卡沒有更新到本章\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
  },
  "en_retry_summary": {
   "tracking/summaries/ch-0001.md": "---\ntype: chapter-summary\nchapter: 1\ntitle: The Missing Milestone\nlength: 425\n---\n\n# Chapter 1: The Missing Milestone\n\n## What happened\nDessa Pike of the Surveyors' Guild takes Orrin Vale's survey books and says the Guild has no record of any road past Hollin Cross. After she leaves, Wren notices the old map is missing milestone 41, then finds a speaking lantern behind the stove.\n\n## How the situation changed\nThe Guild now holds Orrin's records; Wren holds the lantern and his note.\n\n## New people, places and things\nDessa Pike, Hob, Orrin's note.\n\n## Ends on\nHob asks which road Orrin told her to forget.\n",
@@ -43,7 +43,7 @@
  "zh": {
   "lang_issues": [],
   "logs": [],
-  "result": "**第3章《暗格》追蹤已回寫**：章節摘要、狀態卡、伏筆（新增 1、更新 0）、時間線（新增 1、更新 0）、讀者認知（新增 1、更新 0）、角色狀態（林晚、周叔）、角色關係（新增 1、變更 0）、名詞表（暗格、周叔、不存在的地方）、章綱狀態→已寫\n\n本章更新了伏筆與讀者認知。\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 時間線沒有任何一列的揭示章是本章\n- 登記成新增物、但正文找不到：不存在的地方\n\n可以到總覽按「重跑回寫」，或自己補。"
+  "result": "**第3章《暗格》追蹤已回寫**：章節摘要、狀態卡、伏筆（新增 1、更新 0）、伏筆核對：候選伏筆沒有回答（foreshadow_check 漏了）：F001、F002、F004、F003、時間線（新增 1、更新 0）、讀者認知（新增 1、更新 0）、角色狀態（林晚、周叔）、角色關係（新增 1、變更 0）、名詞表（暗格、周叔、不存在的地方）、章綱狀態→已寫\n\n本章更新了伏筆與讀者認知。\n\n**回寫檢查：第3章有 2 項可能沒寫到**\n- 時間線沒有任何一列的揭示章是本章\n- 登記成新增物、但正文找不到：不存在的地方\n\n可以到總覽按「重跑回寫」，或自己補。"
  },
  "zh_files": {
   "bible/characters/周叔.md": "---\ntype: character\nname: 周叔\naliases: []\nrole: supporting\nfirst_appearance: 3\nstatus: canon\n---\n\n# 周叔\n\n## 一句話\n林家鋪子的老掌櫃\n\n## 備註\n由工作台依正文自動登記，只含正文已出現的資訊。\n",
@@ -71,6 +71,6 @@
  "zh_no_rel": {
   "lang_issues": [],
   "logs": [],
-  "result": "**第4章《隔天》追蹤已回寫**：章節摘要、角色狀態（林晚）、章綱狀態→已寫\n\n只有角色變化。\n\n**回寫檢查：第4章有 5 項可能沒寫到**\n- 章節摘要有 3 段空白\n- 狀態卡沒有更新到本章\n- 正文有出場、角色狀態沒更新：沈既白（出現 3 次）\n- 角色狀態寫了「關係變化」，但角色關係表沒有更新\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
+  "result": "**第4章《隔天》追蹤已回寫**：章節摘要、伏筆核對：候選伏筆沒有回答（foreshadow_check 漏了）：F001、F002、F004、F003、角色狀態（林晚）、章綱狀態→已寫\n\n只有角色變化。\n\n**回寫檢查：第4章有 5 項可能沒寫到**\n- 章節摘要有 3 段空白\n- 狀態卡沒有更新到本章\n- 正文有出場、角色狀態沒更新：沈既白（出現 3 次）\n- 角色狀態寫了「關係變化」，但角色關係表沒有更新\n- 時間線沒有任何一列的揭示章是本章\n\n可以到總覽按「重跑回寫」，或自己補。"
  }
 }

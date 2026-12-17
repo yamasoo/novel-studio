@@ -56,6 +56,7 @@ PATHS = {
     "SUMMARIES":                 ("追蹤/章節摘要",            "tracking/summaries"),
     "CHARACTER_STATES":          ("追蹤/角色狀態",            "tracking/characters"),
     "FORESHADOWING":             ("追蹤/伏筆.md",             "tracking/foreshadowing.md"),
+    "FORESHADOWING_DRAFT":       ("追蹤/伏筆_草稿.md",          "tracking/foreshadowing.draft.md"),
     "TIMELINE":                  ("追蹤/時間線.md",           "tracking/timeline.md"),
     "STATE_CARD":                ("追蹤/狀態卡.md",           "tracking/state-card.md"),
     "READER_KNOWLEDGE":          ("追蹤/讀者認知.md",         "tracking/reader-knowledge.md"),

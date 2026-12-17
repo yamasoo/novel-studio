@@ -6,7 +6,7 @@ import os
 from fastapi import HTTPException, Request, APIRouter
 from fastapi.responses import StreamingResponse
 from studio import layout
-from studio import actions, context, contract, goals, illust, jsonkeys, lang as lang_mod, native, project, prompts, providers, pipeline, reader_ledger, recovery, revision, runner as runner_mod
+from studio import actions, context, contract, foreshadow_audit, goals, illust, jsonkeys, lang as lang_mod, native, project, prompts, providers, pipeline, reader_ledger, recovery, revision, runner as runner_mod
 
 
 _APP = None
@@ -193,6 +193,24 @@ def claude_reader_recon_job(book_id, d, prov, params):
         except providers.ProviderError as e:
             raise RuntimeError("無法解析 Claude 回傳的結果：%s" % e)
         j.result = reader_ledger.apply_recon(d, [jsonkeys.to_keys(data)])
+        j.emit("result", text=j.result)
+    job.after = after
+    return job
+
+
+def claude_foreshadow_recon_job(book_id, d, prov, params):
+    try:
+        prompt = foreshadow_audit.recon_claude_prompt(d)
+    except project.ProjectError as e:
+        raise HTTPException(400, str(e))
+    job = runner_mod.Job(book_id, d, "比對伏筆回收", prompt, provider=prov, meta={"action": "foreshadow_reconcile", "params": params})
+
+    def after(j):
+        try:
+            data = providers.parse_json(j.result or "")
+        except providers.ProviderError as e:
+            raise RuntimeError("無法解析 Claude 回傳的結果：%s" % e)
+        j.result = foreshadow_audit.apply_recon(d, [jsonkeys.to_keys(data)])
         j.emit("result", text=j.result)
     job.after = after
     return job
@@ -537,6 +555,7 @@ CLAUDE_SPECIAL_JOBS = {
     "deslop": claude_deslop_job,
     "reader_init": claude_reader_job,
     "reader_reconcile": claude_reader_recon_job,
+    "foreshadow_reconcile": claude_foreshadow_recon_job,
     "goal_check": claude_goal_job,
     "review_notes": claude_review_job,
     "revise_notes": claude_revise_job,

@@ -146,7 +146,8 @@ def answers(en):
 
 
 # 依 schema 裡才有的鍵判斷是哪一步（先比對較特別的）
-MARKS = (("fac", ("不是勢力", "not_factions")), ("own", ("特性", "traits")), ("topic", ("分區", "sections")),
+MARKS = (("fs_recon", ("changes", "quote")), ("fac", ("不是勢力", "not_factions")), ("own", ("特性", "traits")),
+         ("topic", ("分區", "sections")),
          ("cls", ("大類", "main_class")), ("extract", ("章綱", "chapter_card")), ("chars", ("年齡身分", "age_identity")),
          ("world", ("代價與限制", "costs_limits")), ("arc", ("段落摘要", "segment_summary")), ("book", ("故事核心", "story_core")),
          ("state", ("連續性風險", "continuity_risks")))
@@ -158,6 +159,7 @@ class RevCtx(FakeCtx):
         super().__init__(book, [])
         self.en, self.ans, self.seen = en, answers(en), []
         self.stop_after, self.wrong_no_batch, self.n_extract = stop_after, wrong_no_batch, 0
+        self.fs_ans = {"changes": []}        # 伏筆核對的假答案（預設沒有變化）
         self.job.status = "running"
         self.job.book_id = "b"
 
@@ -173,6 +175,8 @@ class RevCtx(FakeCtx):
             nos = sorted({int(a or b) for a, b in CH_RE.findall(text)})
             d = extract(nos, self.en, wrong_no=(self.n_extract == self.wrong_no_batch))
             return json.dumps(to_en(d) if self.en else d, ensure_ascii=False)
+        if k == "fs_recon":
+            return json.dumps(self.fs_ans, ensure_ascii=False)
         return json.dumps(self.ans[k], ensure_ascii=False)
 
 
@@ -299,14 +303,16 @@ class ReverseFlowTest(unittest.TestCase):
             self.assertIn("從正文建立設定完成", r, k)
             self.assertEqual([1, 2, 3, 4, 5, 6, 7], got[k]["processed"], k)
             self.assertEqual(3, got[k]["steps"].count("extract"), k)
-            for step in ("chars", "world", "arc", "book", "state", "cls", "fac", "topic", "own"):
+            for step in ("chars", "world", "arc", "book", "state", "fs_recon", "cls", "fac", "topic", "own"):
                 self.assertIn(step, got[k]["steps"], (k, step))
-            self.assertTrue(any(p.startswith(layout.CHARACTER_STATES + "/") for p in d), k)
+            # 示範書已有正式追蹤：反推不再產這些草稿，伏筆改成核對正式表
+            self.assertFalse(any(p.startswith(layout.CHARACTER_STATES + "/") for p in d), k)
+            for rel in (layout.FORESHADOWING, layout.TIMELINE, layout.STATE_CARD):
+                self.assertNotIn(rel, d, k)
+            self.assertFalse(any(p.startswith(layout.SUMMARIES + "/") for p in d), k)
+            self.assertIn("伏筆核對", r, k)
             self.assertTrue(any(p.endswith("vol-02.md") for p in d), (k, sorted(d)))
         zd = got["zh"]["drafts"]
-        fs = next(v for p, v in zd.items() if p == layout.FORESHADOWING)
-        self.assertIn("已回收", fs)
-        self.assertIn("F002", fs)
         rk = next(v for p, v in zd.items() if p == layout.READER_KNOWLEDGE)
         self.assertIn("周叔拿走的", rk)
         self.assertIn("誤認", rk)
@@ -319,7 +325,7 @@ class ReverseFlowTest(unittest.TestCase):
         gl = next(v for p, v in zd.items() if p == layout.GLOSSARY)
         self.assertIn("路人甲", gl)
         ef = got["en"]["drafts"]
-        self.assertIn("| planted |", next(v for p, v in ef.items() if p == layout.FORESHADOWING), "英文書：固定值寫英文的標準寫法（v3 第六批）")
+        self.assertNotIn(layout.FORESHADOWING, ef, "已有正式伏筆表：反推不出草稿")
         res = got["resume"]
         self.assertIn("已停止", res["r1"]["result"])
         self.assertIn("已停止", res["r2"]["result"])
@@ -328,6 +334,83 @@ class ReverseFlowTest(unittest.TestCase):
         self.assertNotIn("chars", res["r3"]["steps"], "已整理的步驟要用快取")
         for stage in ("after_extract", "after_chars"):
             self.assertEqual(res["r3"]["drafts"], got["v2cache_" + stage]["drafts"], stage)
+
+
+def _fresh_book(tmp, name):
+    """還沒有正式追蹤的書（空範本／沒檔）：反推應該照舊產出追蹤草稿。"""
+    book = _book(tmp, name, ZH_EXTRA)
+    for rel in (layout.FORESHADOWING, layout.TIMELINE, layout.STATE_CARD):
+        p = layout.path(book, rel)
+        if os.path.isfile(p):
+            os.remove(p)
+    for rel in (layout.FORESHADOWING, layout.TIMELINE):
+        p = layout.path(book, rel[:-3] + ".json")
+        if os.path.isfile(p):
+            os.remove(p)
+    for rel in (layout.SUMMARIES, layout.CHARACTER_STATES):
+        d = layout.path(book, rel)
+        for f in os.listdir(d):
+            if f.endswith(".md"):
+                os.remove(os.path.join(d, f))
+    return book
+
+
+class ReverseTrackingRuleTest(unittest.TestCase):
+    """有正式追蹤時：反推不出那些草稿；伏筆改成拿正式表核對，結果寫進正式草稿。"""
+
+    def _tmp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        return tmp
+
+    def test_existing_tracking_runs_check_instead_of_draft(self):
+        from studio import tables
+        book = _book(self._tmp(), "退婚之後", ZH_EXTRA)
+        c = RevCtx(book, False)
+        c.fs_ans = {"changes": [{"id": "F003", "action": "回收", "chapter": "第002章",
+                                 "quote": "林晚看了三遍，把每個字的筆畫都記下來", "grounds": "測試"}]}
+        c.job.result = None
+        prompts.set_lang(c.lang)
+        native.act_reverse(c, {})
+        self.assertIn("伏筆回收比對完成", c.job.result)
+        self.assertIn("採用草稿", c.job.result)
+        d = _drafts(book)
+        self.assertNotIn(layout.FORESHADOWING, d)
+        self.assertNotIn(layout.TIMELINE, d)
+        self.assertNotIn(layout.STATE_CARD, d)
+        draft = {r["id"]: r for r in tables.read(book, "foreshadow", layout.FORESHADOWING_DRAFT)["rows"]}
+        self.assertEqual("已回收", draft["F003"]["status"])
+        self.assertEqual("第002章", draft["F003"]["last_seen"])
+        # 正式表還沒動（要作者按「採用草稿」）
+        official = {r["id"]: r for r in tables.read(book, "foreshadow", layout.FORESHADOWING)["rows"]}
+        self.assertEqual("已埋", official["F003"]["status"])
+
+    def test_all_threads_closed_does_not_break_reverse(self):
+        book = _book(self._tmp(), "退婚之後", ZH_EXTRA)
+        p = layout.path(book, layout.FORESHADOWING)
+        text = project.read_text(p)
+        for fid in ("F001", "F002", "F003", "F004"):
+            text = re.sub(r"(\| %s \|[^\n]*\| )(?:已埋|推進中)( \|)" % fid, r"\1已廢棄\2", text)
+        text = text.replace("已廢棄", "廢棄")
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        from studio import tables
+        rows = tables.read(book, "foreshadow", layout.FORESHADOWING)["rows"]
+        self.assertTrue(rows and all(r["status"] == "廢棄" for r in rows), rows)
+        r = _full(book, False)
+        self.assertIn("沒有還沒回收的伏筆", r["result"])
+        self.assertNotIn("fs_recon", r["steps"])
+
+    def test_book_without_tracking_keeps_reverse_drafts(self):
+        book = _fresh_book(self._tmp(), "退婚之後")
+        r = _full(book, False)
+        self.assertNotIn("fs_recon", r["steps"])
+        for rel in (layout.FORESHADOWING, layout.TIMELINE, layout.STATE_CARD, layout.READER_KNOWLEDGE):
+            self.assertIn(rel, r["drafts"], rel)
+        self.assertIn("已回收", r["drafts"][layout.FORESHADOWING])
+        self.assertTrue(any(p.startswith(layout.SUMMARIES + "/") for p in r["drafts"]))
+        self.assertTrue(any(p.startswith(layout.CHARACTER_STATES + "/") for p in r["drafts"]))
+        self.assertNotIn("已有正式追蹤", r["result"])
 
 
 if __name__ == "__main__":

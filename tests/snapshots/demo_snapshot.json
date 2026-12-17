@@ -1119,6 +1119,41 @@
       }
      ]
     },
+    "foreshadow_draft": {
+     "columns": [
+      {
+       "key": "id",
+       "label": "編號"
+      },
+      {
+       "key": "content",
+       "label": "內容"
+      },
+      {
+       "key": "planted_in",
+       "label": "埋設章"
+      },
+      {
+       "key": "planned_payoff",
+       "label": "預計回收"
+      },
+      {
+       "key": "last_seen",
+       "label": "最後出現"
+      },
+      {
+       "key": "status",
+       "label": "狀態"
+      },
+      {
+       "key": "priority",
+       "label": "重要度"
+      }
+     ],
+     "exists": false,
+     "headers": [],
+     "rows": []
+    },
     "glossary": {
      "columns": [
       {
@@ -1506,8 +1541,8 @@
     []
    ],
    "for_writeback_2": [
-    "[Chapter 2 text (adopted)]\n# 第2章 Names You Have Walked\n\nThe lantern would not light.\n\nWren had tried everything a reasonable person tries with a lantern: a match, a spill from the stove, and finally the flat of her hand over the dark wick, which was not reasonable and was somehow warm.\n\n“It isn’t the flame,” said Hob. He had given his name after the third match. “I light for a name, not a spark.”\n\n“What name?”\n\n“A place you have stood in. Not read about. Not drawn.”\n\n“I’ve drawn every place in the Marches.”\n\n“Noted. Try again.”\n\n“Hollin Cross.” Nothing. “Greywater.” The glass stayed dark, and Hob said, “You’ve never been to Greywater,” in the tone of someone confirming a bill.\n\nWren sat down on the shop floor. She made herself think of what her feet knew instead of her pen: the market, the north gate, the dairy lane. Then, without warning, a summer when she was twelve, Orrin’s tripod on her shoulder and a river cold to her knees.\n\n“Pellman’s Ford,” she said.\n\nThe wick caught.\n\nIt was not a flame, exactly. The light was low and gold and reached about twenty paces in every direction. But when she carried it to the north window and held it to the glass, the fields beyond the town wall had a line in them: thin, silver, running north-east as straight as a ruled stroke.\n\n“Is that—”\n\n“A road,” said Hob. “Not on any map.”\n\n“It should be on one.” She heard herself say it, and the cold arrived a second later, climbing her arms as if she had walked into the river again. “I’ve drawn that edge of the map a hundred times. There’s nothing there.”\n\n“Is there not?” said Hob, gently, for him.\n\nShe set the lantern very carefully on the drawing table. Last spring Orrin had handed her the master map and said, *Rub out that line between the Cross and the Greywater, Alder, and draw fields. A smudge. Copy it clean.* She had. She had done it without a question, because he was Orrin, and because copying clean was the one thing she did well.\n\nShe was hungry, suddenly, and cold, and she had a satchel to pack.\n\nOutside the window, the road she had rubbed out with her own hand ran on into the dark, and it was waiting.\n\n[Current state card (update it from here)]\n# State card\n\n## 1. Where we are\n- Volume / chapter: volume one, chapter 2 written\n- In-story time: night of day one\n- Main setting: Orrin's map shop, Hollin Cross\n\n## 2. Main-line progress\n- How far it has got: Wren has lit Hob for the first time and seen the silver road\n- Next goal: follow the road out of the north gate\n\n## 3. Characters present\n- Wren Alder: decided to leave at dawn; cold and hungry from the lighting\n- Hob: has told Wren his name and the name rule\n- Dessa Pike: gone, with thirty-six survey books\n\n## 4. Promises for the next chapter\n- Wren follows the silver line to its first landmark\n\n## 5. Long-term constraints\n- Wren has no combat skill\n- In volume one the lantern only shows roads\n\n## 6. Continuity risks\n- Only people inside Hob's light can see the silver line\n- Hob burns until sunrise once lit\n\n## 7. Active foreshadowing\n- F001 Hob lights only for names Wren has walked\n- F002 Wren erased the road on Orrin's order\n- F003 Dessa Pike and the old map\n\n[Foreshadowing table]\n# Foreshadowing\n\n| ID | Content | Planted in | Planned payoff | Last seen | Status | Priority |\n|---|---|---|---|---|---|---|\n| F001 | Hob lights only for a place Wren has truly stood in | Ch. 2 | Ch. 30 | Ch. 2 | developing | high |\n| F002 | Wren erased the road from the master map on Orrin's order | Ch. 2 | Ch. 20 | Ch. 2 | planted | high |\n| F003 | Dessa Pike's eyes keep drifting to the old map by the stove | Ch. 1 | Ch. 15 | Ch. 1 | planted | medium |\n| F004 | The old map's milestones skip from 40 to 42 | Ch. 1 | Ch. 12 | Ch. 1 | planted | medium |\n\n[Timeline]\n# Timeline\n\n| ID | Story time | What really happened (author's truth) | What the reader knows now | Revealed in | Characters involved |\n|---|---|---|---|---|---|\n| E001 | Three years ago, autumn | Greywater Bridge collapses; the Guild strikes the road from every official map | Nothing yet | 未揭示 | Corvin Tarr, Orrin Vale |\n| E002 | Last spring | Orrin has Wren rub the road out of the master map | Wren erased a line on Orrin's order | Ch. 2 | Wren Alder, Orrin Vale |\n| E003 | Three weeks ago | Orrin vanishes from the shop overnight | Orrin has been missing three weeks | Ch. 1 | Orrin Vale |\n| E004 | Day one, afternoon | Dessa Pike takes Orrin's survey books for the Guild | Everything | Ch. 1 | Wren Alder, Dessa Pike |\n| E005 | Day one, night | Wren lights Hob with \"Pellman's Ford\" and sees the silver road | Everything | Ch. 2 | Wren Alder, Hob |\n\n[Current state of character: Hob]\n# Hob: current state\n\n- Identity: a brass lantern, bound to whoever holds him\n- Location: the drawing table, then Wren's satchel\n- Goal: see the Lantern Road walked again\n- Physical state: lit until sunrise\n- Emotional state: dry, quietly pleased\n- Abilities and resources: shows erased roads within twenty paces\n- Relationship changes: has begun to answer Wren's questions\n- Secrets known: who carried him down the road before\n- Unfinished business: has not told Wren what happened to Orrin\n\n[Current state of character: Wren Alder]\n# Wren Alder: current state\n\n- Identity: apprentice mapmaker at Vale's shop\n- Location: the shop, Hollin Cross\n- Goal: find Master Orrin by following the erased road\n- Physical state: cold and hungry after lighting Hob\n- Emotional state: shaken, but steady\n- Abilities and resources: Hob, a perfect memory for distances, a satchel she has not packed yet\n- Relationship changes: trusts Hob a little; more doubtful about Orrin\n- Secrets known: the road exists; she erased it herself\n- Unfinished business: she has not told anyone the Guild took the survey books\n\n[Chapter 2 card]\n# Chapter 2: Names You Have Walked\n\n## Four questions\n1. What the lead wants to do in this chapter: make the lantern work\n2. Who or what stops them: Hob will not light for a place she has only read about\n3. What the situation is after this chapter: Wren lights Hob with \"Pellman's Ford\" and sees a silver road she once erased\n4. Why the reader will keep reading: why did Orrin make her erase it?\n\n## Function and target emotion\n- Function: reveal information\n- Main feeling for the reader: wonder with a sting\n\n## Plot points\n1. Wren tries to light Hob with \"Hollin Cross\" and \"Greywater\"; the glass stays dark\n2. Hob explains the name rule\n3. She remembers wading Pellman's Ford at twelve and speaks the name; the light comes on\n4. A silver line leaves the north gate where the map shows only fields\n5. Wren remembers erasing exactly that line from the master map last spring\n\n## Ending hook\n- Type: reversal: the road she erased is the one lighting up\n\n[Glossary (do not list already registered terms as new)]\n# Glossary\n\n| Term | Category | Explanation | Note |\n|---|---|---|---|\n| Wren Alder | person | apprentice mapmaker, the lead | Orrin calls her \"Alder\"; Hob calls her \"Wren\" |\n| Hob | object | the brass lantern | always \"Hob\", never \"the lantern\" in dialogue |\n| Master Orrin Vale | person | Wren's master, missing | \"Master Vale\" in formal speech |\n| Hollin Cross | place | market town where the shop stands |  |\n| Pellman's Ford | place | shallow crossing east of town | possessive spelling is fixed |\n| Surveyors' Guild | faction | official map authority of the Marches |  |\n| Corvin Tarr | person | Warden-Surveyor of the Guild |  |\n| Dessa Pike | person | Guild clerk |  |\n| Lantern Road | place | the erased trade road | capital L, capital R |\n\n[Characters already on file]\nHob、Wren Alder",
-    2305,
+    "[Chapter 2 text (adopted)]\n# 第2章 Names You Have Walked\n\nThe lantern would not light.\n\nWren had tried everything a reasonable person tries with a lantern: a match, a spill from the stove, and finally the flat of her hand over the dark wick, which was not reasonable and was somehow warm.\n\n“It isn’t the flame,” said Hob. He had given his name after the third match. “I light for a name, not a spark.”\n\n“What name?”\n\n“A place you have stood in. Not read about. Not drawn.”\n\n“I’ve drawn every place in the Marches.”\n\n“Noted. Try again.”\n\n“Hollin Cross.” Nothing. “Greywater.” The glass stayed dark, and Hob said, “You’ve never been to Greywater,” in the tone of someone confirming a bill.\n\nWren sat down on the shop floor. She made herself think of what her feet knew instead of her pen: the market, the north gate, the dairy lane. Then, without warning, a summer when she was twelve, Orrin’s tripod on her shoulder and a river cold to her knees.\n\n“Pellman’s Ford,” she said.\n\nThe wick caught.\n\nIt was not a flame, exactly. The light was low and gold and reached about twenty paces in every direction. But when she carried it to the north window and held it to the glass, the fields beyond the town wall had a line in them: thin, silver, running north-east as straight as a ruled stroke.\n\n“Is that—”\n\n“A road,” said Hob. “Not on any map.”\n\n“It should be on one.” She heard herself say it, and the cold arrived a second later, climbing her arms as if she had walked into the river again. “I’ve drawn that edge of the map a hundred times. There’s nothing there.”\n\n“Is there not?” said Hob, gently, for him.\n\nShe set the lantern very carefully on the drawing table. Last spring Orrin had handed her the master map and said, *Rub out that line between the Cross and the Greywater, Alder, and draw fields. A smudge. Copy it clean.* She had. She had done it without a question, because he was Orrin, and because copying clean was the one thing she did well.\n\nShe was hungry, suddenly, and cold, and she had a satchel to pack.\n\nOutside the window, the road she had rubbed out with her own hand ran on into the dark, and it was waiting.\n\n[Current state card (update it from here)]\n# State card\n\n## 1. Where we are\n- Volume / chapter: volume one, chapter 2 written\n- In-story time: night of day one\n- Main setting: Orrin's map shop, Hollin Cross\n\n## 2. Main-line progress\n- How far it has got: Wren has lit Hob for the first time and seen the silver road\n- Next goal: follow the road out of the north gate\n\n## 3. Characters present\n- Wren Alder: decided to leave at dawn; cold and hungry from the lighting\n- Hob: has told Wren his name and the name rule\n- Dessa Pike: gone, with thirty-six survey books\n\n## 4. Promises for the next chapter\n- Wren follows the silver line to its first landmark\n\n## 5. Long-term constraints\n- Wren has no combat skill\n- In volume one the lantern only shows roads\n\n## 6. Continuity risks\n- Only people inside Hob's light can see the silver line\n- Hob burns until sunrise once lit\n\n## 7. Active foreshadowing\n- F001 Hob lights only for names Wren has walked\n- F002 Wren erased the road on Orrin's order\n- F003 Dessa Pike and the old map\n\n[Foreshadowing table]\n# Foreshadowing\n\n| ID | Content | Planted in | Planned payoff | Last seen | Status | Priority |\n|---|---|---|---|---|---|---|\n| F001 | Hob lights only for a place Wren has truly stood in | Ch. 2 | Ch. 30 | Ch. 2 | developing | high |\n| F002 | Wren erased the road from the master map on Orrin's order | Ch. 2 | Ch. 20 | Ch. 2 | planted | high |\n| F003 | Dessa Pike's eyes keep drifting to the old map by the stove | Ch. 1 | Ch. 15 | Ch. 1 | planted | medium |\n| F004 | The old map's milestones skip from 40 to 42 | Ch. 1 | Ch. 12 | Ch. 1 | planted | medium |\n\n[Timeline]\n# Timeline\n\n| ID | Story time | What really happened (author's truth) | What the reader knows now | Revealed in | Characters involved |\n|---|---|---|---|---|---|\n| E001 | Three years ago, autumn | Greywater Bridge collapses; the Guild strikes the road from every official map | Nothing yet | 未揭示 | Corvin Tarr, Orrin Vale |\n| E002 | Last spring | Orrin has Wren rub the road out of the master map | Wren erased a line on Orrin's order | Ch. 2 | Wren Alder, Orrin Vale |\n| E003 | Three weeks ago | Orrin vanishes from the shop overnight | Orrin has been missing three weeks | Ch. 1 | Orrin Vale |\n| E004 | Day one, afternoon | Dessa Pike takes Orrin's survey books for the Guild | Everything | Ch. 1 | Wren Alder, Dessa Pike |\n| E005 | Day one, night | Wren lights Hob with \"Pellman's Ford\" and sees the silver road | Everything | Ch. 2 | Wren Alder, Hob |\n\n[Current state of character: Hob]\n# Hob: current state\n\n- Identity: a brass lantern, bound to whoever holds him\n- Location: the drawing table, then Wren's satchel\n- Goal: see the Lantern Road walked again\n- Physical state: lit until sunrise\n- Emotional state: dry, quietly pleased\n- Abilities and resources: shows erased roads within twenty paces\n- Relationship changes: has begun to answer Wren's questions\n- Secrets known: who carried him down the road before\n- Unfinished business: has not told Wren what happened to Orrin\n\n[Current state of character: Wren Alder]\n# Wren Alder: current state\n\n- Identity: apprentice mapmaker at Vale's shop\n- Location: the shop, Hollin Cross\n- Goal: find Master Orrin by following the erased road\n- Physical state: cold and hungry after lighting Hob\n- Emotional state: shaken, but steady\n- Abilities and resources: Hob, a perfect memory for distances, a satchel she has not packed yet\n- Relationship changes: trusts Hob a little; more doubtful about Orrin\n- Secrets known: the road exists; she erased it herself\n- Unfinished business: she has not told anyone the Guild took the survey books\n\n[Chapter 2 card]\n# Chapter 2: Names You Have Walked\n\n## Four questions\n1. What the lead wants to do in this chapter: make the lantern work\n2. Who or what stops them: Hob will not light for a place she has only read about\n3. What the situation is after this chapter: Wren lights Hob with \"Pellman's Ford\" and sees a silver road she once erased\n4. Why the reader will keep reading: why did Orrin make her erase it?\n\n## Function and target emotion\n- Function: reveal information\n- Main feeling for the reader: wonder with a sting\n\n## Plot points\n1. Wren tries to light Hob with \"Hollin Cross\" and \"Greywater\"; the glass stays dark\n2. Hob explains the name rule\n3. She remembers wading Pellman's Ford at twelve and speaks the name; the light comes on\n4. A silver line leaves the north gate where the map shows only fields\n5. Wren remembers erasing exactly that line from the master map last spring\n\n## Ending hook\n- Type: reversal: the road she erased is the one lighting up\n\n[Glossary (do not list already registered terms as new)]\n# Glossary\n\n| Term | Category | Explanation | Note |\n|---|---|---|---|\n| Wren Alder | person | apprentice mapmaker, the lead | Orrin calls her \"Alder\"; Hob calls her \"Wren\" |\n| Hob | object | the brass lantern | always \"Hob\", never \"the lantern\" in dialogue |\n| Master Orrin Vale | person | Wren's master, missing | \"Master Vale\" in formal speech |\n| Hollin Cross | place | market town where the shop stands |  |\n| Pellman's Ford | place | shallow crossing east of town | possessive spelling is fixed |\n| Surveyors' Guild | faction | official map authority of the Marches |  |\n| Corvin Tarr | person | Warden-Surveyor of the Guild |  |\n| Dessa Pike | person | Guild clerk |  |\n| Lantern Road | place | the erased trade road | capital L, capital R |\n\n[Characters already on file]\nHob、Wren Alder\n\n[Foreshadowing to answer (answer every item in foreshadow_check; quote may be empty for unchanged; advance, pay off or dropped needs a verbatim quote from this chapter)]\n| ID | Content | Planted in | Planned payoff | Last seen | Status | Priority |\n|---|---|---|---|---|---|---|\n| F004 | The old map's milestones skip from 40 to 42 | Ch. 1 | Ch. 12 | Ch. 1 | planted | medium |\n| F003 | Dessa Pike's eyes keep drifting to the old map by the stove | Ch. 1 | Ch. 15 | Ch. 1 | planted | medium |",
+    2415,
     []
    ]
   }
@@ -2009,6 +2044,14 @@
      "hidden": true,
      "id": "reader_reconcile",
      "label": "比對讀者認知回收",
+     "native": true
+    },
+    {
+     "fields": [],
+     "group": "專案",
+     "hidden": true,
+     "id": "foreshadow_reconcile",
+     "label": "比對伏筆回收",
      "native": true
     },
     {
@@ -3313,6 +3356,41 @@
       }
      ]
     },
+    "foreshadow_draft": {
+     "columns": [
+      {
+       "key": "id",
+       "label": "編號"
+      },
+      {
+       "key": "content",
+       "label": "內容"
+      },
+      {
+       "key": "planted_in",
+       "label": "埋設章"
+      },
+      {
+       "key": "planned_payoff",
+       "label": "預計回收"
+      },
+      {
+       "key": "last_seen",
+       "label": "最後出現"
+      },
+      {
+       "key": "status",
+       "label": "狀態"
+      },
+      {
+       "key": "priority",
+       "label": "重要度"
+      }
+     ],
+     "exists": false,
+     "headers": [],
+     "rows": []
+    },
     "glossary": {
      "columns": [
       {
@@ -3712,8 +3790,8 @@
     []
    ],
    "for_writeback_2": [
-    "【第2章の本文（採用済み）】\n# 第2章 三つの薬草\n\n　竜は、ルゥと名乗った。\n「まことの名は長すぎる。ルゥでよい」\n　小さな体に似合わない、古めかしい口ぶりだった。エルマは焚き火のそばにしゃがみ、曲がった翼をそっと診た。\n「毒ですね。それも、遅く回るものです」\n「三日前に射られた。王都の薬でなければ解けぬ毒じゃ」\n　エルマは鱗の間から、小さな矢尻の欠片を抜き取った。焚き火にかざすと、根元に刻印が見えた。天秤と蛇――王都薬師院の紋。\n　指が止まった。ルゥは、それを見逃さなかった。\n「見覚えがあるようじゃな」\n「……はい。私がいた場所です」\n「ならば話が早い」ルゥは首をもたげた。「わしの命を、おぬしに預けたい。三つの薬草が揃うまで、わしの命はおぬしの手の中じゃ。おぬしも、途中で投げ出してはならぬ」\n「薬草とは」\n「月涙草、霧根、暁花。名を聞けば、おぬしなら場所の見当がつくじゃろう」\n　エルマは考えた。月涙草は沼、霧根は北の崖、暁花は夜明けの丘。確かに、見当はついた。\n「……約束します」\n　そう言った瞬間、左手の甲が熱くなった。\n　淡い光が肌の上に集まり、小さな印になった。丸い輪に、斜めの線が一本。\n　エルマは、その形を知っていた。\n　院長の印章と、同じだった。\n\n【現在の状態カード（これを土台に更新する）】\n# 状態カード\n\n## 1. 現在地\n- 巻／章： 第一巻、第2章まで\n- 作中の時間： 追放から三日後の夜\n- 主な舞台： 灰谷村はずれの森\n\n## 2. 主筋の進行\n- どこまで進んだか： エルマとルゥが竜約を結んだ\n- 次の目標： 月涙草を探しに沼へ向かう\n\n## 3. 場にいる人物\n- エルマ・フェイン： 竜約の印が左手に浮かんだ。印の形に動揺している\n- ルゥ： 毒で弱っているが、口は達者\n\n## 4. 次章への約束\n- 夜明け前に、月涙草の沼へ向かう\n\n## 5. 長期の制約\n- エルマは戦えない\n- 第一巻の竜約は「命を預かる」ことと「嘘に反応する」ことだけ\n\n## 6. 連続性のリスク\n- 印の形が院長の印章と同じことを、エルマはまだ誰にも話していない\n- ルゥの毒は少しずつ回っている\n\n## 7. 進行中の伏線\n- F001 印と院長の印章\n- F002 矢尻の紋\n- F004 配合表の鍵\n\n【伏線一覧表】\n# 伏線一覧\n\n| 番号 | 内容 | 仕込んだ章 | 回収予定 | 最後に出た章 | 状態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F001 | 竜約の印が、院長の印章と同じ形をしている | 第2章 | 第30章 | 第2章 | 仕込み済み | 高 |\n| F002 | ルゥの傷に刺さっていた矢尻に、薬師院の紋がある | 第2章 | 第20章 | 第2章 | 進行中 | 高 |\n| F003 | 追放の場で、トーマスが目を伏せた | 第1章 | 第15章 | 第1章 | 仕込み済み | 中 |\n| F004 | 配合表の棚の鍵を持っていたのは誰か | 第1章 | 第12章 | 第1章 | 仕込み済み | 中 |\n\n【年表】\n# 年表\n\n| 番号 | 作中の時間 | 実際に起きたこと（作者の真実） | 読者がいま知っていること | 明かす章 | 関係する人物 |\n|---|---|---|---|---|---|\n| E001 | 先月 | 院長ガルドが配合表を書き換え、傷薬に毒草が混ざる | エルマの責任とされた | 第1章 | ガルド・ベルク、エルマ・フェイン |\n| E002 | 三日前 | 薬師院の者が、ルゥに毒矢を射る | 矢尻に薬師院の紋があること | 第2章 | ルゥ |\n| E003 | 追放の朝 | エルマが薬師院を追放される | すべて | 第1章 | エルマ・フェイン、ガルド・ベルク、トーマス |\n| E004 | 三日後の夕方 | エルマが森で傷ついた竜と出会う | すべて | 第1章 | エルマ・フェイン、ルゥ |\n| E005 | その夜 | エルマとルゥが竜約を結ぶ | すべて | 第2章 | エルマ・フェイン、ルゥ |\n\n【人物の現在の状態：エルマ・フェイン】\n# エルマ・フェイン：現在の状態\n\n- 身分： 元・王都薬師院の見習い。今は無資格の旅の薬師\n- 居場所： 灰谷村はずれの森\n- 目標： 三つの薬草を集め、ルゥの毒を解く\n- 身体の状態： 三日の荷車旅で疲れている\n- 心の状態： 動揺しているが、落ち着こうとしている\n- 能力と手持ち： 薬草の知識、鞄の調合道具、竜約の印\n- 関係の変化： ルゥへの警戒が少し薄れた。院長への疑いが強まった\n- 知っている秘密： 矢尻に薬師院の紋があること。印の形が院長の印章と同じこと\n- 未解決のこと： 配合表を書き換えた人物が誰か\n\n【人物の現在の状態：ルゥ】\n# ルゥ：現在の状態\n\n- 身分： 毒で弱った小さな竜。エルマと竜約を結んだ\n- 居場所： 灰谷村はずれの森、焚き火のそば\n- 目標： 三つの薬草で毒を解くこと\n- 身体の状態： 右の翼が曲がり、毒が回っている\n- 心の状態： 尊大にふるまっているが、内心は不安\n- 能力と手持ち： 薬草の名と場所の知識\n- 関係の変化： エルマを薬師として認め始めた\n- 知っている秘密： 毒矢を射たのが誰か、薄々知っている\n- 未解決のこと： 薬師院に追われていること\n\n【第2章の章カード】\n# 第2章 三つの薬草\n\n## この章の四つの問い\n1. 主人公はこの章で何をしようとするか：竜の傷を診て、毒の正体を突き止める\n2. それを妨げるのは誰か、何か：毒の矢尻に、薬師院の紋がある\n3. この章の後、状況はどうなっているか：エルマは竜約を結び、三つの薬草を集めることになる\n4. 読者が先を読みたくなる理由：印の形が、院長の印章と同じなのはなぜか\n\n## 章の役割と狙う感情\n- 役割：情報の開示\n- 読者に起こしたい主な感情：驚きと、背筋の冷える感じ\n\n## プロットポイント\n1. 竜が名乗り、毒矢を射られたと話す\n2. エルマが矢尻の欠片を抜き、薬師院の紋を見つける\n3. ルゥが竜約を持ちかけ、三つの薬草を挙げる\n4. エルマが「約束します」と答える\n5. 左手の甲に印が浮かび、院長の印章と同じ形だと気づく\n\n## 章末の引き\n- 種類：逆転\n- 止める場所：印が院長の印章と同じ形だった\n\n【用語集（登録済みのものを新規として挙げない）】\n# 用語集\n\n| 用語 | 分類 | 説明 | 注意 |\n|---|---|---|---|\n| エルマ・フェイン | 人名 | 元・王都薬師院の見習い。主人公 | ルゥは「おぬし」と呼ぶ |\n| ルゥ | 人名 | 傷ついた小さな竜 | 「まことの名」は長いので使わない |\n| ガルド・ベルク | 人名 | 王都薬師院の院長 | 「院長」と呼ぶ |\n| トーマス | 人名 | 薬師院の同僚 |  |\n| ミロ | 人名 | 灰谷村の少年 |  |\n| 灰谷村 | 地名 | 辺境の小さな村 | 読みは「はいたにむら」 |\n| 王都薬師院 | 勢力 | 王国の薬の管理機関 | 紋は天秤と蛇 |\n| 竜約 | 用語 | 竜と人の約束 | 読みは「りゅうやく」 |\n| 月涙草 | 物品 | 月光の下でだけ咲く薬草 | 読みは「げつるいそう」 |\n| 霧根 | 物品 | 北の崖に生える根 | 読みは「きりね」 |\n| 暁花 | 物品 | 夜明けの丘に咲く花 | 読みは「あかつきばな」 |\n\n【登録済みの人物】\nエルマ・フェイン、ルゥ",
-    3000,
+    "【第2章の本文（採用済み）】\n# 第2章 三つの薬草\n\n　竜は、ルゥと名乗った。\n「まことの名は長すぎる。ルゥでよい」\n　小さな体に似合わない、古めかしい口ぶりだった。エルマは焚き火のそばにしゃがみ、曲がった翼をそっと診た。\n「毒ですね。それも、遅く回るものです」\n「三日前に射られた。王都の薬でなければ解けぬ毒じゃ」\n　エルマは鱗の間から、小さな矢尻の欠片を抜き取った。焚き火にかざすと、根元に刻印が見えた。天秤と蛇――王都薬師院の紋。\n　指が止まった。ルゥは、それを見逃さなかった。\n「見覚えがあるようじゃな」\n「……はい。私がいた場所です」\n「ならば話が早い」ルゥは首をもたげた。「わしの命を、おぬしに預けたい。三つの薬草が揃うまで、わしの命はおぬしの手の中じゃ。おぬしも、途中で投げ出してはならぬ」\n「薬草とは」\n「月涙草、霧根、暁花。名を聞けば、おぬしなら場所の見当がつくじゃろう」\n　エルマは考えた。月涙草は沼、霧根は北の崖、暁花は夜明けの丘。確かに、見当はついた。\n「……約束します」\n　そう言った瞬間、左手の甲が熱くなった。\n　淡い光が肌の上に集まり、小さな印になった。丸い輪に、斜めの線が一本。\n　エルマは、その形を知っていた。\n　院長の印章と、同じだった。\n\n【現在の状態カード（これを土台に更新する）】\n# 状態カード\n\n## 1. 現在地\n- 巻／章： 第一巻、第2章まで\n- 作中の時間： 追放から三日後の夜\n- 主な舞台： 灰谷村はずれの森\n\n## 2. 主筋の進行\n- どこまで進んだか： エルマとルゥが竜約を結んだ\n- 次の目標： 月涙草を探しに沼へ向かう\n\n## 3. 場にいる人物\n- エルマ・フェイン： 竜約の印が左手に浮かんだ。印の形に動揺している\n- ルゥ： 毒で弱っているが、口は達者\n\n## 4. 次章への約束\n- 夜明け前に、月涙草の沼へ向かう\n\n## 5. 長期の制約\n- エルマは戦えない\n- 第一巻の竜約は「命を預かる」ことと「嘘に反応する」ことだけ\n\n## 6. 連続性のリスク\n- 印の形が院長の印章と同じことを、エルマはまだ誰にも話していない\n- ルゥの毒は少しずつ回っている\n\n## 7. 進行中の伏線\n- F001 印と院長の印章\n- F002 矢尻の紋\n- F004 配合表の鍵\n\n【伏線一覧表】\n# 伏線一覧\n\n| 番号 | 内容 | 仕込んだ章 | 回収予定 | 最後に出た章 | 状態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F001 | 竜約の印が、院長の印章と同じ形をしている | 第2章 | 第30章 | 第2章 | 仕込み済み | 高 |\n| F002 | ルゥの傷に刺さっていた矢尻に、薬師院の紋がある | 第2章 | 第20章 | 第2章 | 進行中 | 高 |\n| F003 | 追放の場で、トーマスが目を伏せた | 第1章 | 第15章 | 第1章 | 仕込み済み | 中 |\n| F004 | 配合表の棚の鍵を持っていたのは誰か | 第1章 | 第12章 | 第1章 | 仕込み済み | 中 |\n\n【年表】\n# 年表\n\n| 番号 | 作中の時間 | 実際に起きたこと（作者の真実） | 読者がいま知っていること | 明かす章 | 関係する人物 |\n|---|---|---|---|---|---|\n| E001 | 先月 | 院長ガルドが配合表を書き換え、傷薬に毒草が混ざる | エルマの責任とされた | 第1章 | ガルド・ベルク、エルマ・フェイン |\n| E002 | 三日前 | 薬師院の者が、ルゥに毒矢を射る | 矢尻に薬師院の紋があること | 第2章 | ルゥ |\n| E003 | 追放の朝 | エルマが薬師院を追放される | すべて | 第1章 | エルマ・フェイン、ガルド・ベルク、トーマス |\n| E004 | 三日後の夕方 | エルマが森で傷ついた竜と出会う | すべて | 第1章 | エルマ・フェイン、ルゥ |\n| E005 | その夜 | エルマとルゥが竜約を結ぶ | すべて | 第2章 | エルマ・フェイン、ルゥ |\n\n【人物の現在の状態：エルマ・フェイン】\n# エルマ・フェイン：現在の状態\n\n- 身分： 元・王都薬師院の見習い。今は無資格の旅の薬師\n- 居場所： 灰谷村はずれの森\n- 目標： 三つの薬草を集め、ルゥの毒を解く\n- 身体の状態： 三日の荷車旅で疲れている\n- 心の状態： 動揺しているが、落ち着こうとしている\n- 能力と手持ち： 薬草の知識、鞄の調合道具、竜約の印\n- 関係の変化： ルゥへの警戒が少し薄れた。院長への疑いが強まった\n- 知っている秘密： 矢尻に薬師院の紋があること。印の形が院長の印章と同じこと\n- 未解決のこと： 配合表を書き換えた人物が誰か\n\n【人物の現在の状態：ルゥ】\n# ルゥ：現在の状態\n\n- 身分： 毒で弱った小さな竜。エルマと竜約を結んだ\n- 居場所： 灰谷村はずれの森、焚き火のそば\n- 目標： 三つの薬草で毒を解くこと\n- 身体の状態： 右の翼が曲がり、毒が回っている\n- 心の状態： 尊大にふるまっているが、内心は不安\n- 能力と手持ち： 薬草の名と場所の知識\n- 関係の変化： エルマを薬師として認め始めた\n- 知っている秘密： 毒矢を射たのが誰か、薄々知っている\n- 未解決のこと： 薬師院に追われていること\n\n【第2章の章カード】\n# 第2章 三つの薬草\n\n## この章の四つの問い\n1. 主人公はこの章で何をしようとするか：竜の傷を診て、毒の正体を突き止める\n2. それを妨げるのは誰か、何か：毒の矢尻に、薬師院の紋がある\n3. この章の後、状況はどうなっているか：エルマは竜約を結び、三つの薬草を集めることになる\n4. 読者が先を読みたくなる理由：印の形が、院長の印章と同じなのはなぜか\n\n## 章の役割と狙う感情\n- 役割：情報の開示\n- 読者に起こしたい主な感情：驚きと、背筋の冷える感じ\n\n## プロットポイント\n1. 竜が名乗り、毒矢を射られたと話す\n2. エルマが矢尻の欠片を抜き、薬師院の紋を見つける\n3. ルゥが竜約を持ちかけ、三つの薬草を挙げる\n4. エルマが「約束します」と答える\n5. 左手の甲に印が浮かび、院長の印章と同じ形だと気づく\n\n## 章末の引き\n- 種類：逆転\n- 止める場所：印が院長の印章と同じ形だった\n\n【用語集（登録済みのものを新規として挙げない）】\n# 用語集\n\n| 用語 | 分類 | 説明 | 注意 |\n|---|---|---|---|\n| エルマ・フェイン | 人名 | 元・王都薬師院の見習い。主人公 | ルゥは「おぬし」と呼ぶ |\n| ルゥ | 人名 | 傷ついた小さな竜 | 「まことの名」は長いので使わない |\n| ガルド・ベルク | 人名 | 王都薬師院の院長 | 「院長」と呼ぶ |\n| トーマス | 人名 | 薬師院の同僚 |  |\n| ミロ | 人名 | 灰谷村の少年 |  |\n| 灰谷村 | 地名 | 辺境の小さな村 | 読みは「はいたにむら」 |\n| 王都薬師院 | 勢力 | 王国の薬の管理機関 | 紋は天秤と蛇 |\n| 竜約 | 用語 | 竜と人の約束 | 読みは「りゅうやく」 |\n| 月涙草 | 物品 | 月光の下でだけ咲く薬草 | 読みは「げつるいそう」 |\n| 霧根 | 物品 | 北の崖に生える根 | 読みは「きりね」 |\n| 暁花 | 物品 | 夜明けの丘に咲く花 | 読みは「あかつきばな」 |\n\n【登録済みの人物】\nエルマ・フェイン、ルゥ\n\n【必答の伏線（foreshadow_check で一件ずつ答える。未動は quote 空でよい。推進／回収／破棄はこの章の本文の原文 quote を付ける）】\n| 番号 | 内容 | 仕込んだ章 | 回収予定 | 最後に出た章 | 状態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F004 | 配合表の棚の鍵を持っていたのは誰か | 第1章 | 第12章 | 第1章 | 仕込み済み | 中 |\n| F003 | 追放の場で、トーマスが目を伏せた | 第1章 | 第15章 | 第1章 | 仕込み済み | 中 |",
+    3145,
     []
    ]
   }
@@ -4739,6 +4817,41 @@
       }
      ]
     },
+    "foreshadow_draft": {
+     "columns": [
+      {
+       "key": "id",
+       "label": "編號"
+      },
+      {
+       "key": "content",
+       "label": "內容"
+      },
+      {
+       "key": "planted_in",
+       "label": "埋設章"
+      },
+      {
+       "key": "planned_payoff",
+       "label": "預計回收"
+      },
+      {
+       "key": "last_seen",
+       "label": "最後出現"
+      },
+      {
+       "key": "status",
+       "label": "狀態"
+      },
+      {
+       "key": "priority",
+       "label": "重要度"
+      }
+     ],
+     "exists": false,
+     "headers": [],
+     "rows": []
+    },
     "glossary": {
      "columns": [
       {
@@ -5102,8 +5215,8 @@
     []
    ],
    "for_writeback_2": [
-    "【第2章正文（已採用）】\n# 第2章 浮字\n\n夜裡下了一點雨。\n\n林晚把燈芯挑亮，攤開手掌。玉珮的熱度退了，摸起來和平常一樣涼。\n\n她把玉珮翻過來，對著燈看斷口。斷口原本磨得很光，現在上面多了一行極細的字，像是剛剛才刻上去：\n\n「沈家欠的，不止一紙婚書。」\n\n林晚看了三遍，把每個字的筆畫都記下來。第四遍的時候，字開始變淡，一筆一筆地退回玉裡。\n\n一炷香。\n\n她剛想站起來，太陽穴像被人用針扎了一下。她扶著桌角坐回去，等那陣疼過去。\n\n「二小姐？」小翠在門外小聲問，「您還沒睡？」\n\n「進來。」\n\n小翠端著一碗薑湯進來，看見她的臉色，嚇了一跳。林晚擺擺手，問：「院門口是誰？」\n\n「大夫人派來的王婆子，說是怕您想不開。」\n\n「她倒是有心。」林晚把玉珮收進貼身的荷包，「明天一早，跟我去鋪子。」\n\n「去鋪子做什麼？」\n\n「算清楚。」林晚說，「三年前的帳。」\n\n【目前狀態卡（請在此基礎上更新）】\n# 狀態卡\n\n## 1. 目前位置\n- 卷／章：第一卷，第2章寫完\n- 故事內時間：退婚當天夜裡\n- 主要場景：林晚房中\n\n## 2. 主線進度\n- 走到哪一步：玉珮第一次浮字\n- 下一個目標：去鋪子查三年前的帳\n\n## 3. 在場角色\n- 林晚：收下退婚書，決定查帳；浮字後頭痛\n- 小翠：知道林晚明天要去鋪子\n- 大伯母：派王婆子守院門\n\n## 4. 下一章承諾\n- 林晚去鋪子查三年前的帳\n\n## 5. 長期約束\n- 林晚不會武功\n- 第一卷玉珮只浮字\n\n## 6. 連續性風險\n- 浮字只有林晚看得見，小翠不知道浮字的事\n- 王婆子守在院門口\n\n## 7. 活躍伏筆\n- F001 玉珮發熱\n- F002 浮字「沈家欠的，不止一紙婚書」\n- F003 沈既白的舊玉扳指\n\n【伏筆總表】\n# 伏筆總表\n\n| 編號 | 內容 | 埋設章 | 預計回收 | 最後出現 | 狀態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F001 | 玉珮靠近相關的人或物會發熱 | 第001章 | 第030章 | 第002章 | 推進中 | 高 |\n| F002 | 浮字：沈家欠的，不止一紙婚書 | 第002章 | 第030章 | 第002章 | 已埋 | 高 |\n| F003 | 沈既白拇指上的舊玉扳指 | 第001章 | 第020章 | 第001章 | 已埋 | 中 |\n| F004 | 周老太爺看見玉珮時站起又坐下 | 第001章 | 第015章 | 第001章 | 已埋 | 中 |\n\n【時間線】\n# 時間線\n\n| 編號 | 故事時間 | 實際發生（作者真相） | 讀者目前知道 | 揭示章 | 相關角色 |\n|---|---|---|---|---|---|\n| E001 | 三年前三月 | 沈家帳房周叔偽造帳目，讓林家的鹽引被轉走兩次 | 不知道 | 未揭示 | 周叔、林父 |\n| E002 | 三年前秋天 | 林父因鹽引案入獄 | 林父在牢裡 | 第001章 | 林父 |\n| E003 | 退婚當天 | 沈既白當眾退婚 | 全部 | 第001章 | 林晚、沈既白、大伯母 |\n| E004 | 退婚當夜 | 玉珮浮字 | 全部 | 第002章 | 林晚 |\n\n【角色目前狀態：林晚】\n# 林晚：目前狀態\n\n- 身分：林家二小姐，剛被退婚\n- 位置：林家，自己房中\n- 目標：查三年前的帳\n- 身體狀態：浮字後頭痛，已緩解\n- 情緒狀態：平靜，暗中警戒\n- 能力與資源：半塊玉珮、帳房記性、城東的南貨鋪\n- 關係變化：與大伯母撕開表面和氣；對沈既白多了疑問\n- 知道的秘密：玉珮會浮字；浮字內容\n- 未了結的事：退婚書還在她手上\n\n【第2章章綱】\n# 第2章 浮字\n\n## 本章四問\n1. 主角這章想做什麼：弄清楚玉珮為什麼發熱\n2. 誰或什麼阻止他：頭痛、小翠擔心、大伯母派人盯著\n3. 這章結束後局面變成什麼：玉珮浮出「沈家欠的，不止一紙婚書」\n4. 讀者為什麼還要往下看：這行字是什麼意思？\n\n## 本章功能與目標情緒\n- 功能：揭露\n- 讀者看完的主要感受：好奇\n\n## 情節點\n1. 夜裡林晚檢查玉珮，斷口浮出一行字\n2. 字一炷香後消失，林晚頭痛\n3. 小翠說大伯母派了婆子守院門\n4. 林晚決定明天去鋪子查三年前的帳\n\n## 章末鉤子\n- 停在：新目標：去鋪子查帳\n\n【名詞表（已登記的不用再列為新增物）】\n# 名詞表\n\n| 名詞 | 類別 | 說明 | 注意 |\n|---|---|---|---|\n| 林晚 | 人名 | 林家二小姐，主角 | 下人稱「二小姐」，大伯母叫「晚丫頭」 |\n| 沈既白 | 人名 | 沈家嫡子，前未婚夫 | |\n| 沈家 | 勢力 | 青州鹽商 | |\n| 回春堂 | 地名 | 城南藥鋪 | |\n| 鹽引 | 物品 | 官府發給鹽商的運銷憑證 | |\n| 玉珮 | 物品 | 林母遺物，只剩半塊 | 不寫成「玉佩」 |\n\n【已建檔的角色】\n林晚、沈既白",
-    1819,
+    "【第2章正文（已採用）】\n# 第2章 浮字\n\n夜裡下了一點雨。\n\n林晚把燈芯挑亮，攤開手掌。玉珮的熱度退了，摸起來和平常一樣涼。\n\n她把玉珮翻過來，對著燈看斷口。斷口原本磨得很光，現在上面多了一行極細的字，像是剛剛才刻上去：\n\n「沈家欠的，不止一紙婚書。」\n\n林晚看了三遍，把每個字的筆畫都記下來。第四遍的時候，字開始變淡，一筆一筆地退回玉裡。\n\n一炷香。\n\n她剛想站起來，太陽穴像被人用針扎了一下。她扶著桌角坐回去，等那陣疼過去。\n\n「二小姐？」小翠在門外小聲問，「您還沒睡？」\n\n「進來。」\n\n小翠端著一碗薑湯進來，看見她的臉色，嚇了一跳。林晚擺擺手，問：「院門口是誰？」\n\n「大夫人派來的王婆子，說是怕您想不開。」\n\n「她倒是有心。」林晚把玉珮收進貼身的荷包，「明天一早，跟我去鋪子。」\n\n「去鋪子做什麼？」\n\n「算清楚。」林晚說，「三年前的帳。」\n\n【目前狀態卡（請在此基礎上更新）】\n# 狀態卡\n\n## 1. 目前位置\n- 卷／章：第一卷，第2章寫完\n- 故事內時間：退婚當天夜裡\n- 主要場景：林晚房中\n\n## 2. 主線進度\n- 走到哪一步：玉珮第一次浮字\n- 下一個目標：去鋪子查三年前的帳\n\n## 3. 在場角色\n- 林晚：收下退婚書，決定查帳；浮字後頭痛\n- 小翠：知道林晚明天要去鋪子\n- 大伯母：派王婆子守院門\n\n## 4. 下一章承諾\n- 林晚去鋪子查三年前的帳\n\n## 5. 長期約束\n- 林晚不會武功\n- 第一卷玉珮只浮字\n\n## 6. 連續性風險\n- 浮字只有林晚看得見，小翠不知道浮字的事\n- 王婆子守在院門口\n\n## 7. 活躍伏筆\n- F001 玉珮發熱\n- F002 浮字「沈家欠的，不止一紙婚書」\n- F003 沈既白的舊玉扳指\n\n【伏筆總表】\n# 伏筆總表\n\n| 編號 | 內容 | 埋設章 | 預計回收 | 最後出現 | 狀態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F001 | 玉珮靠近相關的人或物會發熱 | 第001章 | 第030章 | 第002章 | 推進中 | 高 |\n| F002 | 浮字：沈家欠的，不止一紙婚書 | 第002章 | 第030章 | 第002章 | 已埋 | 高 |\n| F003 | 沈既白拇指上的舊玉扳指 | 第001章 | 第020章 | 第001章 | 已埋 | 中 |\n| F004 | 周老太爺看見玉珮時站起又坐下 | 第001章 | 第015章 | 第001章 | 已埋 | 中 |\n\n【時間線】\n# 時間線\n\n| 編號 | 故事時間 | 實際發生（作者真相） | 讀者目前知道 | 揭示章 | 相關角色 |\n|---|---|---|---|---|---|\n| E001 | 三年前三月 | 沈家帳房周叔偽造帳目，讓林家的鹽引被轉走兩次 | 不知道 | 未揭示 | 周叔、林父 |\n| E002 | 三年前秋天 | 林父因鹽引案入獄 | 林父在牢裡 | 第001章 | 林父 |\n| E003 | 退婚當天 | 沈既白當眾退婚 | 全部 | 第001章 | 林晚、沈既白、大伯母 |\n| E004 | 退婚當夜 | 玉珮浮字 | 全部 | 第002章 | 林晚 |\n\n【角色目前狀態：林晚】\n# 林晚：目前狀態\n\n- 身分：林家二小姐，剛被退婚\n- 位置：林家，自己房中\n- 目標：查三年前的帳\n- 身體狀態：浮字後頭痛，已緩解\n- 情緒狀態：平靜，暗中警戒\n- 能力與資源：半塊玉珮、帳房記性、城東的南貨鋪\n- 關係變化：與大伯母撕開表面和氣；對沈既白多了疑問\n- 知道的秘密：玉珮會浮字；浮字內容\n- 未了結的事：退婚書還在她手上\n\n【第2章章綱】\n# 第2章 浮字\n\n## 本章四問\n1. 主角這章想做什麼：弄清楚玉珮為什麼發熱\n2. 誰或什麼阻止他：頭痛、小翠擔心、大伯母派人盯著\n3. 這章結束後局面變成什麼：玉珮浮出「沈家欠的，不止一紙婚書」\n4. 讀者為什麼還要往下看：這行字是什麼意思？\n\n## 本章功能與目標情緒\n- 功能：揭露\n- 讀者看完的主要感受：好奇\n\n## 情節點\n1. 夜裡林晚檢查玉珮，斷口浮出一行字\n2. 字一炷香後消失，林晚頭痛\n3. 小翠說大伯母派了婆子守院門\n4. 林晚決定明天去鋪子查三年前的帳\n\n## 章末鉤子\n- 停在：新目標：去鋪子查帳\n\n【名詞表（已登記的不用再列為新增物）】\n# 名詞表\n\n| 名詞 | 類別 | 說明 | 注意 |\n|---|---|---|---|\n| 林晚 | 人名 | 林家二小姐，主角 | 下人稱「二小姐」，大伯母叫「晚丫頭」 |\n| 沈既白 | 人名 | 沈家嫡子，前未婚夫 | |\n| 沈家 | 勢力 | 青州鹽商 | |\n| 回春堂 | 地名 | 城南藥鋪 | |\n| 鹽引 | 物品 | 官府發給鹽商的運銷憑證 | |\n| 玉珮 | 物品 | 林母遺物，只剩半塊 | 不寫成「玉佩」 |\n\n【已建檔的角色】\n林晚、沈既白\n\n【本章必答伏筆（每一條都要在 foreshadow_check 回答；未動可留空 quote，推進／回收／廢棄要附本章正文原文 quote）】\n| 編號 | 內容 | 埋設章 | 預計回收 | 最後出現 | 狀態 | 重要度 |\n|---|---|---|---|---|---|---|\n| F004 | 周老太爺看見玉珮時站起又坐下 | 第001章 | 第015章 | 第001章 | 已埋 | 中 |\n| F003 | 沈既白拇指上的舊玉扳指 | 第001章 | 第020章 | 第001章 | 已埋 | 中 |",
+    1945,
     []
    ]
   }

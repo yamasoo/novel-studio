@@ -48,6 +48,11 @@ LABELS = {
         "相關伏筆": "Related foreshadowing",
         "伏筆": "Foreshadowing",
         "伏筆總表": "Foreshadowing table",
+        "要判斷的伏筆（還沒回收）": "Foreshadowing to judge (not yet paid off)",
+        "本章必答伏筆（每一條都要在 foreshadow_check 回答；未動可留空 quote，推進／回收／廢棄要附本章正文原文 quote）":
+            "Foreshadowing to answer (answer every item in foreshadow_check; quote may be empty for unchanged; advance, pay off or dropped needs a verbatim quote from this chapter)",
+        "到期的不可變更事實（每一條都要在 facts_check 回答 仍成立／已變／已失效；已變或已失效要附本章正文原文 quote）":
+            "Due immutable facts (answer every item in facts_check with still holds, changed or expired; changed or expired needs a verbatim quote from this chapter)",
         "時間線（「讀者目前知道」是資訊邊界，不能提前說破）": "Timeline (\"what the reader knows now\" is the information boundary; do not reveal ahead of time)",
         "時間線（作者真相與讀者已知）": "Timeline (the author's truth and what the reader knows)",
         "時間線": "Timeline",
@@ -165,6 +170,11 @@ LABELS = {
         "相關伏筆": "関連する伏線",
         "伏筆": "伏線",
         "伏筆總表": "伏線一覧表",
+        "要判斷的伏筆（還沒回收）": "判定する伏線（まだ回収されていない）",
+        "本章必答伏筆（每一條都要在 foreshadow_check 回答；未動可留空 quote，推進／回收／廢棄要附本章正文原文 quote）":
+            "必答の伏線（foreshadow_check で一件ずつ答える。未動は quote 空でよい。推進／回収／破棄はこの章の本文の原文 quote を付ける）",
+        "到期的不可變更事實（每一條都要在 facts_check 回答 仍成立／已變／已失效；已變或已失效要附本章正文原文 quote）":
+            "期限が来た変更不可の事実（facts_check で一件ずつ 成立／変更／不成立 で答える。変更 または 不成立 にはこの章の本文の原文 quote を付ける）",
         "時間線（「讀者目前知道」是資訊邊界，不能提前說破）": "年表（「読者が今知っていること」が情報の境界。先に明かさない）",
         "時間線（作者真相與讀者已知）": "年表（作者の真相と読者が知っていること）",
         "時間線": "年表",

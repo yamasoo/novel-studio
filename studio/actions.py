@@ -124,6 +124,11 @@ ACTIONS = {
         "fields": [{"key": "chapter", "label": "第幾章", "type": "number"},
                    {"key": "candidate", "label": "審查候選稿（而不是正文）", "type": "checkbox"}],
     },
+    "cold_read": {
+        "group": "品質", "label": "冷讀審稿",
+        "fields": [{"key": "chapter", "label": "第幾章", "type": "number"},
+                   {"key": "candidate", "label": "審查候選稿（而不是正文）", "type": "checkbox"}],
+    },
     "revise_notes": {"group": "品質", "label": "依意見修訂", "hidden": True, "fields": []},
     "recover_continue": {"group": "寫作", "label": "續寫恢復稿", "hidden": True, "fields": []},
     "illust_prompt": {"group": "插圖", "label": "產生插圖提示詞", "hidden": True, "fields": []},  # literal-ok: 動作分組標籤
@@ -263,6 +268,8 @@ def build(action, p, book_name, lang="zh-TW"):
     if action in ("review_notes", "revise_notes", "recover_continue"):
         return ({"review_notes": "審查第%s章", "revise_notes": "修訂第%s章", "recover_continue": "續寫恢復稿%s"}[action]
                 % (p.get("chapter") or ""), "（由工作台組裝）")
+    if action == "cold_read":
+        return ("冷讀第%s章" % p.get("chapter"), "（由工作台組裝）")
     if action == "goal_check":
         return ("核對第%s章章綱" % p.get("chapter"), "（由工作台組裝）")
     if action == "reader_init":

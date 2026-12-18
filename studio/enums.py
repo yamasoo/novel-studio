@@ -101,6 +101,7 @@ TABLES = {
         ("章末", ["chapter ending", "ending", "章末", "章の終わり"]),
         ("設定", ["setting", "worldbuilding", "設定"]),  # literal-ok: 審查分類的列舉值
         ("資訊邊界", ["information boundary", "spoiler", "情報の境界"]),
+        ("冷讀", ["cold read", "初見読み"]),  # literal-ok: 審查分類的列舉值；由 cold_read.py 填，不在給模型的選項裡
         ("文字", ["prose", "wording", "style", "文章", "文体"]),
     ],
 }

@@ -349,6 +349,7 @@ def pipeline_get(book_id: str):
             "defaults": {"severities": _APP.CONFIG.get("pipeline_severities") or pipeline.DEFAULT_SEVERITIES,
                          "mode": _APP.CONFIG.get("pipeline_mode") or "stop",
                          "profile": _APP.CONFIG.get("pipeline_profile") or "full",
+                         "cold_read": bool(_APP.CONFIG.get("pipeline_cold_read")),
                          "write_points_per_call": int(_APP.CONFIG.get("write_points_per_call") or 0),
                          "step_providers": _APP.CONFIG.get("pipeline_providers") or {}},
             "ai_steps": pipeline.AI_STEPS}
@@ -406,7 +407,8 @@ async def pipeline_start(book_id: str, req: Request):
             ppc = None
     try:
         p = pipeline.Pipeline.create(book_id, d, _pipe_hooks(book_id, d, prov["id"]), a, b, mode, sev, prov["id"], body.get("note"),
-                                     pipeline.clean_step_providers(sp, ids), profile=profile, points_per_call=ppc)
+                                     pipeline.clean_step_providers(sp, ids), profile=profile, points_per_call=ppc,
+                                     cold_read=bool(body.get("cold_read", _APP.CONFIG.get("pipeline_cold_read"))))
         _APP.PIPES.put(p)
     except pipeline.PipelineError as e:
         raise HTTPException(409, str(e))
@@ -444,7 +446,7 @@ def pipeline_rewind_check(book_id: str):
     p = _APP.PIPES.get(book_id)
     if not p:
         return {"steps": {}}
-    return {"steps": {k: dict(zip(("ok", "why"), p.can_rewind(k))) for k, _ in pipeline.steps_for(p.s.get("profile") or "full")},
+    return {"steps": {k: dict(zip(("ok", "why"), p.can_rewind(k))) for k, _ in pipeline.steps_of(p.s)},
             "note_steps": list(pipeline.NOTE_STEPS)}
 
 

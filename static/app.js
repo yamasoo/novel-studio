@@ -214,8 +214,8 @@ function bookOptions(books, cur, lang) {
 
 
 // 整章自動流程的步驟與面板動作的對應；面板按鈕也預設用該步驟分配的執行者
-const STEP_OF_ACTION = { chapter_cards: "card", write: "write", goal_check: "goal", deslop: "deslop", review_notes: "review", revise_notes: "revise", accept: "accept" };
-const AI_STEP_LABELS = [["card", "章綱"], ["write", "寫章節（候選稿）"], ["goal", "章綱核對"], ["deslop", "去 AI 味"], ["review", "審查意見"], ["revise", "依勾選意見修訂"], ["accept", "定稿並回寫追蹤"]];
+const STEP_OF_ACTION = { chapter_cards: "card", write: "write", goal_check: "goal", deslop: "deslop", review_notes: "review", cold_read: "cold", revise_notes: "revise", accept: "accept" };
+const AI_STEP_LABELS = [["card", "章綱"], ["write", "寫章節（候選稿）"], ["goal", "章綱核對"], ["deslop", "去 AI 味"], ["review", "審查意見"], ["cold", "冷讀審稿"], ["revise", "依勾選意見修訂"], ["accept", "定稿並回寫追蹤"]];
 /* 執行者＋模型的選項（設定裡同一個執行者可以有多個模型；id 寫成「執行者/模型」） */
 function provChoices() {
   if (S.config && S.config.choices) return S.config.choices;
@@ -238,7 +238,8 @@ function provOptions(cur, opts = {}) {
 function provName(id) { const p = provChoices().find((x) => x.id === id); return p ? p.name : id; }
 function stepProv(action) {
   const m = (S.config && S.config.pipeline_providers) || {};
-  const k = STEP_OF_ACTION[action];
+  let k = STEP_OF_ACTION[action];
+  if (k === "cold" && !m.cold) k = "review";     // 冷讀沒有另外指定時，用審查那一步的執行者
   const ids = provChoices().map((p) => p.id);
   return k && m[k] && ids.includes(m[k]) ? m[k] : Panel.prov();
 }

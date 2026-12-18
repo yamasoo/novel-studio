@@ -25,8 +25,11 @@ async def export_run(book_id: str, req: Request):
     return _APP.wrap(lambda: export.export(d, opts))
 
 
-def export_download(book_id: str, name: str):
+def export_download(book_id: str, name: str, view: int = 0):
     p = _APP.wrap(lambda: export.export_path(_APP.book_dir(book_id), name))
+    if name.endswith(".html") and view:      # 直接播放提案簡報；sandbox 讓頁面碰不到工作台的 API
+        return FileResponse(p, media_type="text/html; charset=utf-8",
+                            headers={"Content-Security-Policy": "sandbox allow-scripts allow-modals", "Cache-Control": "no-store"})
     mt = "application/epub+zip" if name.endswith(".epub") else "text/plain; charset=utf-8"
     return FileResponse(p, media_type=mt,
                         headers={"Content-Disposition": "attachment; filename=\"novel%s\"; filename*=UTF-8''%s"

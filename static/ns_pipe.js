@@ -259,8 +259,11 @@
     const initProf = d.profile === "fast" ? "fast" : "full";
     const fastSteps = r.fast_steps || r.steps;
     const stepSummary = h("p", { class: "muted small" });
+    const coldBox = h("input", { type: "checkbox", id: "pp-cold", checked: !!d.cold_read });
     const updateStepSummary = (prof) => {
-      const list = prof === "fast" ? fastSteps : r.steps;
+      const base = prof === "fast" ? fastSteps : r.steps;
+      const list = coldBox.checked
+        ? base.flatMap((s) => (s.key === "review" ? [s, { key: "cold", label: "冷讀審稿" }] : [s])) : base;
       stepSummary.replaceChildren(
         `每章依序：${list.map((s) => s.label).join(" → ")}。`,
         h("br"),
@@ -271,6 +274,7 @@
     updateStepSummary(initProf);
     const profFullRadio = h("input", { type: "radio", name: "pp-profile", value: "full", checked: initProf !== "fast" });
     const profFastRadio = h("input", { type: "radio", name: "pp-profile", value: "fast", checked: initProf === "fast" });
+    coldBox.onchange = () => updateStepSummary(profFastRadio.checked ? "fast" : "full");
     profFullRadio.onchange = () => updateStepSummary("full");
     profFastRadio.onchange = () => updateStepSummary("fast");
 
@@ -295,6 +299,8 @@
           h("label", {}, h("input", { type: "radio", name: "pp-mode", value: "continue", checked: d.mode === "continue" }), h("span", {}, "連續寫到最後一章"))),
         h("div", { class: "f", style: "margin-top:12px" }, h("span", {}, "自動勾選哪些等級的審查意見（交給修訂）")),
         h("div", { class: "row", id: "pp-sev" }, sevBoxes),
+        h("label", { class: "cb", style: "margin-top:8px", title: "落差會列成「建議修」，要勾選這個等級才會交給修訂。" },
+          coldBox, " 加跑冷讀審稿（每章多 2 次 AI 呼叫）"),
         h("label", { class: "f", style: "margin-top:8px" },
           h("span", {}, "寫候選稿分段（每次寫幾個情節點）", FE.helpTip("write_points_per_call")), ppcSel),
         h("label", { class: "f", style: "margin-top:8px" },
@@ -317,6 +323,7 @@
                 note: noteArea.value,
                 provider: provSel.value,
                 points_per_call: ppcSel.value === "" ? null : parseInt(ppcSel.value, 10),
+                cold_read: coldBox.checked,
               };
               if (!body.from) return FE.toast("請輸入章號", "err");
               const res = await FE.api(B("/pipeline"), { method: "POST", body });

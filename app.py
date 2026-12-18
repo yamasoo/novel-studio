@@ -55,6 +55,7 @@ DEFAULT_CONFIG = {
     "pipeline_severities": ["必須修", "建議修"],   # 整章自動流程：自動勾選哪些等級的審查意見
     "pipeline_mode": "stop",            # 整章自動流程：stop＝每章定稿後停下來；continue＝連續寫到最後一章
     "pipeline_profile": "full",         # 整章自動流程：full＝完整精修；fast＝精簡快速（3～4 次 LLM，本機推薦）
+    "pipeline_cold_read": False,        # 整章自動流程：審查後加跑「冷讀審稿」（每章多 2 次 AI 呼叫）
     "pipeline_style_check": True,       # 整章自動流程：跑不跑「文風檢查」（本機計算，不花錢）
     "style_retry": True,                # 寫稿／去 AI 味後，文風偏離太多就帶數字重寫一次
     "style_retry_chunked": False,       # 分段寫作（points_per_call > 0）時是否仍執行單次整章文風重寫
@@ -436,6 +437,7 @@ from studio.routers import (  # noqa: E402
     system as system_router,
     chapters as chapters_router,
     export as export_router,
+    promo as promo_router,
     shared as shared_router,
     books as books_router,
     illust as illust_router,
@@ -451,6 +453,7 @@ _APP = sys.modules[__name__]
 app.include_router(system_router.build_router(_APP))
 app.include_router(chapters_router.build_review_router(_APP))
 app.include_router(export_router.build_router(_APP))
+app.include_router(promo_router.build_router(_APP))
 app.include_router(system_router.build_restart_router(_APP))
 app.include_router(shared_router.build_router(_APP))
 app.include_router(books_router.build_import_router(_APP))

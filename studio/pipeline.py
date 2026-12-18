@@ -40,19 +40,29 @@ FAST_STEPS = [
 TURBO_STEPS = [
     ("write", "寫章節（候選稿）"),
 ]
-LABEL = dict(STEPS)
+COLD_STEP = ("cold", "冷讀審稿")      # 選用（預設關）：接在「審查意見」後面，落差併進同一份意見一起勾選
+LABEL = dict(STEPS + [COLD_STEP])
 
 
-def steps_for(profile="full"):
+def steps_for(profile="full", cold=False):
     if profile == "turbo":
         return TURBO_STEPS
-    if profile == "fast":
-        return FAST_STEPS
-    return STEPS
+    steps = FAST_STEPS if profile == "fast" else STEPS
+    if not cold:
+        return steps
+    at = [k for k, _ in steps].index("review") + 1
+    return steps[:at] + [COLD_STEP] + steps[at:]
+
+
+def steps_of(state):
+    """這個流程實際的步驟；開始時就決定，中途改設定不影響跑到一半的流程。"""
+    return steps_for(state.get("profile") or "full", bool(state.get("cold_read")))
+
+
 # 會呼叫 AI 的步驟（可以各自指定執行者），以及面板上對應的動作
-AI_STEPS = ["card", "write", "goal", "deslop", "review", "revise", "accept"]
+AI_STEPS = ["card", "write", "goal", "deslop", "review", "cold", "revise", "accept"]
 STEP_ACTION = {"card": "chapter_cards", "write": "write", "goal": "goal_check", "deslop": "deslop",
-               "review": "review_notes", "revise": "revise_notes", "accept": "accept"}
+               "review": "review_notes", "cold": "cold_read", "revise": "revise_notes", "accept": "accept"}
 
 
 NOTE_STEPS = ("card", "write", "deslop", "review", "revise")   # 重跑時可以補一句要求的步驟
@@ -101,14 +111,14 @@ def load_state(book_dir):
         return None
 
 
-def new_steps(profile="full"):
+def new_steps(profile="full", cold=False):
     return [{"key": k, "label": v, "status": "pending", "note": "", "job": None, "started": None, "ended": None}
-            for k, v in steps_for(profile)]
+            for k, v in steps_for(profile, cold)]
 
 
 def ensure_steps(state):
     """舊的流程狀態可能沒有新加的步驟（例如後來的「文風檢查」）：補上去，不要讓它壞掉。"""
-    target = steps_for(state.get("profile") or "full")
+    target = steps_of(state)
     steps = state.setdefault("steps", [])
     have = {s.get("key") for s in steps}
     order = [k for k, _ in target]
@@ -136,7 +146,7 @@ class Pipeline:
     # ------------------------------------------------------------------ 狀態
     @classmethod
     def create(cls, book_id, book_dir, hooks, start, end, mode, severities, provider, note="", step_providers=None,
-               profile="full", points_per_call=None):
+               profile="full", points_per_call=None, cold_read=False):
         profile = profile if profile in ("full", "fast", "turbo") else "full"
         chapters = None
         if profile == "turbo":
@@ -172,7 +182,8 @@ class Pipeline:
                  "provider": provider, "note": (note or "").strip(),
                  "step_providers": dict(step_providers or {}),   # 開始時記下的分配，中途繼續也用同一套
                  "chapter": chapters[0] if chapters else int(start), "status": "running", "error": "", "message": "",
-                 "steps": new_steps(profile), "done_chapters": [], "created": time.time(), "updated": time.time()}
+                 "cold_read": bool(cold_read) and profile != "turbo",
+                 "steps": new_steps(profile, cold_read), "done_chapters": [], "created": time.time(), "updated": time.time()}
         if chapters is not None:
             state["chapters"] = chapters
         if points_per_call is not None:
@@ -256,7 +267,7 @@ class Pipeline:
                                              + ("\n" + cost if cost else "")
                                              + "\n\n（已寫到第%d章；處理完再按「繼續」就會接著寫。）" % no)
                         self.s["chapter"] = no + 1
-                        self.s["steps"] = new_steps(self.s.get("profile") or "full")
+                        self.s["steps"] = new_steps(self.s.get("profile") or "full", self.s.get("cold_read"))
                         self.s.pop("accepted_path", None)
                         break
                 if no >= self.s["to"]:
@@ -270,11 +281,11 @@ class Pipeline:
                     self.s["status"] = "paused"
                     self.s["message"] = "第%d章已定稿。按「繼續下一章」寫第%d章。" % (no, no + 1)
                     self.s["chapter"] = no + 1
-                    self.s["steps"] = new_steps(self.s.get("profile") or "full")
+                    self.s["steps"] = new_steps(self.s.get("profile") or "full", self.s.get("cold_read"))
                     self.s.pop("accepted_path", None)
                     break
                 self.s["chapter"] = no + 1
-                self.s["steps"] = new_steps(self.s.get("profile") or "full")
+                self.s["steps"] = new_steps(self.s.get("profile") or "full", self.s.get("cold_read"))
                 self.s.pop("accepted_path", None)
                 self.save()
         except Stopped:
@@ -293,7 +304,7 @@ class Pipeline:
         self.save()
 
     def _run_chapter(self, no):
-        for key, _ in steps_for(self.s.get("profile") or "full"):
+        for key, _ in steps_of(self.s):
             st = self.step(key)
             if st["status"] in ("done", "skipped"):
                 continue
@@ -316,7 +327,10 @@ class Pipeline:
                 self.mark(key, "done", res or "")
 
     def provider_for(self, key):
-        return (self.s.get("step_providers") or {}).get(key) or self.s["provider"]
+        given = self.s.get("step_providers") or {}
+        if key == "cold" and not given.get("cold"):      # 冷讀沒有另外指定時，用審查那一步的執行者
+            key = "review"
+        return given.get(key) or self.s["provider"]
 
     def _wait(self, action, params):
         if self.stop_flag:
@@ -431,7 +445,7 @@ class Pipeline:
 
     def can_rewind(self, key):
         """回傳 (可以嗎, 原因)。"""
-        keys = [k for k, _ in steps_for(self.s.get("profile") or "full")]
+        keys = [k for k, _ in steps_of(self.s)]
         if key not in keys:
             return False, "沒有這個步驟"
         if (self.s["status"] in ("done", "paused") or self.s.get("accepted_path")
@@ -459,7 +473,7 @@ class Pipeline:
         if not ok:
             raise PipelineError(why)
         no = self.s["chapter"]
-        keys = [k for k, _ in steps_for(self.s.get("profile") or "full")]
+        keys = [k for k, _ in steps_of(self.s)]
         idx = keys.index(key)
         later = set(keys[idx:])
         cand = self._cand(no)
@@ -485,6 +499,8 @@ class Pipeline:
                     bak = layout.path(self.d, layout.STUDIO_BACKUP)
                     os.makedirs(bak, exist_ok=True)
                     os.replace(p, os.path.join(bak, layout.rerun_backup_file(layout.parts(sub)[-1], fn[:-5], time.time())))
+        if "cold" in later and "review" not in later:      # 審查意見留著，只拿掉冷讀的，重跑時才會真的再讀一次
+            revision.drop_cold(self.d, no)
         if "revise" in later:
             revision.discard_revision(self.d, no)
         if "tick" in later:
@@ -561,6 +577,18 @@ class Pipeline:
             raise StepFailed("沒有取得審查結果")
         cnt = {s: sum(1 for x in rv["items"] if x["severity"] == s) for s in revision.SEVERITIES}
         return "必須修 %d、建議修 %d、提醒 %d" % (cnt["必須修"], cnt["建議修"], cnt["提醒"])
+
+    def _s_cold(self, no):
+        """冷讀是額外的意見來源：失敗就略過並寫明原因，不讓整個流程停在這裡。"""
+        rv = revision.load_review(self.d, no)
+        if rv and rv.get("cold") and not rv.get("stale") and (rv.get("path") or "").startswith(layout.CANDIDATES):
+            return ("skip", "這份稿子已經冷讀過")
+        try:
+            self._wait("cold_read", {"chapter": no, "candidate": True})
+        except StepFailed as e:
+            return ("skip", "冷讀沒有完成，這次略過：%s" % e)
+        rv = revision.load_review(self.d, no) or {}
+        return "非刻意的落差 %d 條" % sum(1 for x in rv.get("items") or [] if x.get("cold"))
 
     def _s_tick(self, no):
         rv = revision.load_review(self.d, no) or {"items": []}

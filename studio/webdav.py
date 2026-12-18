@@ -207,6 +207,8 @@ def upload_file(base_url, username, password, folder, remote_name, local_path, t
 
 
 def push_export(home, cfg, book_dir, export_res, title="", fmt=None):
+    if export_res["file"].lower().endswith(".html"):      # 遠端用固定檔名，推簡報會蓋掉小說檔
+        raise WebDAVError("提案簡報不能推送到 WebDAV，請改用下載")
     wd = normalize_cfg((cfg or {}).get("webdav"))
     pw = get_password(home)
     local_path = export_mod.export_path(book_dir, export_res["file"])

@@ -17,7 +17,7 @@
 ## Interface map
 
 - **Shelf** (top of the left rail, or `#/`): all books, new book, import old manuscript
-- **Inside a book, left rail**: Overview, Chapters, Outline, Settings, Foreshadowing & timeline, Jobs, Illustrations, Export
+- **Inside a book, left rail**: Overview, Chapters, Outline, Settings, Foreshadowing & timeline, Jobs, Illustrations, Export, Promote
 - **Right panel**: AI runner, action forms, job stream, reply box
 - **Bottom right**: interface language; the actual model and library location live in Settings
 

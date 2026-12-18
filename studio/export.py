@@ -49,6 +49,7 @@ PARA_STYLES = {
     "both": "空兩格＋空一行",
 }
 ENCODINGS = {"utf-8": "UTF-8（建議）", "utf-8-sig": "UTF-8 含 BOM（舊版記事本、部分閱讀器）"}
+FILE_EXT = (".txt", ".epub", ".html")      # 匯出資料夾裡列得出、下載得到的檔案（.html 是提案簡報）
 COVER_NAMES = ("封面.jpg", "封面.jpeg", "封面.png", "cover.jpg", "cover.jpeg", "cover.png")
 
 DEFAULTS = {"format": "epub", "items": ["text"], "from": None, "to": None, "title": "", "author": "",
@@ -733,14 +734,14 @@ def list_exports(book_dir):
     if os.path.isdir(d):
         for f in os.listdir(d):
             p = os.path.join(d, f)
-            if os.path.isfile(p) and f.endswith((".txt", ".epub")):
+            if os.path.isfile(p) and f.endswith(FILE_EXT):
                 out.append({"file": f, "size": os.path.getsize(p), "mtime": os.path.getmtime(p)})
     out.sort(key=lambda x: -x["mtime"])
     return out
 
 
 def export_path(book_dir, name):
-    if not name or "/" in name or "\\" in name or name.startswith(".") or not name.endswith((".txt", ".epub")):
+    if not name or "/" in name or "\\" in name or name.startswith(".") or not name.endswith(FILE_EXT):
         raise ExportError("檔名不合法")
     p = os.path.join(book_dir, OUT_DIR, name)
     if not os.path.isfile(p):

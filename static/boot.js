@@ -77,6 +77,7 @@ function navItems() {
       { label: "本書看圖寫稿", icon: "畫", href: base + "/picwrite", page: "b/:book/picwrite" },
       { label: "翻譯本書", icon: "文", href: base + "/translate", page: "b/:book/translate" },
       { label: "匯出", icon: "⇩", href: base + "/export", page: "b/:book/export" },
+      { label: "宣傳", icon: "宣", href: base + "/promo", page: "b/:book/promo" },
       { label: "卷末體檢", icon: "△", href: base + "/drift", page: "b/:book/drift" },
       { label: "從正文建立設定", icon: "⇄", href: base + "/reverse", page: "b/:book/reverse" },
       { label: "任務紀錄", icon: "◷", href: base + "/jobs", page: "b/:book/jobs" },

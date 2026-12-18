@@ -71,15 +71,38 @@
       h("div", { class: "goal-list" }, items)));
   }
 
+  // 冷讀：只看正文與前情的讀者讀到什麼（原話照書的語言顯示，不翻譯）
+  function coldReport(cold) {
+    const rep = cold && cold.report;
+    if (!rep) return null;
+    const own = (text, cls) => h("div", { class: cls || "", lang: bookLang(), "data-i18n-skip": "" }, text);
+    return h("details", { style: "margin-bottom:8px" },
+      h("summary", { class: "small" }, "冷讀：第一次讀的讀者讀到什麼"),
+      cold.summary ? own(cold.summary, "small") : null,
+      own(rep.story),
+      (rep.confusions || []).length
+        ? [h("div", { class: "small muted" }, "沒看懂的地方"), rep.confusions.map((x) => own("· " + x.question, "small"))] : null,
+      (rep.guesses || []).length
+        ? [h("div", { class: "small muted" }, "已經猜到的事"), rep.guesses.map((x) => own("· " + x, "small"))] : null,
+      rep.ending ? [h("div", { class: "small muted" }, "讀完最想知道的"), own(rep.ending, "small")] : null);
+  }
+
   async function renderReview(el, no, candidate, path, signal) {
     let rec;
     try { rec = (await FE.api(B("/review/" + no), { signal })).review; } catch (e) { return; }
     if (rec && rec.path !== path) rec = null;
+    const coldBtn = h("button", {
+      class: "sm",
+      title: "先讓 AI 只看正文與前情，說出讀到什麼，再和章綱、伏筆比對。會呼叫 AI 兩次。",
+      onclick: (ev) => { ev.preventDefault(); Panel.run("cold_read", { chapter: no, candidate }); },
+    }, rec && rec.cold ? "重新冷讀" : "冷讀");
     if (!rec) {
       el.replaceChildren(FE.section("審查意見", {
         color: "info", id: "ns-ch-review-empty", class: "review-card",
         sub: "審查後可以勾選要處理的意見，修訂結果會逐段讓你選擇。",
-        badge: h("button", { class: "sm", onclick: () => Panel.run("review_notes", { chapter: no, candidate }) }, "審查這份稿子"),
+        badge: h("span", { class: "row", style: "gap:6px" },
+          h("button", { class: "sm", onclick: () => Panel.run("review_notes", { chapter: no, candidate }) }, "審查這份稿子"),
+          coldBtn),
       }));
       return;
     }
@@ -87,7 +110,7 @@
     const recheckBtn = h("button", {
       class: "sm",
       onclick: (ev) => { ev.preventDefault(); Panel.run("review_notes", { chapter: no, candidate }); },
-    }, "重新審查");
+    }, rec.cold_only ? "審查這份稿子" : "重新審查");
 
     const items = rec.items.length
       ? rec.items.map((x) => h("label", { class: "rv-item" },
@@ -120,11 +143,12 @@
     el.replaceChildren(FE.section("審查意見", {
       color: hasMust ? "err" : ((rec.items || []).length ? "warn" : "ok"),
       id: "ns-ch-review",
-      collapsed: !hasMust,
+      collapsed: !hasMust && !rec.cold_only,
       class: "review-card",
       sub: [rec.summary || "", fmtTime(rec.checked_at) + (rec.stale ? "　稿子之後改過，意見可能過時" : "")].filter(Boolean).join(" · "),
-      badge: recheckBtn,
+      badge: h("span", { class: "row", style: "gap:6px" }, recheckBtn, coldBtn),
     },
+      coldReport(rec.cold),
       h("div", { class: "rv-list" }, items),
       h("label", { class: "f", style: "margin-top:6px" },
         h("span", {}, "你自己的修改意見（選填）"), extra),

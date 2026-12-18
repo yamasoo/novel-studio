@@ -239,6 +239,12 @@ def _response(lang, label, msgs, vlang=None):
         return js({"summary": v["summary"], "items": [
             {"severity": "必須修", "category": "設定", "quote": v["quote"], "issue": v["issue"], "suggestion": v["fix"]},
             {"severity": "提醒", "category": "文字", "quote": "", "issue": v["issue"], "suggestion": v["fix"]}]})
+    if label.startswith("冷讀第"):
+        return js({"story": v["summary"], "confusions": [{"quote": v["quote"], "question": v["issue"]}],
+                   "guesses": [v["rp"]], "ending": v["hook"], "feeling": v["feel"]})
+    if label.startswith("比對第"):
+        return js({"summary": v["summary"], "items": [
+            {"severity": "建議修", "quote": v["quote"], "issue": v["issue"], "suggestion": v["fix"]}]})
     if label.startswith("修訂第") or (label.startswith("寫第") and not label.endswith("對帳")):
         no = re.search(r"\d+", label).group(0)
         return "# 第%s章 %s\n\n%s\n\n%s%s\n%s" % (no, v["unit"], v["body"], v["body"], native.DELIM, v["report"])
@@ -320,9 +326,9 @@ def run_book(lang, src=None, verbose=False, wrong=None, jobs=None, only=None):
     old_chat, old_call = providers.chat, native.Ctx.call
     old_min = glossary_org.OWN_FILE_MIN
 
-    def call(self, messages, json_mode=False, max_tokens=None, label="", stage=None, recover=None):
+    def call(self, messages, json_mode=False, max_tokens=None, label="", stage=None, recover=None, **kw):
         rec.label = label
-        return old_call(self, messages, json_mode=json_mode, max_tokens=max_tokens, label=label, stage=stage, recover=recover)
+        return old_call(self, messages, json_mode=json_mode, max_tokens=max_tokens, label=label, stage=stage, recover=recover, **kw)
     providers.chat = rec.chat
     native.Ctx.call = call
     glossary_org.OWN_FILE_MIN = 1          # 測試書只有 3 章：讓「重要條目獨立成檔」也跑到
@@ -373,6 +379,7 @@ def run_book(lang, src=None, verbose=False, wrong=None, jobs=None, only=None):
         act("accept", {"chapter": 3})            # 一般回寫
         act("accept", {"chapter": 2})            # 修訂舊章（已追蹤到第3章）
         act("review_notes", {"chapter": 3})
+        act("cold_read", {"chapter": 3})
         rv = revision.load_review(book, 3) or {}
         act("revise_notes", {"chapter": 3, "ids": [it["id"] for it in rv.get("items") or []], "extra": ""})
         act("reader_init", {})

@@ -676,10 +676,12 @@
      "goal",
      "deslop",
      "review",
+     "cold",
      "revise",
      "accept"
     ],
     "defaults": {
+     "cold_read": false,
      "mode": "stop",
      "profile": "full",
      "severities": [
@@ -1991,6 +1993,25 @@
      "native": true
     },
     {
+     "fields": [
+      {
+       "key": "chapter",
+       "label": "第幾章",
+       "type": "number"
+      },
+      {
+       "key": "candidate",
+       "label": "審查候選稿（而不是正文）",
+       "type": "checkbox"
+      }
+     ],
+     "group": "品質",
+     "hidden": false,
+     "id": "cold_read",
+     "label": "冷讀審稿",
+     "native": true
+    },
+    {
      "fields": [],
      "group": "品質",
      "hidden": true,
@@ -2952,10 +2973,12 @@
      "goal",
      "deslop",
      "review",
+     "cold",
      "revise",
      "accept"
     ],
     "defaults": {
+     "cold_read": false,
      "mode": "stop",
      "profile": "full",
      "severities": [
@@ -4376,10 +4399,12 @@
      "goal",
      "deslop",
      "review",
+     "cold",
      "revise",
      "accept"
     ],
     "defaults": {
+     "cold_read": false,
      "mode": "stop",
      "profile": "full",
      "severities": [

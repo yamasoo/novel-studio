@@ -103,6 +103,7 @@ STUDIO_FIDELITY = STUDIO + "/fidelity"
 STUDIO_WRITEBACK_CHECK = STUDIO + "/writeback-check"
 STUDIO_RECOVERY = STUDIO + "/recovery"
 STUDIO_EXPORT_PREFS = STUDIO + "/export-settings.json"
+STUDIO_PROMO = STUDIO + "/promo.json"                # 提案簡報上次的文字與選項
 MIGRATE_DIR = STUDIO + "/migrate"              # 移轉工具的備份與報告（各版同名，移轉時不搬動）
 MIGRATE_BACKUP_PREFIX = "pre-v3_"              # 移轉前的整本備份：.studio/migrate/pre-v3_YYYYMMDD-HHMMSS.zip
 PIPELINE_CURRENT_FILE = "current.json"            # 流程狀態檔名（放在 STUDIO_PIPELINE 底下）

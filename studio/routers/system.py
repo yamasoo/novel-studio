@@ -41,7 +41,7 @@ async def set_config(req: Request):
     for k in ("library", "claude_cmd", "model", "permission_mode", "allowed_tools", "add_dirs",
               "stale_foreshadow", "stale_character", "default_provider",
               "reconcile_before_write", "goal_check_after_write", "write_points_per_call", "cards_per_call", "pipeline_severities", "pipeline_mode",
-              "pipeline_profile", "pipeline_style_check", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
+              "pipeline_profile", "pipeline_style_check", "pipeline_cold_read", "style_retry", "style_retry_chunked", "recall", "recall_paragraphs",
               "autopilot_every", "autopilot_stop_must", "autopilot_stop_style"):
         if k in body:
             if k == "allowed_tools" and not allow_bash:

@@ -3,14 +3,16 @@
 不靠 Claude Code 的寫作流程：工作台組裝上下文 → 模型只產出文字或 JSON → Python 寫檔。
 適用於 DeepSeek、llama.cpp 等 OpenAI 相容的模型。
 """
+import contextlib
 import json
 import os
 import re
 import shutil
+import tempfile
 import time
 import urllib.parse
 
-from . import lang as lang_mod, prompts, context, contract, fidelity, foreshadow_audit, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
+from . import lang as lang_mod, prompts, cold_read, context, contract, fidelity, foreshadow_audit, goals, illust, jsonkeys, native_files, textguard, project, providers, reader_ledger, recovery, reverse, revision, shared, style_design, style_loop, tracking, visual_card, wb_check
 from . import layout
 
 DELIM = "<<<匯報>>>"
@@ -18,7 +20,7 @@ DELIM = "<<<匯報>>>"
 SYSTEM = prompts.pack("zh-TW")["native_system"]   # 相容舊程式碼；實際使用 Ctx.sys()，依書的語言取自 studio/prompts/
 
 NATIVE_ACTIONS = {"write", "reject", "revise", "deslop", "accept", "sync_tracking", "review", "free", "reply",
-                  "setup_check", "review_all", "goal_check", "review_notes", "revise_notes",
+                  "setup_check", "review_all", "goal_check", "review_notes", "cold_read", "revise_notes",
                   "recover_continue", "illust_prompt", "visual_card", "style_design", "reader_init", "reader_reconcile", "foreshadow_reconcile", "reverse", "glossary_org", "consolidate_entry"} | set(native_files.SPECS)
 
 
@@ -53,8 +55,9 @@ class Ctx:
         total = int(self.prov.get("context_tokens") or (180000 if self.prov.get("type") == "claude_code" else 32768))
         return max(2000, total - int(reserve_output) - 1500)
 
-    def call(self, messages, json_mode=False, max_tokens=None, label="", stage=None, recover=None):
-        """recover={"chapter": N, "kind": "chapter", "prefix": 已有文字}：失敗或截斷時把已輸出的文字存成恢復稿。"""
+    def call(self, messages, json_mode=False, max_tokens=None, label="", stage=None, recover=None, isolated=False):
+        """recover={"chapter": N, "kind": "chapter", "prefix": 已有文字}：失敗或截斷時把已輸出的文字存成恢復稿。
+        isolated：Claude Code 改在空資料夾執行，不會自動載入這本書的 CLAUDE.md（冷讀用；API 執行者本來就只看得到訊息）。"""
         job = self.job
         buf = {"s": "", "t": "", "last": time.time(), "all": []}
 
@@ -97,7 +100,7 @@ class Ctx:
             return "reuse"
 
         if self.prov.get("type") == "claude_code":
-            return self._call_claude(messages, label)
+            return self._call_claude(messages, label, isolated)
         adapter, effort = providers.reasoning_for(self.prov, stage)
         tag = "" if adapter == "none" or not stage else "（思考：%s）" % ("關閉" if effort == "off" else effort)
         job.emit("stream_start", text=label + tag, json=json_mode)
@@ -126,15 +129,16 @@ class Ctx:
                                  "請到設定把這個執行者的「最大輸出」調高（DeepSeek 建議 32768 以上）。" % (max_tokens or self.prov.get("max_output")))
         return text
 
-    def _call_claude(self, messages, label):
+    def _call_claude(self, messages, label, isolated=False):
         """Claude Code：一次 claude -p，不用工具（工作台自己分批的長任務用）。"""
         from . import runner
         system = "\n".join(m["content"] for m in messages if m["role"] == "system")
         prompt = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
         self.job.emit("stream_start", text=label + "（Claude Code）", json=True)
         try:
-            text, usage = runner.claude_print(self.opts or {}, prompt, system, cwd=self.book, model=self.prov.get("model"),
-                                              should_stop=lambda: self.job.status == "cancelled")
+            with tempfile.TemporaryDirectory(prefix="ns-cold-") if isolated else contextlib.nullcontext(self.book) as cwd:
+                text, usage = runner.claude_print(self.opts or {}, prompt, system, cwd=cwd, model=self.prov.get("model"),
+                                                  should_stop=lambda: self.job.status == "cancelled")
         except runner.ClaudeOnceError as e:
             self.job.emit("stream_end")
             if self.job.status == "cancelled":
@@ -1015,6 +1019,45 @@ def act_review_notes(c, p):
     c.job.result = revision.review_md(no, rec)
 
 
+def _cold_json(c, msgs, label, isolated=False):
+    """冷讀的兩次呼叫：要思考，所以走 review 階段；JSON 壞掉時請模型重出一次。"""
+    out = c.call(msgs, json_mode=True, max_tokens=_out_tokens(c), label=label, stage="review", isolated=isolated)
+    try:
+        return providers.parse_json(out)
+    except providers.ProviderError:
+        c.job.emit("log", text="JSON 格式有誤，請模型重新輸出一次……")
+    out = c.call(msgs + [{"role": "assistant", "content": out}, {"role": "user", "content": _P()["json_retry_short"]}],
+                 json_mode=True, max_tokens=_out_tokens(c), label=label + "（重試）", stage="review", isolated=isolated)
+    return providers.parse_json(out)
+
+
+def act_cold_read(c, p):
+    """冷讀審稿：第一次只給正文與前情，第二次才拿作者資料比對（見 cold_read.py）。"""
+    no = int(p.get("chapter"))
+    rel, text = _review_target(c, no, p)
+    if not text:
+        raise NativeError("第%d章沒有可以審查的稿子" % no)
+    room = c.budget(_out_tokens(c) + context.est_tokens(text))
+    so_far, dropped, has_prev = cold_read.story_so_far(c.book, no, room)
+    if no > 1 and not has_prev:
+        c.job.emit("log", text="提醒：前一章還沒有採用的正文，冷讀會缺前情，「沒看懂」可能偏多。")
+    if dropped:
+        c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
+    rep = cold_read.normalize_report(
+        _cold_json(c, cold_read.read_messages(no, so_far, text), "冷讀第%d章" % no, isolated=True))
+    if not rep["story"]:
+        raise NativeError("模型沒有回傳冷讀結果，請再試一次或換一個執行者。")
+    with context.filter_scope(compact=_is_compact(c)):
+        msgs, dropped = cold_read.compare_messages(
+            c.book, no, rel, text, rep, c.sys("json"),
+            c.budget(_out_tokens(c) + context.est_tokens(text) + context.est_tokens(cold_read.report_text(rep))))
+    if dropped:
+        c.job.emit("log", text="上下文超出長度，略過：%s" % "、".join(dropped))
+    rv = cold_read.to_review(_cold_json(c, msgs, "比對第%d章的安排" % no), text)
+    rec = revision.save_cold(c.book, no, rel, text, rv, rep, c.prov.get("id"))
+    c.job.result = cold_read.result_md(no, rec, len(rv["items"]))
+
+
 def act_revise_notes(c, p):
     no = int(p.get("chapter"))
     rv = revision.load_review(c.book, no)
@@ -1421,6 +1464,7 @@ HANDLERS = {"write": act_write, "reject": act_reject, "revise": act_revise, "des
             "review_all": lambda c, p: native_files.act_review_all(c, p, c.sys()),
             "goal_check": lambda c, p: act_goal_check(c, p),
             "review_notes": lambda c, p: act_review_notes(c, p),
+            "cold_read": lambda c, p: act_cold_read(c, p),
             "revise_notes": lambda c, p: act_revise_notes(c, p),
             "recover_continue": lambda c, p: act_recover_continue(c, p),
             "illust_prompt": lambda c, p: act_illust_prompt(c, p),

@@ -83,6 +83,7 @@
       h("input", { type: "radio", name: "c-pmode", value: v, checked }),
       h("span", {}, label)));
     const pscheckBox = h("input", { type: "checkbox", id: "c-pscheck", checked: c.pipeline_style_check !== false });
+    const pcoldBox = h("input", { type: "checkbox", id: "c-pcold", checked: !!c.pipeline_cold_read });
     const apeInput = h("input", { type: "number", id: "c-ape", min: "0", value: String(c.autopilot_every != null ? c.autopilot_every : 0) });
     const apsmInput = h("input", { type: "number", id: "c-apsm", min: "1", value: String(c.autopilot_stop_must != null ? c.autopilot_stop_must : 1) });
     const apssInput = h("input", { type: "number", step: "0.1", id: "c-apss", min: "1", value: String(c.autopilot_stop_style != null ? c.autopilot_stop_style : 2.4) });
@@ -175,6 +176,7 @@
         h("div", { class: "seg compact", id: "c-pmode" }, pmodeRadios),
         h("div", { class: "muted small" }, "章綱核對發現沒寫到的情節點，會一併交給修訂。開始時也可以臨時改這兩項。"),
         h("label", { class: "cb" }, pscheckBox, " 文風檢查（本機計算，不花錢；關掉就跳過這一步）"),
+        h("label", { class: "cb", title: "落差會列成「建議修」，要勾選這個等級才會交給修訂。" }, pcoldBox, " 審查後加跑冷讀審稿（每章多 2 次 AI 呼叫；開始時也可以臨時改）"),
         h("div", { class: "f" }, h("span", {}, "自動駕駛：每幾章停下來檢查一次（0＝不檢查）", FE.helpTip("autopilot"))),
         h("div", { class: "grid g3" },
           h("label", { class: "f" }, h("span", {}, "每幾章檢查"), apeInput),
@@ -546,6 +548,7 @@
             pipeline_severities: Array.from(document.querySelectorAll("#c-psev input:checked")).map((x) => x.value),
             pipeline_mode: document.querySelector('input[name="c-pmode"]:checked').value,
             pipeline_style_check: pscheckBox.checked,
+            pipeline_cold_read: pcoldBox.checked,
             autopilot_every: parseInt(apeInput.value, 10) || 0,
             autopilot_stop_must: parseInt(apsmInput.value, 10) || 1,
             autopilot_stop_style: parseFloat(apssInput.value) || 2.4,

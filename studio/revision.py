@@ -159,8 +159,55 @@ def merge_local_checks(review, book_dir, path, checker):
     return dict(review, items=items, local=added)
 
 
+def _renumber(items):
+    items = sorted(items, key=lambda x: SEVERITIES.index(x["severity"]))
+    return [dict(x, id="R%d" % (i + 1)) for i, x in enumerate(items)]
+
+
+def _same_draft(rec, path, text):
+    return bool(rec) and rec.get("path") == path and rec.get("hash") == goals.text_hash(text)
+
+
 def save_review(book_dir, no, path, text, review, provider):
-    rec = dict(review, chapter=no, path=path, hash=goals.text_hash(text), checked_at=time.time(), provider=provider)
+    old = load_review(book_dir, no)
+    if _same_draft(old, path, text) and old.get("cold"):      # 同一份稿子重新審查：先前的冷讀結果留著
+        kept = [x for x in old.get("items") or [] if x.get("cold")]
+        review = dict(review, cold=old["cold"], items=_renumber(list(review.get("items") or []) + kept))
+    return _write_review(book_dir, no, path, text, review, provider)
+
+
+def save_cold(book_dir, no, path, text, review, report, provider):
+    """冷讀結果併進審查紀錄：同一份稿子已有審查就只換掉舊的冷讀意見；沒有就另建一份並標 cold_only。"""
+    old = load_review(book_dir, no)
+    same = _same_draft(old, path, text)
+    items = [x for x in (old.get("items") or []) if not x.get("cold")] if same else []
+    items += [dict(x, cold=True) for x in review["items"]]
+    cold = {"report": report, "summary": review.get("summary") or "", "checked_at": time.time(), "provider": provider}
+    if same and not old.get("cold_only"):
+        rec = dict(old, items=_renumber(items), cold=cold)
+        rec.pop("stale", None)
+        return _write_review(book_dir, no, path, text, rec, old.get("provider"), old.get("checked_at"))
+    return _write_review(book_dir, no, path, text,
+                         {"summary": cold["summary"], "items": _renumber(items), "cold": cold, "cold_only": True}, provider)
+
+
+def drop_cold(book_dir, no):
+    """拿掉冷讀的意見與報告，一般審查意見不動；只有冷讀的紀錄整份刪掉。"""
+    old = load_review(book_dir, no)
+    if not old or not old.get("cold"):
+        return
+    path = layout.path(book_dir, layout.STUDIO_REVIEW, layout.chapter_json(no))
+    if old.get("cold_only"):
+        os.remove(path)
+        return
+    rec = {k: v for k, v in old.items() if k not in ("cold", "stale")}
+    rec["items"] = _renumber([x for x in old.get("items") or [] if not x.get("cold")])
+    project.write_atomic(path, json.dumps(rec, ensure_ascii=False, indent=1))
+
+
+def _write_review(book_dir, no, path, text, review, provider, checked_at=None):
+    rec = dict(review, chapter=no, path=path, hash=goals.text_hash(text), checked_at=checked_at or time.time(),
+               provider=provider)
     project.write_atomic(os.path.join(_dir(book_dir, layout.STUDIO_REVIEW), layout.chapter_json(no)),
                          json.dumps(rec, ensure_ascii=False, indent=1))
     return rec

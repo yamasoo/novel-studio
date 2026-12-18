@@ -197,7 +197,7 @@
           h("td", { class: "num" },
             downloadLink(x.file, "btn sm"),
             " ",
-            h("button", {
+            x.file.endsWith(".html") ? h("a", { class: "btn sm", href: B("/exports/" + enc(x.file)) + "?view=1", target: "_blank", rel: "noopener" }, "播放") : h("button", {
               class: "sm", type: "button", title: "以固定書名覆蓋推送到 WebDAV",
               onclick: async (ev) => {
                 const btn = ev.currentTarget;

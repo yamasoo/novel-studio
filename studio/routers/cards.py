@@ -19,7 +19,7 @@ async def book_card_save(book_id: str, req: Request):
     """手動編輯視覺卡（寫進設定檔的「## 繪圖提示」一節）。"""
     body = await req.json()
     d = _APP.book_dir(book_id)
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     f = body.get("file") or ""
     if not f.startswith((layout.CHARACTERS + "/", layout.FACTIONS + "/", layout.WORLD + "/")):
         raise HTTPException(400, "只有角色、勢力、世界觀的設定檔可以加視覺卡")
@@ -113,7 +113,7 @@ async def book_visual_card_stage_save(book_id: str, req: Request):
     """新增或更新一筆跨卷外觀階段（追加模式，不覆蓋既有基底外觀與預設服裝）。"""
     body = await req.json()
     d = _APP.book_dir(book_id)
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     f = (body.get("file") or "").replace("\\", "/")
     if not f.startswith(layout.CHARACTERS + "/"):
         raise HTTPException(400, "只有角色設定檔可以新增跨卷外觀階段")
@@ -131,7 +131,7 @@ async def book_visual_card_stage_delete(book_id: str, req: Request):
     """刪除單一跨卷外觀階段（保留基底外觀與預設服裝）。"""
     body = await req.json()
     d = _APP.book_dir(book_id)
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     f = (body.get("file") or "").replace("\\", "/")
     sid = str(body.get("stage_id") or "").strip()
     found = _find_vcard_for_file(d, f)
@@ -177,7 +177,7 @@ async def book_visual_card_save(book_id: str, req: Request):
     """儲存結構化角色視覺卡（寫入 bible/visual-cards/<id>.md，並同步摘要至原角色檔）。"""
     body = await req.json()
     d = _APP.book_dir(book_id)
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     raw = body.get("card") if isinstance(body.get("card"), dict) else body
     source = str(raw.get("source") or body.get("file") or "").replace("\\", "/")
     if source and not source.startswith(layout.CHARACTERS + "/"):

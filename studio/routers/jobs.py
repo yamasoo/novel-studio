@@ -305,7 +305,7 @@ def claude_doc_revise_job(book_id, d, prov, params):
 
 async def start_job(book_id: str, req: Request):
     d = _APP.book_dir(book_id)
-    _APP._guard_pipeline(book_id)
+    _APP.guard_pipeline(book_id)
     body = await req.json()
     action = body.get("action", "free")
     resume = body.get("resume")

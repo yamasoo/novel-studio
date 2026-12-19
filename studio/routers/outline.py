@@ -57,7 +57,7 @@ def book_volumes(book_id: str):
 
 async def book_volume_adopt(book_id: str, req: Request):
     """採用卷綱草稿：搬到正式卷綱、狀態改「已確認」。"""
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     d = _APP.book_dir(book_id)
     body = await req.json()
     try:

@@ -1,35 +1,49 @@
-"""OpenAI 相容（含 llama-server 多模態 VLM）＋ Gemini 原生呼叫器（純標準函式庫）＋ OpenCC 繁中護欄。"""
+"""OpenAI 相容（含 llama-server 多模態 VLM）＋ Gemini 原生呼叫器（純標準函式庫）＋ OpenCC 繁中護欄。
+
+HTTP 重試、Gemini 原生協定、本機代理繞過與 OpenCC 快取委派給 `studio.llm_core`。
+"""
 import base64
-import json
+import logging
 import mimetypes
 import re
-import socket
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
+
+from studio.llm_core import (
+    DEFAULT_GEMINI_MODEL,
+    GEMINI_SAFETY_OFF as _GEMINI_SAFETY_OFF,
+    LLMError,
+    RETRY_STATUS,
+    chat_gemini_native as _core_chat_gemini_native,
+    chat_openai_compat as _core_chat_openai_compat,
+    convert_chinese,
+    http_error as _http_error,
+    is_gemini_native as _is_gemini_native,
+    is_local_url,
+    opener_for as _opener,
+)
 
 from . import settings
 
-RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504)
-_OPENCC_CACHE = {}
+log = logging.getLogger("novel-studio.picwrite.llm")
+
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 _SPECIAL_TOK_RE = re.compile(r"<\|(?:im_end|im_start|endoftext|eot_id|end_of_turn)\|>", re.IGNORECASE)
 
-_GEMINI_SAFETY_OFF = [
-    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+__all__ = [
+    "LLMError",
+    "RETRY_STATUS",
+    "_GEMINI_SAFETY_OFF",
+    "_http_error",
+    "_is_gemini_native",
+    "_opener",
+    "chat_complete",
+    "convert_chinese",
+    "encode_image_data_uri",
+    "find_provider",
+    "is_local_url",
+    "normalize_tw_punctuation",
+    "strip_thinking",
 ]
-
-
-class LLMError(Exception):
-    def __init__(self, message, status=None, retryable=False):
-        super().__init__(message)
-        self.status = status
-        self.retryable = retryable
 
 
 def find_provider(cfg, provider_id=None):
@@ -41,33 +55,6 @@ def find_provider(cfg, provider_id=None):
         if p.get("id") == wanted:
             return dict(p)
     raise LLMError("找不到 provider「%s」" % wanted)
-
-
-def is_local_url(url):
-    host = urllib.parse.urlparse(str(url or "")).hostname or ""
-    return host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local")
-
-
-def _opener(url):
-    if is_local_url(url):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
-
-
-def _http_error(err):
-    try:
-        detail = err.read().decode("utf-8", "replace")[:600]
-    except Exception:
-        detail = str(err)
-    return LLMError("HTTP %d：%s" % (err.code, detail), status=err.code, retryable=err.code in RETRY_STATUS)
-
-
-def _is_gemini_native(prov):
-    ptype = str(prov.get("type") or "").strip().lower()
-    base = str(prov.get("base_url") or "").strip().lower().rstrip("/")
-    if "/openai" in base:
-        return False
-    return ptype == "gemini" or "generativelanguage.googleapis.com" in base
 
 
 def strip_thinking(text):
@@ -104,89 +91,25 @@ def encode_image_data_uri(image_path, *, max_side=1280):
                 im.save(buf, format="JPEG", quality=90)
                 raw = buf.getvalue()
                 mime = "image/jpeg"
-    except Exception:
-        pass
+    except Exception as err:
+        log.debug("圖片縮放失敗（%s），改送原圖：%s", p.name, err)
     b64 = base64.b64encode(raw).decode("ascii")
     return "data:%s;base64,%s" % (mime, b64), mime, b64
 
 
 def _chat_gemini_native(prov, messages, key, *, temperature=None, max_tokens=None, timeout=240, retries=2):
-    base = str(prov.get("base_url") or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
-    model = str(prov.get("model") or "gemini-2.5-flash").strip()
-    if model.startswith("models/"):
-        model = model[7:]
-    url = "%s/models/%s:generateContent" % (base, urllib.parse.quote(model, safe=""))
-
-    sys_parts = []
-    contents = []
-    for m in messages or []:
-        role = str(m.get("role") or "user")
-        content = m.get("content")
-        if role == "system":
-            if isinstance(content, str) and content.strip():
-                sys_parts.append({"text": content})
-            continue
-        g_role = "model" if role == "assistant" else "user"
-        parts = []
-        if isinstance(content, list):
-            for item in content:
-                if not isinstance(item, dict):
-                    continue
-                if item.get("type") == "text":
-                    parts.append({"text": str(item.get("text") or "")})
-                elif item.get("type") == "image_url":
-                    img_url = str((item.get("image_url") or {}).get("url") or "")
-                    if img_url.startswith("data:") and ";base64," in img_url:
-                        header, b64 = img_url.split(";base64,", 1)
-                        mime = header[5:] or "image/jpeg"
-                        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
-        else:
-            parts.append({"text": str(content or "")})
-        if parts:
-            contents.append({"role": g_role, "parts": parts})
-
-    body = {
-        "contents": contents,
-        "generationConfig": {
-            "temperature": float(prov.get("temperature", 0.8) if temperature is None else temperature),
-            "maxOutputTokens": int(max_tokens or prov.get("max_output") or 8192),
-        },
-        "safetySettings": list(_GEMINI_SAFETY_OFF),
-    }
-    if sys_parts:
-        body["systemInstruction"] = {"parts": sys_parts}
-
-    headers = {"Content-Type": "application/json", "x-goog-api-key": key}
-    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    opener = _opener(url)
-    last_err = None
-
-    for attempt in range(max(1, int(retries) + 1)):
-        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-        try:
-            with opener.open(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8", "replace")
-            data = json.loads(raw)
-            cands = data.get("candidates") or []
-            if not cands:
-                fb = data.get("promptFeedback") or {}
-                raise LLMError("Gemini 未回傳候選結果（%s）" % (fb.get("blockReason") or "empty"))
-            parts = ((cands[0].get("content") or {}).get("parts")) or []
-            texts = [str(p.get("text") or "") for p in parts if isinstance(p, dict) and not p.get("thought")]
-            return strip_thinking("".join(texts).strip())
-        except urllib.error.HTTPError as err:
-            last_err = _http_error(err)
-            if not last_err.retryable or attempt >= retries:
-                raise last_err
-        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as err:
-            last_err = LLMError("連線失敗（%s）：%s" % (base, err), retryable=True)
-            if attempt >= retries:
-                raise last_err
-        except json.JSONDecodeError as err:
-            raise LLMError("Gemini 回傳非合法 JSON：%s" % err)
-        time.sleep(min(4.0, 0.8 * (2 ** attempt)))
-
-    raise last_err or LLMError("未知的 Gemini 呼叫錯誤")
+    text = _core_chat_gemini_native(
+        prov,
+        messages,
+        key,
+        default_model=DEFAULT_GEMINI_MODEL,
+        default_temp=0.8,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=timeout,
+        retries=retries,
+    )
+    return strip_thinking(text)
 
 
 def chat_complete(
@@ -250,57 +173,8 @@ def chat_complete(
     if key:
         headers["Authorization"] = "Bearer %s" % key
 
-    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    opener = _opener(url)
-    last_err = None
-
-    for attempt in range(max(1, int(retries) + 1)):
-        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-        try:
-            with opener.open(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8", "replace")
-            data = json.loads(raw)
-            choices = data.get("choices") or []
-            if not choices:
-                raise LLMError("模型未回傳 choices")
-            msg = choices[0].get("message") or {}
-            content = msg.get("content")
-            if isinstance(content, list):
-                content = "".join(str(part.get("text") or "") for part in content if isinstance(part, dict))
-            return strip_thinking(str(content or "").strip())
-        except urllib.error.HTTPError as err:
-            last_err = _http_error(err)
-            if not last_err.retryable or attempt >= retries:
-                raise last_err
-        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as err:
-            last_err = LLMError("連線失敗（%s）：%s" % (base, err), retryable=True)
-            if attempt >= retries:
-                raise last_err
-        except json.JSONDecodeError as err:
-            raise LLMError("模型回傳非合法 JSON：%s" % err)
-        time.sleep(min(4.0, 0.8 * (2 ** attempt)))
-
-    raise last_err or LLMError("未知的 LLM 呼叫錯誤")
-
-
-def convert_chinese(text, mode="s2twp"):
-    """使用 OpenCC 進行簡轉繁（台灣慣用語 s2twp）。未安裝 opencc 時原樣回傳。"""
-    if not text or not mode:
-        return text
-    cc = _OPENCC_CACHE.get(mode)
-    if cc is None:
-        try:
-            from opencc import OpenCC
-            cc = OpenCC(mode)
-        except Exception:
-            cc = False
-        _OPENCC_CACHE[mode] = cc
-    if not cc:
-        return text
-    try:
-        return cc.convert(text)
-    except Exception:
-        return text
+    text = _core_chat_openai_compat(url, headers, body, base_label=base, timeout=timeout, retries=retries)
+    return strip_thinking(text)
 
 
 def normalize_tw_punctuation(text):

@@ -181,9 +181,8 @@ def save(book_dir, no, issues):
         if os.path.isfile(p):
             os.remove(p)
         return
-    os.makedirs(d, exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"chapter": no, "time": time.time(), "issues": issues}, f, ensure_ascii=False, indent=1)
+    project.write_atomic(p, json.dumps({"chapter": no, "time": time.time(), "issues": issues},
+                                       ensure_ascii=False, indent=1))
 
 
 def run(book_dir, no, revision=False, data=None):

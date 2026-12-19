@@ -49,9 +49,7 @@ def template_dir():
 
 
 def _write(p, text):
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text if text.endswith("\n") else text + "\n")
+    project.write_atomic(p, text if text.endswith("\n") else text + "\n")
 
 
 def _lang_label(lang):

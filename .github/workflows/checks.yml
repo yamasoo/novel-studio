@@ -54,7 +54,7 @@ jobs:
       - name: ruff
         run: |
           pip install ruff
-          ruff check app.py studio ns_jobs.py
+          ruff check app.py studio ns_jobs.py ntrans picwrite
 
       # 1) 既有檢查：提示詞包的鍵／變數、語言檔的變數與空值、路徑不被翻譯
       - name: check_i18n

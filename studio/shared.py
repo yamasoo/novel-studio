@@ -70,8 +70,7 @@ def shared_dir(library, create=False):
             os.makedirs(os.path.join(d, sub), exist_ok=True)
         p = os.path.join(d, layout.SHARED_PREFS)
         if not os.path.isfile(p):
-            with open(p, "w", encoding="utf-8", newline="\n") as f:
-                f.write(PREFS_TEMPLATE)
+            project.write_atomic(p, PREFS_TEMPLATE)
     return d
 
 
@@ -214,13 +213,12 @@ def create_style(library, name, source=None, sample_text=None, exclude=(), lang=
                           "skills", *layout.parts(layout.TEMPLATES_IN_SKILLS), layout.TPL_STYLE)
         st = st if os.path.isfile(st) else STYLE_TEMPLATE
         text = project.read_text(st) if os.path.isfile(st) else "---\ntype: style\n---\n\n# 文風\n"
-    text = set_fm(set_fm(set_fm(text, "name", name), "type", "文風"), "lang", lang)  # literal-ok: frontmatter 類型值，第四批後半換
+    text = set_fm(set_fm(set_fm(text, "name", name), "type", "style"), "lang", lang)
     text = re.sub(r"(?m)^# 本書文風\s*$", "# 文風：%s" % name, text, count=1)
     if sample_text:
         text = put_metrics(text, analyze(sample_text, exclude))
         text = put_samples(text, sample_text)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    project.write_atomic(p, text)
     return {"name": name, "file": layout.SHARED_STYLES + "/" + name + ".md"}
 
 
@@ -229,8 +227,7 @@ def restat_style(library, name, sample_text):
     if not os.path.isfile(p):
         raise SharedError("找不到這個文風")
     text = put_metrics(project.read_text(p), analyze(sample_text))
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    project.write_atomic(p, text)
     return parse_metrics(text)
 
 
@@ -241,7 +238,7 @@ def apply_style(library, name, book_dir):
     dst = layout.path(book_dir, layout.STYLE)
     _backup(book_dir, dst, layout.SHARED_STYLES)
     text = project.read_text(src)
-    text = set_fm(set_fm(set_fm(set_fm(text, "type", "文風"), "source", "共用文風「%s」" % name), "name", None), "lang", None)  # literal-ok: frontmatter 類型值，第四批後半換
+    text = set_fm(set_fm(set_fm(set_fm(text, "type", "style"), "source", "共用文風「%s」" % name), "name", None), "lang", None)
     project.write_atomic(dst, text)
     return layout.STYLE
 
@@ -255,9 +252,8 @@ def save_style_from_book(library, name, book_dir, overwrite=False):
     dst = os.path.join(d, name + ".md")
     if os.path.exists(dst) and not overwrite:
         raise SharedError("已經有叫「%s」的文風了" % name)
-    text = set_fm(set_fm(set_fm(project.read_text(src), "名稱", name), "來源", None), "語言", lang_mod.book_lang(book_dir))
-    with open(dst, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    text = set_fm(set_fm(set_fm(project.read_text(src), "name", name), "source", None), "lang", lang_mod.book_lang(book_dir))
+    project.write_atomic(dst, text)
     return {"name": name}
 
 
@@ -509,9 +505,8 @@ def copy_preset(library, name, new_name=None):
     dst = os.path.join(d, new_name + ".md")
     if os.path.exists(dst):
         raise SharedError("「我的結構」裡已經有「%s」了" % new_name)
-    text = set_fm(project.read_text(src), "名稱", new_name)      # 語言沿用來源（內建結構沒標＝繁體中文）
-    with open(dst, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    text = set_fm(project.read_text(src), "name", new_name)      # 語言沿用來源（內建結構沒標＝繁體中文）
+    project.write_atomic(dst, text)
     return {"name": new_name}
 
 
@@ -521,8 +516,7 @@ def new_structure(library, name, lang=None):
     p = os.path.join(d, name + ".md")
     if os.path.exists(p):
         raise SharedError("已經有叫「%s」的結構了" % name)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(set_fm(STRUCTURE_TEMPLATE.replace("{name}", name), "語言", lang_mod.normalize(lang)))
+    project.write_atomic(p, set_fm(STRUCTURE_TEMPLATE.replace("{name}", name), "lang", lang_mod.normalize(lang)))
     return {"name": name}
 
 

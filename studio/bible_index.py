@@ -240,9 +240,7 @@ def rebuild(book_dir):
     from . import lang as lang_mod
     data = build(book_dir)
     p = os.path.join(book_dir, INDEX_REL)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(_index_markdown(data, lang_mod.book_lang(book_dir)))
+    project.write_atomic(p, _index_markdown(data, lang_mod.book_lang(book_dir)))
     data["written"] = INDEX_REL
     return data
 

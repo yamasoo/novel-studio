@@ -194,7 +194,7 @@ def restart_server():
     if running:
         raise HTTPException(409, "還有 %d 個任務在執行（%s），請等它結束或先停止。" % (
             len(running), "、".join(j.title for j in running[:3])))
-    _APP._restart["requested"] = True
+    _APP.request_restart()
 
     def stop():
         time.sleep(0.4)

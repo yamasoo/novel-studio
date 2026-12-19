@@ -4,6 +4,7 @@ AI 供應商：OpenAI 相容的 Chat Completions（DeepSeek、llama.cpp 的 llam
 Ollama、LM Studio、OpenRouter……都適用）。只用標準函式庫。
 """
 import json
+import logging
 import os
 import sys
 import socket
@@ -11,6 +12,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .llm_core import GEMINI_SAFETY_OFF
+
+log = logging.getLogger("novel-studio.providers")
 SECRETS_NAME = "secrets.json"
 
 DEFAULT_PROVIDERS = [
@@ -224,7 +228,8 @@ def _keyring():
             kr = keyring.get_keyring()
             if not isinstance(kr, fail.Keyring) and getattr(kr, "priority", 1) > 0:
                 _KR = keyring
-        except Exception:
+        except Exception as err:
+            log.debug("系統金鑰庫不可用，改用 secrets.json：%s", err)
             _KR = False
     return _KR or None
 
@@ -246,7 +251,8 @@ def _kr_get(pid):
         return ""
     try:
         return kr.get_password(KEYRING_SERVICE, pid) or ""
-    except Exception:
+    except Exception as err:
+        log.debug("讀取金鑰庫（%s）失敗：%s", pid, err)
         return ""
 
 
@@ -260,10 +266,11 @@ def _kr_set(pid, key):
             return kr.get_password(KEYRING_SERVICE, pid) == key
         try:
             kr.delete_password(KEYRING_SERVICE, pid)
-        except Exception:
-            pass
+        except Exception as err:
+            log.debug("刪除金鑰庫項目（%s）略過：%s", pid, err)
         return True
-    except Exception:
+    except Exception as err:
+        log.warning("寫入系統金鑰庫（%s）失敗：%s", pid, err)
         return False
 
 
@@ -273,7 +280,8 @@ def load_secrets(home):
         try:
             with open(p, encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
+        except (OSError, json.JSONDecodeError) as err:
+            log.warning("讀取 %s 失敗：%s", SECRETS_NAME, err)
             return {}
     return {}
 
@@ -284,8 +292,24 @@ def _write_secrets(home, s):
         if os.path.isfile(p):
             os.remove(p)
         return
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(s, f, ensure_ascii=False, indent=2)
+    tmp = "%s.%d.tmp" % (p, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(s, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.name != "nt":
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+        os.replace(tmp, p)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def save_secret(home, pid, key):
@@ -503,13 +527,6 @@ def calibrate_cjk(home, prov, timeout=15):
     return round(len(toks) / float(len(CALIBRATE_TEXT)), 2)
 
 
-GEMINI_SAFETY_OFF = [
-    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-    {"category": "HARM_CATEGORY_CIVIC_INTEGRITY", "threshold": "BLOCK_NONE"},
-]
 _GEMINI_THINK_BUDGET = {"off": 0, "low": 1024, "medium": 4096, "high": 8192, "max": 16384}
 
 

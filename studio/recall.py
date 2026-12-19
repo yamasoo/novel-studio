@@ -85,9 +85,7 @@ def build(book_dir):
     data = {"version": 1, "manifest": digest, "paras": paras}
     p = _cache_path(book_dir)
     try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(data, f, ensure_ascii=False)
+        project.write_atomic(p, json.dumps(data, ensure_ascii=False))
     except OSError:
         pass          # 快取寫不進去（書在唯讀位置）也能用，只是每次重算
     return data

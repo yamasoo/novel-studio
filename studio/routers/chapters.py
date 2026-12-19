@@ -35,7 +35,7 @@ def revision_result(book_id: str, no: int):
 
 async def revision_apply(book_id: str, no: int, req: Request):
     d = _APP.book_dir(book_id)
-    _APP._guard_pipeline(book_id)
+    _APP.guard_pipeline(book_id)
     if _APP.RUNNER.running_for(book_id):
         raise HTTPException(409, "還有任務在執行，請稍後再套用。")
     body = await req.json()
@@ -132,7 +132,7 @@ async def check_file(book_id: str, req: Request):
 
 def accept(book_id: str, no: int, provider: str = None):
     d = _APP.book_dir(book_id)
-    _APP._guard_pipeline(book_id)
+    _APP.guard_pipeline(book_id)
     prov = _APP.get_provider(provider)
     if _APP.RUNNER.running_for(book_id):
         raise HTTPException(409, "還有任務在執行，請稍後再採用。")
@@ -147,7 +147,7 @@ def accept(book_id: str, no: int, provider: str = None):
 
 async def reject(book_id: str, no: int, req: Request):
     d = _APP.book_dir(book_id)
-    _APP._guard_pipeline(book_id)
+    _APP.guard_pipeline(book_id)
     body = await req.json()
     params = {"chapter": no, "note": body.get("note", "")}
     title, prompt = actions.build("reject", params, book_id, lang=lang_mod.book_lang(d))

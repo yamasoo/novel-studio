@@ -151,14 +151,10 @@ def finish(library, info, out, truncated=False):
     backup = ""
     if os.path.isfile(p):
         bdir = os.path.join(os.path.dirname(os.path.dirname(p)), layout.SHARED_BACKUP)
-        os.makedirs(bdir, exist_ok=True)
         bname = layout.shared_style_file(info["name"], time.strftime("%Y%m%d-%H%M%S"))
-        with open(os.path.join(bdir, bname), "w", encoding="utf-8", newline="\n") as f:
-            f.write(info["current"])
+        project.write_atomic(os.path.join(bdir, bname), info["current"])
         backup = "（舊版備份在 _shared/.backup/%s）" % bname
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    project.write_atomic(p, text)
     head = "已寫入共用文風「%s」%s。" % (info["name"], backup)
     if truncated:
         head += "\n⚠ 輸出可能被截斷，請檢查檔案結尾。"

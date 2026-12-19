@@ -41,8 +41,8 @@ def shared_overview():
             "structures": _APP.wrap(lambda: shared.list_structures(lib)),
             "prefs": {"exists": os.path.isfile(prefs), "banned": len(banned),
                       "active": bool(os.path.isfile(prefs) and shared._meaningful(project.read_text(prefs)))},
-            "books": _APP._book_list(),
-            "book_langs": {b: lang_mod.book_lang(_APP.book_dir(b)) for b in _APP._book_list()}}   # 套用時，語言不同的書要標出來
+            "books": _APP.book_list(),
+            "book_langs": {b: lang_mod.book_lang(_APP.book_dir(b)) for b in _APP.book_list()}}   # 套用時，語言不同的書要標出來
 
 
 def shared_init():
@@ -79,9 +79,7 @@ async def shared_file_put(req: Request):
         raise HTTPException(400, "只能編輯 .md 檔案")
     if os.path.isfile(p) and body.get("mtime") and abs(os.path.getmtime(p) - float(body["mtime"])) > 0.001:
         raise HTTPException(409, "檔案在你編輯期間被修改過了。請複製你的修改，重新載入後再存。")
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(body.get("text", ""))
+    project.write_atomic(p, body.get("text", ""))
     return {"ok": True, "mtime": os.path.getmtime(p)}
 
 
@@ -129,7 +127,7 @@ async def shared_style_restat(name: str, req: Request):
 
 async def shared_style_apply(name: str, req: Request):
     body = await req.json()
-    _APP._guard_book(body.get("book"))
+    _APP.guard_book(body.get("book"))
     return {"path": _APP.wrap(lambda: shared.apply_style(_APP.library(), name, _APP.book_dir(body.get("book") or "")))}
 
 
@@ -212,7 +210,7 @@ async def shared_structure_new(req: Request):
 
 async def shared_structure_apply(name: str, req: Request):
     body = await req.json()
-    _APP._guard_book(body.get("book"))
+    _APP.guard_book(body.get("book"))
     d = _APP.book_dir(body.get("book") or "")
     return {"path": _APP.wrap(lambda: shared.apply_structure(_APP.library(), name, body.get("origin") or "mine", d,
                                                         bool(body.get("default")), bool(body.get("overwrite"))))}
@@ -231,19 +229,19 @@ def book_structures(book_id: str, chapter: int = None):
 
 async def book_structure_default(book_id: str, req: Request):
     body = await req.json()
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     _APP.wrap(lambda: shared.set_book_default(_APP.book_dir(book_id), body.get("name") or None))
     return {"ok": True}
 
 
 def book_structure_apply_presets(book_id: str):
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     return _APP.wrap(lambda: shared.apply_all_presets(_APP.library(), _APP.book_dir(book_id)))
 
 
 async def chapter_structure(book_id: str, no: int, req: Request):
     body = await req.json()
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     _APP.wrap(lambda: shared.set_chapter_structure(_APP.book_dir(book_id), no, body.get("name") or None))
     return {"ok": True}
 

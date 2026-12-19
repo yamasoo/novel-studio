@@ -161,14 +161,10 @@ def generate(prov, source_dir, note="", lang=None, rounds=0, progress=None):
 
 def save(book_dir, data):
     d = os.path.join(book_dir, *REL_DIR.split("/"))
-    os.makedirs(d, exist_ok=True)
     json_p = os.path.join(d, layout.SPINOFF_SKELETON_JSON)
-    with open(json_p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    project.write_atomic(json_p, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     md_p = os.path.join(d, layout.SPINOFF_SKELETON_MD)
-    with open(md_p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(show(data))
+    project.write_atomic(md_p, show(data))
     return REL_DIR + "/" + layout.SPINOFF_SKELETON_JSON
 
 

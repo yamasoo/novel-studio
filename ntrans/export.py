@@ -4,7 +4,6 @@ import io
 import re
 import uuid
 import zipfile
-from pathlib import Path
 
 from . import workspace
 

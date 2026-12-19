@@ -20,7 +20,7 @@ def _bind(appmod):
 
 
 def import_info():
-    return {"has_opencc": importer.has_opencc(), "books": _APP._book_list()}
+    return {"has_opencc": importer.has_opencc(), "books": _APP.book_list()}
 
 
 async def import_preview(req: Request):
@@ -43,7 +43,7 @@ async def import_commit(req: Request):
     else:
         book_id = body.get("book") or ""
         d = _APP.book_dir(book_id)
-        _APP._guard_book(book_id)
+        _APP.guard_book(book_id)
     r = _APP.wrap(lambda: importer.commit(d, body.get("payload") or {}, opts, _APP.check_text))
     r["book"] = book_id
     return r
@@ -81,7 +81,7 @@ async def migrate_book(book_id: str, req: Request):
     dry = bool(body.get("dry_run"))
     d = _APP.book_dir(book_id, allow_old=True)
     if not dry:
-        _APP._guard_book(book_id)
+        _APP.guard_book(book_id)
     r = _migrate_view(d, _APP.wrap(lambda: migrate.migrate(d, dry_run=dry)))
     try:
         r["library"] = migrate.migrate_library(_APP.CONFIG.get("library"), dry_run=dry)
@@ -121,7 +121,7 @@ async def new_book(req: Request):
         if not d:
             raise HTTPException(400, str(e))
         resumed = True
-        _APP._guard_book(os.path.basename(d))     # 上一輪的開書任務還在跑就不要重開
+        _APP.guard_book(os.path.basename(d))     # 上一輪的開書任務還在跑就不要重開
     name = os.path.basename(d)
     if not resumed or body.get("lang"):
         lang_mod.set_book_lang(d, body.get("lang"))   # 先記下這本書的語言，開書訪談的指令與之後的所有提示詞才會用對的語言
@@ -362,7 +362,7 @@ def setup_report(book_id: str, job: str = ""):
 
 async def set_book_language(book_id: str, req: Request):
     d = _APP.book_dir(book_id)
-    _APP._guard_book(book_id)
+    _APP.guard_book(book_id)
     body = await req.json()
     lang = lang_mod.set_book_lang(d, body.get("lang"))
     return {"lang": lang, "unit": lang_mod.count_unit(lang)}

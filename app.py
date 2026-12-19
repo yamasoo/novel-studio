@@ -22,9 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from studio import layout
-from studio import migrate
-from studio import ids
+from studio import app_ctx, ids, layout, migrate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -194,18 +192,26 @@ def provider_ids():
 app = FastAPI(title="小說工作台")
 log = logging.getLogger("novel-studio")
 
-_BOOK_LOCK_GUARD = threading.Lock()
-_BOOK_LOCKS = {}
+RESOURCE_LOCKS = app_ctx.ResourceLockManager()
 
 
 def _book_lock_for(book_id):
-    """每一本書一個變更鎖（middleware 用完即放）。"""
-    with _BOOK_LOCK_GUARD:
-        lk = _BOOK_LOCKS.get(book_id)
-        if lk is None:
-            lk = threading.Lock()
-            _BOOK_LOCKS[book_id] = lk
-        return lk
+    """相容舊呼叫端：回傳指定書籍的變更鎖。"""
+    return RESOURCE_LOCKS.get("book:" + str(book_id))
+
+
+def _lock_key_for_path(path):
+    """依 API 路徑決定資源鎖鍵，避免同資源並發寫入互相覆蓋。"""
+    parts = path.split("/")
+    if path.startswith("/api/books/") and len(parts) > 3 and parts[2] == "books" and parts[3]:
+        return "book:" + urllib.parse.unquote(parts[3])
+    if path.startswith("/api/shared/"):
+        return "shared"
+    if path.startswith("/api/ntrans/books/") and len(parts) > 4 and parts[4]:
+        return "ntrans:" + urllib.parse.unquote(parts[4])
+    if path.startswith("/api/picwrite/projects/") and len(parts) > 4 and parts[4]:
+        return "picwrite:" + urllib.parse.unquote(parts[4])
+    return None
 
 # ---------------------------------------------------------------------------
 # 變更端點的守門（報告 S2）：改由 fekit 的 LocalGuard 負責
@@ -450,39 +456,41 @@ from studio.routers import (  # noqa: E402
 )
 
 _APP = sys.modules[__name__]
-app.include_router(system_router.build_router(_APP))
-app.include_router(chapters_router.build_review_router(_APP))
-app.include_router(export_router.build_router(_APP))
-app.include_router(promo_router.build_router(_APP))
-app.include_router(system_router.build_restart_router(_APP))
-app.include_router(shared_router.build_router(_APP))
-app.include_router(books_router.build_import_router(_APP))
-app.include_router(illust_router.build_router(_APP))
-app.include_router(cards_router.build_router(_APP))
-app.include_router(illust_router.build_tags_router(_APP))
-app.include_router(system_router.build_actions_router(_APP))
-app.include_router(books_router.build_router(_APP))
-app.include_router(system_router.build_fs_router(_APP))
-app.include_router(books_router.build_create_router(_APP))
-app.include_router(books_router.build_spinoff_router(_APP))
-app.include_router(books_router.build_drift_router(_APP))
-app.include_router(system_router.build_demo_router(_APP))
-app.include_router(books_router.build_status_router(_APP))
-app.include_router(chapters_router.build_router(_APP))
-app.include_router(bible_router.build_router(_APP))
-app.include_router(chapters_router.build_drafts_router(_APP))
-app.include_router(outline_router.build_backups_router(_APP))
-app.include_router(bible_router.build_delete_router(_APP))
-app.include_router(outline_router.build_router(_APP))
-app.include_router(cards_router.build_manage_router(_APP))
-app.include_router(outline_router.build_doc_revision_router(_APP))
-app.include_router(bible_router.build_tracking_router(_APP))
-app.include_router(kb_router.build_router(_APP))
-app.include_router(bible_router.build_relations_router(_APP))
-app.include_router(files_router.build_router(_APP))
-app.include_router(bible_router.build_index_router(_APP))
-app.include_router(chapters_router.build_candidate_router(_APP))
-app.include_router(jobs_router.build_router(_APP))
+APP_CTX = app_ctx.AppContext.from_module(_APP)
+app.state.ctx = APP_CTX
+app.include_router(system_router.build_router(APP_CTX))
+app.include_router(chapters_router.build_review_router(APP_CTX))
+app.include_router(export_router.build_router(APP_CTX))
+app.include_router(promo_router.build_router(APP_CTX))
+app.include_router(system_router.build_restart_router(APP_CTX))
+app.include_router(shared_router.build_router(APP_CTX))
+app.include_router(books_router.build_import_router(APP_CTX))
+app.include_router(illust_router.build_router(APP_CTX))
+app.include_router(cards_router.build_router(APP_CTX))
+app.include_router(illust_router.build_tags_router(APP_CTX))
+app.include_router(system_router.build_actions_router(APP_CTX))
+app.include_router(books_router.build_router(APP_CTX))
+app.include_router(system_router.build_fs_router(APP_CTX))
+app.include_router(books_router.build_create_router(APP_CTX))
+app.include_router(books_router.build_spinoff_router(APP_CTX))
+app.include_router(books_router.build_drift_router(APP_CTX))
+app.include_router(system_router.build_demo_router(APP_CTX))
+app.include_router(books_router.build_status_router(APP_CTX))
+app.include_router(chapters_router.build_router(APP_CTX))
+app.include_router(bible_router.build_router(APP_CTX))
+app.include_router(chapters_router.build_drafts_router(APP_CTX))
+app.include_router(outline_router.build_backups_router(APP_CTX))
+app.include_router(bible_router.build_delete_router(APP_CTX))
+app.include_router(outline_router.build_router(APP_CTX))
+app.include_router(cards_router.build_manage_router(APP_CTX))
+app.include_router(outline_router.build_doc_revision_router(APP_CTX))
+app.include_router(bible_router.build_tracking_router(APP_CTX))
+app.include_router(kb_router.build_router(APP_CTX))
+app.include_router(bible_router.build_relations_router(APP_CTX))
+app.include_router(files_router.build_router(APP_CTX))
+app.include_router(bible_router.build_index_router(APP_CTX))
+app.include_router(chapters_router.build_candidate_router(APP_CTX))
+app.include_router(jobs_router.build_router(APP_CTX))
 
 # 對外仍掛在 app 上的名稱（測試與既有呼叫端會直接用 app.<名稱>）
 get_config = system_router.get_config
@@ -520,15 +528,13 @@ fe = fekit_install(app, app_name="novel-studio", fs=False,
 
 @app.middleware("http")
 async def _book_write_lock(request: Request, call_next):
-    """同一本書的變更請求一次只跑一個（避免兩個分頁同時寫檔互相蓋掉）。"""
-    path = request.url.path
-    if request.method in ("POST", "PUT", "PATCH", "DELETE") and path.startswith("/api/books/"):
-        parts = path.split("/")
-        if len(parts) > 3 and parts[2] == "books" and parts[3]:
-            book_id = urllib.parse.unquote(parts[3])
-            lk = _book_lock_for(book_id)
+    """同一資源（書籍／共用庫／譯書／圖文專案）的變更請求一次只跑一個，避免並發寫檔互相蓋掉。"""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        key = _lock_key_for_path(request.url.path)
+        if key:
+            lk = RESOURCE_LOCKS.get(key)
             if not lk.acquire(blocking=False):
-                return JSONResponse({"error": "這本書正在處理另一個變更請求，請稍後再試。", "code": "book_busy"},
+                return JSONResponse({"error": "這份資源正在處理另一個變更請求，請稍後再試。", "code": "book_busy"},
                                     status_code=409)
             try:
                 return await call_next(request)

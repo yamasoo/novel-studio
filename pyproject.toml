@@ -4,7 +4,7 @@
 line-length = 160
 target-version = "py310"
 exclude = [".venv", "vendor", "demo", "eval", "i18n", "models", "docs", "examples",
-           "tests", "tools", "ntrans", "picwrite", "plugin", "plugin-en", "plugin-ja", "_shared"]
+           "tests", "tools", "plugin", "plugin-en", "plugin-ja", "_shared"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]

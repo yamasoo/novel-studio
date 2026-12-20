@@ -310,6 +310,25 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
         )
     if run.get("scene_brief"):
         parts += ["- 場景初始情境：%s" % run["scene_brief"].strip()]
+
+    src_ch = run.get("source_chapter") if isinstance(run.get("source_chapter"), dict) else None
+    if src_ch:
+        smode = str(src_ch.get("mode") or "continue").strip().lower()
+        if smode == "rewrite":
+            parts += [
+                "",
+                "【單章改寫／修稿模式】",
+                "- 來源單章：%s（%s/%s）" % (src_ch.get("title") or "", src_ch.get("zone") or "", src_ch.get("rel_file") or ""),
+                "- 請以原章節為底稿直接產出完整改寫正文（可直接作為候選稿比對），保留未要求更動的關鍵事實與伏筆。",
+            ]
+        else:
+            parts += [
+                "",
+                "【單章續寫／後續推演模式】",
+                "- 來源單章：%s（%s/%s）" % (src_ch.get("title") or "", src_ch.get("zone") or "", src_ch.get("rel_file") or ""),
+                "- 請無縫承接原章節結尾的語氣、時間點與角色狀態往下推演，不要複述前文。",
+            ]
+
     if custom_system:
         parts += ["", "【使用者自訂導演／場景 Prompt】", custom_system]
 

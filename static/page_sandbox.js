@@ -151,7 +151,7 @@
     return [];
   }
 
-  function quickOptionsBox(options, onSend, onFill) {
+  function quickOptionsBox(options, onSend, onFill, disabled) {
     if (!options || !options.length) return null;
     return h("div", { class: "sb-quick-opts" },
       h("small", { class: "sb-quick-opts-title" }, "偵測到可選走向（點選直接推演，點 ✎ 可帶入輸入框修改）："),
@@ -160,14 +160,16 @@
           h("button", {
             class: "sb-quick-opt-btn",
             type: "button",
+            disabled: Boolean(disabled),
             title: opt.label,
-            onclick: () => onSend(opt.sendText),
+            onclick: () => { if (!disabled) onSend(opt.sendText); },
           }, h("span", { class: "sb-quick-opt-key" }, opt.key), " ", opt.short),
           h("button", {
-            class: "sb-quick-opt-edit",
+            class: "btn sm sb-quick-opt-edit",
             type: "button",
+            disabled: Boolean(disabled),
             title: "帶入輸入框修改後再送出",
-            onclick: () => onFill(opt.sendText),
+            onclick: () => { if (!disabled) onFill(opt.sendText); },
           }, "✎")))));
   }
 
@@ -289,6 +291,28 @@
     let activeRun = null;
     let promptOpen = false;
     let zenMode = false;
+    let generating = false;
+    let pendingPrompt = "";
+    let lastGenError = "";
+    let genStartMs = 0;
+    let genTimer = null;
+    const genElapsedEls = new Set();
+    const fmtElapsed = () => Math.max(0, Math.floor((Date.now() - genStartMs) / 1000)) + "s";
+    const stopGenTimer = () => {
+      if (genTimer) { clearInterval(genTimer); genTimer = null; }
+      genElapsedEls.clear();
+    };
+    const startGenTimer = () => {
+      stopGenTimer();
+      genStartMs = Date.now();
+      genTimer = setInterval(() => {
+        const txt = "已等待 " + fmtElapsed();
+        genElapsedEls.forEach((el) => {
+          if (el && el.isConnected) el.textContent = txt;
+          else genElapsedEls.delete(el);
+        });
+      }, 1000);
+    };
     let fontSize = (() => {
       try {
         const v = Number(localStorage.getItem("sb_font_size") || 16);
@@ -783,7 +807,7 @@
       const openNewRun = () => {
         const titleIn = h("input", { class: "input", placeholder: "場次名稱（例：亞姆立札前夕軍議）" });
         const locSel = h("select", { class: "input" }, h("option", { value: "" }, "（不指定地點）"), ...nodes.map((n) => h("option", { value: n.id }, n.name || n.id)));
-        const briefIn = h("textarea", { class: "input", rows: 3, placeholder: "初始情境描述（目前局勢、衝突焦點）" });
+        const briefIn = h("textarea", { class: "input", rows: 3, placeholder: "初始情境描述（目前局勢、衝突焦點；改寫模式可填寫改寫方向）" });
         const picked = new Set();
         const charChips = chars.map((c) => {
           const btn = h("button", {
@@ -796,22 +820,138 @@
           }, c.name || c.id);
           return btn;
         });
+
+        // 選填：從主書庫唯讀載入單章作為起點（後續推演 / 改寫分歧）
+        const defaultBookId = (world.meta && world.meta.source_book_id) || "";
+        const srcBookSel = h("select", { class: "input" },
+          h("option", { value: "" }, "（不載入單章，從空白開場）"),
+          ...books.map((b) => h("option", { value: b.id, selected: b.id === defaultBookId }, b.title + " (" + b.id + ")")));
+        const srcChapSel = h("select", { class: "input", disabled: true },
+          h("option", { value: "" }, "請先選擇書本"));
+        const srcModeSel = h("select", { class: "input" },
+          h("option", { value: "continue" }, "後續推演（續寫：將章尾脈絡帶入初始情境）"),
+          h("option", { value: "rewrite" }, "改寫／分歧（If：將原章節放進參考回合）"));
+        const srcHint = h("small", { style: "color:var(--muted)" }, "唯讀讀取主區書本，不會更動任何原檔。");
+        let chapterList = [];
+
+        const loadChaptersForBook = async (bid) => {
+          chapterList = [];
+          srcChapSel.replaceChildren(h("option", { value: "" }, bid ? "讀取章節清單中…" : "請先選擇書本"));
+          srcChapSel.disabled = true;
+          if (!bid) return;
+          try {
+            const res = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/chapters");
+            chapterList = res.chapters || [];
+            if (!chapterList.length) {
+              srcChapSel.replaceChildren(h("option", { value: "" }, "（此書尚無單章 .md）"));
+              return;
+            }
+            srcChapSel.replaceChildren(
+              h("option", { value: "" }, "（請選擇要載入的單章）"),
+              ...chapterList.map((ch, i) => h("option", { value: String(i) },
+                "[" + ch.zone_label + "] " + ch.title + "（" + ch.chars + " 字）")));
+            srcChapSel.disabled = false;
+          } catch (err) {
+            srcChapSel.replaceChildren(h("option", { value: "" }, "讀取失敗"));
+            fail(err);
+          }
+        };
+
+        srcBookSel.addEventListener("change", () => loadChaptersForBook(srcBookSel.value));
+        srcChapSel.addEventListener("change", () => {
+          const idx = srcChapSel.value;
+          const ch = idx !== "" ? chapterList[Number(idx)] : null;
+          if (ch) {
+            if (!titleIn.value.trim()) {
+              titleIn.value = (srcModeSel.value === "rewrite" ? "改寫｜" : "續演｜") + ch.title;
+            }
+            srcHint.textContent = "已選 [" + ch.zone_label + "] " + ch.rel_file + "（約 " + ch.chars + " 字；唯讀讀取，續寫模式自動保留最後 4,000 字）";
+          } else {
+            srcHint.textContent = "唯讀讀取主區書本，不會更動任何原檔。";
+          }
+        });
+        if (defaultBookId && books.some((b) => b.id === defaultBookId)) {
+          loadChaptersForBook(defaultBookId);
+        }
+
+        const chapterBox = books.length ? h("div", { class: "sb-item", style: "gap:6px;padding:10px" },
+          h("strong", { style: "font-size:13px" }, "從主書庫載入單章起點（選填・唯讀）"),
+          srcBookSel,
+          srcChapSel,
+          srcModeSel,
+          srcHint) : null;
+
         actionModal({
           title: "開啟新沙盒推演場次",
+          wide: true,
           body: h("div", { class: "sb-col" },
+            chapterBox,
             h("label", {}, "場次名稱"), titleIn,
             h("label", {}, "發生地點"), locSel,
             h("label", {}, "在場角色"), h("div", { class: "sb-row" }, ...(charChips.length ? charChips : [h("small", {}, "尚無角色")])),
-            h("label", {}, "初始情境"), briefIn),
+            h("label", {}, "初始情境／改寫方向"), briefIn),
           okLabel: "開房",
           onOk: async () => {
+            let sceneBrief = briefIn.value.trim();
+            let initTurns = [];
+            let sourceChapter = null;
+            const bid = srcBookSel.value;
+            const cIdx = srcChapSel.value;
+            if (bid && cIdx !== "" && chapterList[Number(cIdx)]) {
+              const ch = chapterList[Number(cIdx)];
+              const mode = srcModeSel.value || "continue";
+              const tailLimit = mode === "continue" ? 4000 : 0;
+              const loaded = await FE.api(
+                API + "/books/" + encodeURIComponent(bid)
+                + "/chapter?zone=" + encodeURIComponent(ch.zone)
+                + "&file=" + encodeURIComponent(ch.rel_file)
+                + (tailLimit ? ("&tail=" + tailLimit) : ""),
+              );
+              sourceChapter = {
+                book_id: bid,
+                zone: loaded.zone,
+                rel_file: loaded.rel_file,
+                title: loaded.title,
+                mode,
+              };
+              const runPromptCfg = Object.assign({}, promptDraft);
+              if (mode === "continue") {
+                const header = "【接續單章（唯讀載入）】" + loaded.title + "（" + loaded.zone_label + "／" + loaded.rel_file + "）\n以下為前情內容，請直接接續章尾展開後續推演：\n\n" + loaded.text;
+                sceneBrief = sceneBrief ? (header + "\n\n【補充指示】\n" + sceneBrief) : header;
+                const tplCont = mdTemplates.find((t) => t.id === "chapter_continue");
+                if (tplCont) {
+                  selectedTplId = tplCont.id;
+                  runPromptCfg.custom_system = tplCont.body || tplCont.raw || "";
+                }
+                if (!runPromptCfg.option_mode || runPromptCfg.option_mode === "none") {
+                  runPromptCfg.option_mode = "interactive";
+                }
+              } else {
+                const note = sceneBrief || "請依照後續導演指示改寫或重演此章節，輸出結果不會更動主書庫正文。";
+                sceneBrief = "【改寫／分歧模式】來源單章：" + loaded.title + "（" + loaded.zone_label + "／" + loaded.rel_file + "）\n目標：" + note;
+                initTurns = [{
+                  role: "user",
+                  speaker: "原章節參考（唯讀）",
+                  content: "【" + loaded.title + "】\n\n" + loaded.text,
+                }];
+                const tplRw = mdTemplates.find((t) => t.id === "chapter_rewrite");
+                if (tplRw) {
+                  selectedTplId = tplRw.id;
+                  runPromptCfg.custom_system = tplRw.body || tplRw.raw || "";
+                }
+                runPromptCfg.option_mode = "none";
+              }
+              promptDraft = Object.assign({}, runPromptCfg);
+            }
             const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs", {
               method: "POST",
               body: {
                 title: titleIn.value.trim() || "未命名場景",
                 location_id: locSel.value,
                 participants: Array.from(picked),
-                scene_brief: briefIn.value.trim(),
+                scene_brief: sceneBrief,
+                source_chapter: sourceChapter,
+                turns: initTurns,
                 prompt_config: Object.assign({}, promptDraft),
               },
             });
@@ -849,25 +989,38 @@
       const turns = activeRun.turns || [];
       const inputBox = h("textarea", {
         class: "input", rows: 3,
-        placeholder: turns.length
-          ? "輸入導演指令或角色行動…（Ctrl+Enter 送出）"
-          : "選填：可留空直接點「開始第一回合」自動開場，或輸入你想指定的開場指示（Ctrl+Enter 送出）",
+        disabled: generating,
+        placeholder: generating
+          ? "正在等候模型回傳推演內容…"
+          : (turns.length
+            ? "輸入導演指令或角色行動…（Ctrl+Enter 送出）"
+            : "選填：可留空直接點「開始第一回合」自動開場，或輸入你想指定的開場指示（Ctrl+Enter 送出）"),
       });
       const sendTurn = async (text) => {
+        if (generating) return;
         const msg = String(text !== undefined ? text : inputBox.value).trim();
         if (!msg && turns.length > 0) return;
         inputBox.value = "";
+        lastGenError = "";
+        generating = true;
+        pendingPrompt = msg;
+        startGenTimer();
+        refresh();
         try {
-          toast(turns.length ? "沙盒推演中…" : "正在展開第一回合開場…", "info");
           const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/turn", {
             method: "POST",
             body: { input: msg, prompt_config: promptDraft, provider_id: promptDraft.provider_id || "" },
           });
           activeRun = res.run;
           await reloadWorld();
-          refresh();
         } catch (err) {
+          lastGenError = (err && (err.message || String(err))) || "推演失敗，請稍後再試";
           fail(err);
+        } finally {
+          generating = false;
+          pendingPrompt = "";
+          stopGenTimer();
+          refresh();
         }
       };
 
@@ -902,15 +1055,78 @@
         oninput: (e) => { promptDraft.custom_system = e.target.value; },
       });
 
+      let loadingCard = null;
+      if (generating) {
+        const curProvObj = provs.find((p) => p.id === promptDraft.provider_id);
+        const elapsedSpan = h("span", { class: "sb-loading-elapsed" }, "已等待 " + fmtElapsed());
+        genElapsedEls.add(elapsedSpan);
+        loadingCard = h("div", { class: "sb-msg assistant sb-msg-loading" },
+          h("div", { class: "sb-msg-head" },
+            h("span", {}, "沙盒推演" + (curProvObj ? " · " + (curProvObj.name || curProvObj.id) : "")),
+            elapsedSpan),
+          h("div", { class: "sb-loading-row" },
+            h("span", { class: "sb-spinner" }),
+            h("strong", {}, turns.length ? "沙盒推演中，正在生成下一段劇情…" : "正在展開第一回合開場…")),
+          h("div", { class: "sb-skel-lines" },
+            h("div", { class: "sb-skel-line w90" }),
+            h("div", { class: "sb-skel-line w75" }),
+            h("div", { class: "sb-skel-line w55" })));
+        requestAnimationFrame(() => {
+          if (loadingCard && loadingCard.scrollIntoView) {
+            loadingCard.scrollIntoView({ behavior: "smooth", block: "end" });
+          }
+        });
+      }
+
+      const pendingUserCard = (generating && pendingPrompt) ? h("div", { class: "sb-msg user sb-msg-pending" },
+        h("div", { class: "sb-msg-head" }, h("span", {}, "導演指令（傳送中…）")),
+        h("div", { class: "sb-msg-body" }, pendingPrompt)) : null;
+
+      const srcCh = activeRun.source_chapter && typeof activeRun.source_chapter === "object" ? activeRun.source_chapter : null;
+      const hasAiTurn = turns.some((t) => t.role === "assistant");
+      const starterChipsBox = (!hasAiTurn && !generating && srcCh) ? (() => {
+        const isRw = srcCh.mode === "rewrite";
+        const presets = isRw ? [
+          { key: "潤飾", label: "保留主幹，潤飾對白自然度與五感細節", sendText: "請以上方原章節為底稿，保留劇情主幹與關鍵事實，重點潤飾對白自然度、人物語氣差異與五感細節，直接輸出完整改寫正文。" },
+          { key: "節奏", label: "拉快節奏、刪掉重複與冗贅描寫", sendText: "請改寫上方原章節，拉快敘事節奏、刪去重複或冗贅的解釋句，強化動作與對話張力，直接輸出完整改寫正文。" },
+          { key: "視角", label: "改換敘事視角重寫本章", sendText: "請以目前設定的敘事視角重新演繹上方原章節，忠實保留時間點與已知情報限制，直接輸出完整改寫正文。" },
+          { key: "衝突", label: "提高衝突與心理拉扯張力", sendText: "請改寫上方原章節，強化在場角色的利益衝突、言外之意與心理拉扯，不要讓對話太快和解，直接輸出完整改寫正文。" },
+          { key: "分歧", label: "保留前段，改寫後半段走向（If 分歧）", sendText: "請保留上方原章節前半段鋪陳，在關鍵轉折點改寫為不同的決定與後果（If 分歧），直接輸出完整改寫正文。" },
+        ] : [
+          { key: "續寫", label: "直接接續章尾往下推演", sendText: "請直接無縫接續原章節末尾的語氣、時間點與人物狀態，展開下一段推演。" },
+          { key: "衝突", label: "時間推進、切入新的衝突或意外", sendText: "請接續原章節結尾並略微推進時間，引入一個符合世界規則的新衝突、突發消息或外部變數。" },
+          { key: "暗線", label: "先切到配角視角或暗線反應", sendText: "請接續原章節結尾，暫時聚焦在場配角或遠方關聯勢力的隱藏盤算與反應（嚴守情報隔離）。" },
+          { key: "五感", label: "放慢節奏，細寫對話與餘韻", sendText: "請接續原章節結尾，放慢節奏細寫環境氛圍、五感細節與角色之間未說破的對話張力。" },
+        ];
+        return h("div", { class: "sb-quick-opts" },
+          h("small", { class: "sb-quick-opts-title" },
+            (isRw ? "已載入原章節（改寫模式）" : "已載入章尾脈絡（續寫模式）")
+            + "：" + (srcCh.title || srcCh.rel_file) + " — 可直接點選開局（點 ✎ 帶入修改）："),
+          h("div", { class: "sb-quick-opts-list" },
+            ...presets.map((opt) => h("div", { class: "sb-quick-opt" },
+              h("button", {
+                class: "sb-quick-opt-btn",
+                type: "button",
+                onclick: () => sendTurn(opt.sendText),
+              }, h("span", { class: "sb-quick-opt-key" }, opt.key), " ", opt.label),
+              h("button", {
+                class: "btn sm sb-quick-opt-edit",
+                type: "button",
+                title: "帶入輸入框修改後再送出",
+                onclick: () => { inputBox.value = opt.sendText; inputBox.focus(); },
+              }, "✎")))));
+      })() : null;
+
       const chatLog = h("div", { class: "sb-chat-log" },
         ...(turns.length ? turns.map((t, idx) => {
           const isLastAi = t.role === "assistant" && idx === turns.length - 1;
-          const qOpts = isLastAi ? quickOptionsBox(extractQuickOptions(t.content), (txt) => sendTurn(txt), (txt) => { inputBox.value = txt; inputBox.focus(); }) : null;
+          const qOpts = isLastAi ? quickOptionsBox(extractQuickOptions(t.content), (txt) => sendTurn(txt), (txt) => { inputBox.value = txt; inputBox.focus(); }, generating) : null;
           return h("div", { class: "sb-msg " + (t.role === "assistant" ? "assistant" : "user") },
             h("div", { class: "sb-msg-head" },
               h("span", {}, (t.speaker || t.role) + (t.model ? " · " + t.model : "") + (t.seconds ? " · " + t.seconds + "s" : "")),
               h("button", {
                 class: "btn sm", type: "button",
+                disabled: generating,
                 onclick: async () => {
                   try {
                     const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/fork", {
@@ -926,11 +1142,14 @@
               }, "從這裡分岐")),
             h("div", { class: "sb-msg-body" }, t.content),
             qOpts);
-        }) : [
+        }) : (generating ? [] : [
           h("div", { class: "sb-row", style: "justify-content:space-between;align-items:center" },
             h("small", { style: "color:var(--muted)" }, "尚未開始對話，可直接按右側按鈕依目前設定展開第一回合。"),
             h("button", { class: "btn sm primary", type: "button", onclick: () => sendTurn("") }, "▶ 開始第一回合（開場推演）")),
-        ]));
+        ])),
+        starterChipsBox,
+        pendingUserCard,
+        loadingCard);
 
       const deltaPanel = activeRun.delta_draft ? h("div", { class: "sb-delta-box" },
         h("strong", {}, "待審核狀態變動草稿（Delta Draft）"),
@@ -1070,17 +1289,31 @@
         class: "btn sm", type: "button",
         onclick: () => {
           if (!books.length) { toast("找不到目標主區書本", "warn"); return; }
-          const selBook = h("select", { class: "input" }, ...books.map((b) => h("option", { value: b.id }, b.title + " (" + b.id + ")")));
+          const defBook = (srcCh && srcCh.book_id) || (world.meta && world.meta.source_book_id) || "";
+          const defMode = (srcCh && srcCh.mode === "rewrite") ? "latest" : "full";
+          const defZone = (srcCh && srcCh.mode === "rewrite") ? "candidates" : "drafts";
+          const selBook = h("select", { class: "input" }, ...books.map((b) => h("option", { value: b.id, selected: b.id === defBook }, b.title + " (" + b.id + ")")));
           const selZone = h("select", { class: "input" },
-            h("option", { value: "drafts" }, "卷草稿區（outline/drafts/）"),
-            h("option", { value: "candidates" }, "候選稿區（candidates/）"));
+            h("option", { value: "candidates", selected: defZone === "candidates" }, "候選稿區（candidates/，建議用於改寫比對）"),
+            h("option", { value: "drafts", selected: defZone === "drafts" }, "卷草稿區（outline/drafts/）"));
+          const selExportMode = h("select", { class: "input" },
+            h("option", { value: "latest", selected: defMode === "latest" }, "僅匯出最後一則定稿正文（乾淨改稿，不含對話紀錄）"),
+            h("option", { value: "full", selected: defMode === "full" }, "匯出完整推演對話紀錄（含情境與 Delta 草稿）"));
+          const originNote = srcCh
+            ? h("small", { style: "color:var(--muted)" }, "匯出檔頭將自動記錄溯源欄位 origin_chapter：" + srcCh.zone + "/" + srcCh.rel_file + "（不會覆寫正文 manuscript/）。")
+            : h("small", { style: "color:var(--muted)" }, "僅寫入候選稿區或卷草稿區，不會更動正文 manuscript/。");
           actionModal({
             title: "匯出場次至主區（不碰正文 manuscript/）",
-            body: h("div", { class: "sb-col" }, selBook, selZone),
+            body: h("div", { class: "sb-col" },
+              h("label", {}, "目標書本"), selBook,
+              h("label", {}, "匯出位置"), selZone,
+              h("label", {}, "匯出內容"), selExportMode,
+              originNote),
             okLabel: "匯出",
             onOk: async () => {
               const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/export-book", {
-                method: "POST", body: { book_id: selBook.value, zone: selZone.value },
+                method: "POST",
+                body: { book_id: selBook.value, zone: selZone.value, export_mode: selExportMode.value },
               });
               toast("已匯出至 " + res.rel_path, "ok");
               return true;
@@ -1095,7 +1328,24 @@
         onclick: () => { zenMode = !zenMode; refresh(); },
       }, zenMode ? "退出專注模式 (Esc)" : "專注推演");
 
-      const sendBtn = h("button", { class: "btn primary", type: "button", onclick: () => sendTurn() }, turns.length ? "送出推演" : "▶ 開始第一回合");
+      const sendBtn = h("button", {
+        class: "btn primary",
+        type: "button",
+        disabled: generating,
+        onclick: () => sendTurn(),
+      }, generating
+        ? h("span", { class: "sb-row", style: "gap:6px;align-items:center" },
+            h("span", { class: "sb-spinner sb-spinner-light" }),
+            "推演中…")
+        : (turns.length ? "送出推演" : "▶ 開始第一回合"));
+
+      const progressBar = generating ? h("div", { class: "sb-progress-bar", role: "progressbar" }) : null;
+      const errorBox = lastGenError ? h("div", { class: "sb-error-box" },
+        h("div", {}, h("strong", {}, "推演失敗："), lastGenError),
+        h("button", {
+          class: "btn sm", type: "button",
+          onclick: () => { lastGenError = ""; refresh(); },
+        }, "關閉")) : null;
 
       chatLog.style.setProperty("--sb-font-size", fontSize + "px");
 
@@ -1106,10 +1356,12 @@
           h("div", { class: "sb-zen-head" },
             h("strong", {}, activeRun.title),
             h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+          progressBar,
           h("div", { class: "sb-zen-scroll" },
             promptBar,
             promptOpen ? promptCard : null,
             chatLog,
+            errorBox,
             deltaPanel),
           h("div", { class: "sb-zen-foot" },
             h("div", { class: "sb-zen-foot-inner" },
@@ -1126,7 +1378,9 @@
             h("div", { class: "sb-room-toolbar" },
               h("strong", {}, activeRun.title),
               h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+            progressBar,
             chatLog,
+            errorBox,
             deltaPanel,
             inputBox,
             h("div", { class: "sb-row", style: "justify-content:flex-end" }, sendBtn))));

@@ -194,6 +194,61 @@ class SandboxTest(unittest.TestCase):
         self.assertEqual(res_c["relations"], 1)
         self.assertEqual(res_c["secrets"], 1)
 
+    def test_list_and_read_book_chapter(self):
+        bdir = os.path.join(self.lib, "demo-book")
+        ms = os.path.join(bdir, "manuscript")
+        dr = os.path.join(bdir, "outline", "drafts")
+        os.makedirs(ms, exist_ok=True)
+        os.makedirs(dr, exist_ok=True)
+        with open(os.path.join(ms, "ch-01.md"), "w", encoding="utf-8") as f:
+            f.write("---\ntitle: 第一章 風暴前夜\n---\n\n" + "風雨欲來。" * 20)
+        with open(os.path.join(dr, "alt.md"), "w", encoding="utf-8") as f:
+            f.write("# 備用草稿\n\n另一種展開。")
+
+        chapters = bridge.list_book_chapters(bdir, "demo-book")
+        self.assertEqual(len(chapters), 2)
+        zones = {c["zone"] for c in chapters}
+        self.assertEqual(zones, {"manuscript", "drafts"})
+
+        full = bridge.read_book_chapter(bdir, "demo-book", "manuscript", "ch-01.md")
+        self.assertEqual(full["title"], "第一章 風暴前夜")
+        self.assertFalse(full["truncated"])
+
+        tailed = bridge.read_book_chapter(bdir, "demo-book", "manuscript", "ch-01.md", tail_chars=20)
+        self.assertTrue(tailed["truncated"])
+        self.assertIn("前略", tailed["text"])
+
+        with self.assertRaises(workspace.SandboxError):
+            bridge.read_book_chapter(bdir, "demo-book", "manuscript", "../book.json")
+
+        # 驗證續寫 / 改寫模板與 Prompt 分流、latest 匯出與 origin_chapter 溯源
+        ids = {t["id"] for t in templates.list_templates(self.lib)}
+        self.assertIn("chapter_continue", ids)
+        self.assertIn("chapter_rewrite", ids)
+
+        wmeta = workspace.create_world(self.lib, "單章回寫測試", genres=["military"])
+        wid = wmeta["id"]
+        w = workspace.load_world(self.lib, wid)
+        run = workspace.create_run(self.lib, wid, {
+            "title": "改寫｜第一章 風暴前夜",
+            "source_chapter": {"book_id": "demo-book", "zone": "manuscript", "rel_file": "ch-01.md", "title": "第一章 風暴前夜", "mode": "rewrite"},
+            "turns": [
+                {"role": "user", "speaker": "原章節參考（唯讀）", "content": "舊稿內容"},
+                {"role": "assistant", "speaker": "沙盒推演", "content": "這是改寫完成的定稿正文。"},
+            ],
+        })
+        sys_p = prompts.build_system_prompt(w, run, {"option_mode": "none"}, library_dir=self.lib)
+        self.assertIn("單章改寫／修稿模式", sys_p)
+
+        exp = bridge.export_run_to_book(self.lib, wid, run["id"], bdir, target_zone="candidates", export_mode="latest")
+        self.assertEqual(exp["export_mode"], "latest")
+        out_path = os.path.join(bdir, exp["rel_path"])
+        with open(out_path, encoding="utf-8") as f:
+            exported = f.read()
+        self.assertIn("origin_chapter: manuscript/ch-01.md", exported)
+        self.assertIn("這是改寫完成的定稿正文。", exported)
+        self.assertNotIn("舊稿內容", exported)
+
 
 if __name__ == "__main__":
     unittest.main()

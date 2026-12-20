@@ -169,3 +169,64 @@
 .sb-row .input { max-width: 100%; }
 .sb-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sb-grow { flex: 1 1 auto; min-width: 0; }
+
+/* 推演進行中狀態（一般模式與 Zen 模式皆清楚可見） */
+@keyframes sb-spin { to { transform: rotate(360deg); } }
+@keyframes sb-indet {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@keyframes sb-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+.sb-progress-bar {
+  position: relative; width: 100%; height: 3px; overflow: hidden;
+  background: var(--accent-soft, rgba(138,59,46,.14)); border-radius: 999px;
+}
+.sb-progress-bar::after {
+  content: ""; position: absolute; left: 0; top: 0; height: 100%; width: 35%;
+  background: var(--accent, #8a3b2e); border-radius: 999px;
+  animation: sb-indet 1.25s ease-in-out infinite;
+}
+.sb-spinner {
+  display: inline-block; width: 14px; height: 14px; flex: 0 0 auto;
+  border: 2px solid var(--accent-soft, rgba(138,59,46,.25));
+  border-top-color: var(--accent, #8a3b2e); border-radius: 50%;
+  animation: sb-spin 0.8s linear infinite;
+}
+.sb-spinner-light {
+  border-color: rgba(255,255,255,.35);
+  border-top-color: #fff;
+}
+.sb-msg-pending { opacity: 0.78; }
+.sb-msg-loading {
+  border-left: 3px solid var(--accent, #8a3b2e);
+  background: var(--card, #fff);
+}
+.sb-loading-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 14px; color: var(--ink, #222);
+}
+.sb-loading-elapsed {
+  font-size: 12px; color: var(--muted, #666);
+  font-variant-numeric: tabular-nums;
+}
+.sb-skel-lines { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.sb-skel-line {
+  height: 11px; border-radius: 6px;
+  background: var(--line, #e2ddd3);
+  animation: sb-pulse 1.4s ease-in-out infinite;
+}
+.sb-skel-line.w90 { width: 90%; }
+.sb-skel-line.w75 { width: 75%; }
+.sb-skel-line.w55 { width: 55%; }
+.sb-quick-opt-btn:disabled,
+.sb-quick-opt-edit:disabled { opacity: 0.5; cursor: not-allowed; }
+.sb-error-box {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  width: 100%; max-width: 820px; margin: 0 auto; box-sizing: border-box;
+  padding: 10px 14px; border-radius: 8px;
+  border: 1px solid #b42318; background: rgba(180,35,24,.08);
+  color: #7a271a; font-size: 13px;
+}

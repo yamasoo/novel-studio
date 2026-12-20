@@ -281,6 +281,16 @@ def create_run(library_dir: str, world_id: str, payload: dict) -> dict:
     d = safe_world_dir(library_dir, world_id)
     rid = "run-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
     now = time.time()
+    init_turns = []
+    for t in (payload.get("turns") or []):
+        if isinstance(t, dict) and str(t.get("content") or "").strip():
+            role = "assistant" if str(t.get("role") or "") == "assistant" else "user"
+            init_turns.append({
+                "role": role,
+                "speaker": str(t.get("speaker") or ("作者／導演" if role == "user" else "沙盒推演")).strip(),
+                "content": str(t.get("content") or "").strip(),
+                "ts": float(t.get("ts") or now),
+            })
     run = {
         "id": rid,
         "title": str(payload.get("title") or "未命名場景").strip(),
@@ -290,7 +300,8 @@ def create_run(library_dir: str, world_id: str, payload: dict) -> dict:
         "prompt_config": payload.get("prompt_config") if isinstance(payload.get("prompt_config"), dict) else {},
         "parent_id": str(payload.get("parent_id") or "").strip(),
         "branch_point": payload.get("branch_point"),
-        "turns": [],
+        "source_chapter": payload.get("source_chapter") if isinstance(payload.get("source_chapter"), dict) else None,
+        "turns": init_turns,
         "delta_draft": None,
         "created_at": now,
         "updated_at": now,

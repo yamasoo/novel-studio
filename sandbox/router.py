@@ -99,6 +99,16 @@ def build_router(
                 out.append({"id": name, "title": title})
         return {"books": out}
 
+    @router.get("/books/{book_id}/chapters")
+    def list_chapters(book_id: str):
+        bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+        return {"chapters": _wrap(lambda: bridge.list_book_chapters(bdir, book_id))}
+
+    @router.get("/books/{book_id}/chapter")
+    def get_chapter(book_id: str, zone: str = "manuscript", file: str = "", tail: int = 0):
+        bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+        return _wrap(lambda: bridge.read_book_chapter(bdir, book_id, zone, file, tail_chars=tail))
+
     @router.get("/worlds")
     def list_worlds():
         return {"worlds": _wrap(lambda: workspace.list_worlds(_lib()))}
@@ -293,10 +303,11 @@ def build_router(
     def export_book(world_id: str, run_id: str, body: dict = Body(...)):
         book_id = str(body.get("book_id") or "").strip()
         zone = str(body.get("zone") or "drafts").strip()
+        export_mode = str(body.get("export_mode") or "full").strip()
         if not book_id:
             raise ApiError("請選擇目標主區書本。", status=400)
         bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
-        return _wrap(lambda: bridge.export_run_to_book(_lib(), world_id, run_id, bdir, target_zone=zone))
+        return _wrap(lambda: bridge.export_run_to_book(_lib(), world_id, run_id, bdir, target_zone=zone, export_mode=export_mode))
 
     # ── Editable Markdown Prompt 模板庫（<書庫>/_sandbox/_templates/*.md） ──
     @router.get("/templates")

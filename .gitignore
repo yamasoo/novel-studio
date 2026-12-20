@@ -39,3 +39,7 @@ eval/fixtures.local.json
 
 # 書架統計快取（純本機，刪掉會自動重建）
 .cache/
+
+# 本地自訂 NSFW 沙盒模板（勿上傳）
+sandbox/templates/nsfw.md
+sandbox/templates/options_nsfw.md

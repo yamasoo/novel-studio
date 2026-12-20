@@ -341,6 +341,43 @@
           h("button", { onclick: () => Panel.run("review_notes", { chapter: no }) }, "審查"),
           h("button", { onclick: () => Panel.openForm("deslop", { chapter: no }) }, "去 AI 味"),
         ]
+        : null,
+      (c.text_file || c.candidate_file)
+        ? h("button", {
+          onclick: () => {
+            const rawFile = c.text_file || c.candidate_file || "";
+            const zone = c.text_file ? "manuscript" : "candidates";
+            const relFile = rawFile.replace(/^(manuscript|candidates|outline\/drafts)\//, "");
+            const modeSel = h("select", { class: "input" },
+              h("option", { value: "rewrite" }, "改寫／修稿（If 分歧，預設純正文輸出）"),
+              h("option", { value: "continue" }, "後續推演（續寫章尾，附互動選項）"));
+            FE.modal({
+              title: "送往場景沙盒（第 " + no + " 章）",
+              body: h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+                h("small", { class: "muted" }, "唯讀讀取原章節並自動綁定對應沙盒世界，不會更動主區原檔。"),
+                modeSel),
+              foot: (close) => [
+                h("button", { class: "btn", type: "button", onclick: () => close(false) }, "取消"),
+                h("button", {
+                  class: "btn primary", type: "button",
+                  onclick: async () => {
+                    try {
+                      FE.toast("正在準備沙盒場次…", "info");
+                      const res = await FE.api("/api/sandbox/books/" + enc(S.book) + "/open-chapter", {
+                        method: "POST",
+                        body: { zone, file: relFile, mode: modeSel.value },
+                      });
+                      close(true);
+                      FE.go("#/sandbox/" + enc(res.world_id) + "?run=" + enc(res.run_id));
+                    } catch (err) {
+                      FE.fail(err);
+                    }
+                  },
+                }, "開啟沙盒"),
+              ],
+            });
+          },
+        }, "送到沙盒")
         : null);
 
     const tabsNode = tabs.length

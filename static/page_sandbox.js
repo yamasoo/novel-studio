@@ -9,7 +9,16 @@
 
   const { h, toast, fail, modal } = FE;
   const API = "/api/sandbox";
-  const GENRE_LABELS = { military: "歷史／軍事", scifi: "科幻", fantasy: "奇幻" };
+  const GENRE_LABELS = {
+    scifi: "科幻／太空歌劇",
+    fantasy: "奇幻／異世界／西幻",
+    xianxia: "仙俠／玄幻／武俠",
+    urban: "現代都市／職場",
+    mystery: "懸疑／推理／驚悚",
+    romance: "戀愛／情感／輕小說",
+    military: "歷史／軍事／權謀",
+    dark: "暗黑／成人／官能向",
+  };
 
   function actionModal({ title, body, okLabel, onOk, wide }) {
     return modal({
@@ -268,7 +277,7 @@
 
         const body = h("div", { class: "sb-col" },
           h("label", {}, "世界名稱"), titleInput,
-          h("label", {}, "混搭題材模組（至少選一類）"), h("div", { class: "sb-row" }, ...genreBtns),
+          h("label", {}, "混搭題材模組（至少選一類）"), h("div", { class: "sb-row", style: "flex-wrap:wrap;gap:6px;" }, ...genreBtns),
           h("label", {}, "曆法名稱"), calInput,
           h("label", {}, "初始時間"), timeInput,
         );
@@ -314,7 +323,7 @@
           h("div", { class: "sb-header" },
             h("div", {},
               h("h2", { style: "margin:0" }, "場景沙盒"),
-              h("small", { style: "color:var(--muted)" }, "以世界圖譜、情報隔離與可調式 Prompt 進行人物驅動推演（歷史／軍事・科幻・奇幻可混搭）")),
+              h("small", { style: "color:var(--muted)" }, "以世界圖譜、情報隔離與可調式 Prompt 進行人物驅動推演（支援多題材混搭）")),
             h("button", { class: "btn primary", type: "button", onclick: openCreateModal }, "＋ 建立新世界")),
           worlds.length
             ? h("div", { class: "sb-grid-worlds" }, ...cards)

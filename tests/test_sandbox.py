@@ -92,9 +92,9 @@ class SandboxTest(unittest.TestCase):
         run_b = {"location_id": "", "participants": ["b"], "scene_brief": "密談", "prompt_config": {"custom_system": "語氣冷冽"}}
         prompt_b = prompts.build_system_prompt(w, run_b)
 
-        self.assertIn("歷史／軍事硬約束", prompt_b)
-        self.assertIn("科幻硬約束", prompt_b)
-        self.assertIn("奇幻硬約束", prompt_b)
+        self.assertIn("歷史／軍事／權謀硬約束", prompt_b)
+        self.assertIn("科幻／太空歌劇硬約束", prompt_b)
+        self.assertIn("奇幻／異世界／西幻硬約束", prompt_b)
         self.assertIn("語氣冷冽", prompt_b)
         self.assertNotIn("甲的秘密計畫", prompt_b)
         self.assertNotIn("遠方帝國的絕密", prompt_b)

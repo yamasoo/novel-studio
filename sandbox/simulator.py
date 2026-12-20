@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """場景沙盒 LLM 推演引擎（共用 studio.llm_core 與主區 providers 設定）。"""
 import json
+import os
 import re
 import time
 
@@ -25,17 +26,54 @@ def _resolve_provider(providers_list: list[dict], provider_id: str = "") -> dict
     raise workspace.SandboxError("找不到可用的模型供應商，請先至「設定」頁面設定 API 或本機模型。")
 
 
-def _call_llm(prov: dict, messages: list[dict], api_key: str = "", *, temperature: float = 0.8, max_tokens: int = 2048) -> str:
+def _ensure_local_model(prov: dict, home: str = "") -> str:
+    """當選擇本機 llama.cpp 且開啟自動啟動時，共用主系統 writing（長篇寫作）角色槽拉起或熱切換模型。"""
+    model_name = str(prov.get("model") or "").strip()
+    if prov.get("id") != "llamacpp" or not home:
+        return model_name
+    try:
+        from studio import llama_hub
+        hcfg = llama_hub.load_config(home)
+        if hcfg.get("auto_start", True) and (hcfg.get("server_bin") or llama_hub.probe_alive(hcfg["host"], hcfg["port"], timeout=0.8)):
+            hub_st = llama_hub.start(home, role="writing", models_dir=os.path.join(home, "models"))
+            if isinstance(hub_st, dict) and hub_st.get("loaded_model_id"):
+                return str(hub_st["loaded_model_id"]).strip()
+        else:
+            live_id = llama_hub.probe_loaded_model(hcfg["host"], hcfg["port"], timeout=0.8)
+            if live_id:
+                return str(live_id).strip()
+    except Exception as err:
+        raise workspace.SandboxError("自動啟動本機 llama-server 失敗：%s" % err)
+    return model_name
+
+
+def _call_llm(
+    prov: dict,
+    messages: list[dict],
+    api_key: str = "",
+    *,
+    temperature: float | None = 0.8,
+    max_tokens: int = 2048,
+    stage: str | None = None,
+    home: str = "",
+) -> str:
+    eff_temp = temperature
+    if eff_temp is None:
+        if stage:
+            eff_temp = studio_providers.stage_temperature(prov, stage)
+        if eff_temp is None:
+            eff_temp = float(prov.get("temperature") or 0.8)
     if llm_core.is_gemini_native(prov):
         return llm_core.chat_gemini_native(
             prov,
             messages,
             api_key,
-            temperature=temperature,
+            temperature=eff_temp,
             max_tokens=max_tokens,
             timeout=180,
             retries=1,
         )
+    model_name = _ensure_local_model(prov, home=home)
     base = str(prov.get("base_url") or "").rstrip("/")
     if not base:
         raise workspace.SandboxError("供應商未設定 base_url：%s" % (prov.get("name") or prov.get("id") or ""))
@@ -44,13 +82,18 @@ def _call_llm(prov: dict, messages: list[dict], api_key: str = "", *, temperatur
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
     body = {
-        "model": str(prov.get("model") or "").strip(),
+        "model": model_name,
         "messages": messages,
-        "temperature": float(temperature),
+        "temperature": float(eff_temp),
         "max_tokens": int(max_tokens),
     }
     if not body["model"]:
         del body["model"]
+    if stage:
+        studio_providers.apply_reasoning(body, prov, stage)
+    extra = prov.get("extra") or {}
+    if isinstance(extra, dict):
+        body.update(extra)
     return llm_core.chat_openai_compat(url, headers, body, base_label=base, timeout=180, retries=1)
 
 
@@ -65,6 +108,7 @@ def run_turn(
     provider_id: str = "",
     prompt_config: dict | None = None,
     speaker: str = "作者／導演",
+    home: str = "",
     llm_caller=None,
 ) -> dict:
     """執行一個沙盒推演回合，附加 user 與 assistant 訊息並儲存回 run JSON。"""
@@ -96,9 +140,10 @@ def run_turn(
         api_key = ""
         if callable(get_api_key):
             api_key = str(get_api_key(prov) or "")
-        temp = float(effective_cfg.get("temperature", prov.get("temperature") or 0.8))
+        explicit_temp = effective_cfg.get("temperature")
+        temp = float(explicit_temp) if explicit_temp not in (None, "") else None
         max_tok = int(effective_cfg.get("max_tokens", prov.get("max_output") or 2048))
-        reply = _call_llm(prov, messages, api_key, temperature=temp, max_tokens=max_tok)
+        reply = _call_llm(prov, messages, api_key, temperature=temp, max_tokens=max_tok, stage="draft", home=home)
         model_label = str(prov.get("model") or prov.get("name") or prov.get("id") or "")
 
     elapsed = round(time.time() - t0, 2)
@@ -119,6 +164,7 @@ def extract_delta_draft(
     providers_list: list[dict],
     get_api_key=None,
     provider_id: str = "",
+    home: str = "",
     llm_caller=None,
 ) -> dict:
     """從推演對話整理結構化狀態變動草稿（Delta Draft），絕不自動寫入世界正本。"""
@@ -154,7 +200,7 @@ def extract_delta_draft(
     else:
         prov = _resolve_provider(providers_list, provider_id=provider_id)
         api_key = str(get_api_key(prov) or "") if callable(get_api_key) else ""
-        raw = _call_llm(prov, messages, api_key, temperature=0.2, max_tokens=1024)
+        raw = _call_llm(prov, messages, api_key, temperature=None, max_tokens=1024, stage="structured", home=home)
 
     m = re.search(r"\{[\s\S]*\}", raw)
     if not m:

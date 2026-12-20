@@ -247,6 +247,7 @@ def build_router(
                 provider_id=str(body.get("provider_id") or ""),
                 prompt_config=body.get("prompt_config") if isinstance(body.get("prompt_config"), dict) else None,
                 speaker=str(body.get("speaker") or "作者／導演"),
+                home=str(root),
             )
         return {"run": _wrap(_do)}
 
@@ -267,6 +268,7 @@ def build_router(
                 providers_list=_provs(),
                 get_api_key=_key,
                 provider_id=str((body or {}).get("provider_id") or ""),
+                home=str(root),
             )
         return {"delta_draft": _wrap(_do)}
 

@@ -279,9 +279,9 @@
   }
 
   /* ── 單一世界工作台：#/sandbox/:id ── */
-  async function renderWorld(root, worldId) {
+  async function renderWorld(root, worldId, initialRunId) {
     root.replaceChildren(h("div", { class: "card" }, "載入世界資料中…"));
-    let tab = "map";
+    let tab = initialRunId ? "room" : "map";
     let world = null;
     let info = null;
     let books = [];
@@ -1322,6 +1322,125 @@
         },
       }, "匯出至主區");
 
+      const compareBtn = (srcCh && srcCh.book_id) ? h("button", {
+        class: "btn sm", type: "button",
+        onclick: async () => {
+          try {
+            const bid = srcCh.book_id;
+            const res = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/sandbox-candidates");
+            const items = (res.items || []).filter((it) => !it.origin_chapter || it.origin_chapter === (srcCh.zone + "/" + srcCh.rel_file));
+            if (!items.length) {
+              toast("尚未找到對應此章節的沙盒匯出稿，請先按「匯出至主區」", "info");
+              return;
+            }
+            const selCand = h("select", { class: "input" },
+              ...items.map((it, i) => h("option", { value: String(i) },
+                "[" + it.zone_label + "] " + it.rel_file + "（" + it.chars + " 字）")));
+            const diffPre = h("pre", { class: "sb-delta-pre", style: "max-height:45vh;overflow:auto" }, "選擇候選稿後將顯示與原章節差異…");
+            const loadDiff = async () => {
+              const it = items[Number(selCand.value) || 0];
+              if (!it) return;
+              diffPre.textContent = "計算差異中…";
+              const d = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/candidates/diff", {
+                method: "POST",
+                body: {
+                  origin_zone: srcCh.zone,
+                  origin_file: srcCh.rel_file,
+                  cand_zone: it.zone,
+                  cand_file: it.rel_file,
+                },
+              });
+              diffPre.textContent = d.changed
+                ? ("原稿 " + d.origin_chars + " 字 → 候選稿 " + d.candidate_chars + " 字\n\n" + d.diff)
+                : "內容與原章節相同，沒有差異。";
+            };
+            selCand.addEventListener("change", loadDiff);
+            loadDiff();
+            actionModal({
+              title: "比對並套用回原章節（" + srcCh.zone + "/" + srcCh.rel_file + "）",
+              wide: true,
+              body: h("div", { class: "sb-col" },
+                h("small", { style: "color:var(--muted)" }, "套用前系統會自動將原章節備份至 candidates/_backup/，並保留原章節 YAML 檔頭。"),
+                selCand,
+                diffPre),
+              okLabel: "確認備份並套用回原章",
+              onOk: async () => {
+                const it = items[Number(selCand.value) || 0];
+                if (!it) return false;
+                const applied = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/candidates/apply", {
+                  method: "POST",
+                  body: {
+                    origin_zone: srcCh.zone,
+                    origin_file: srcCh.rel_file,
+                    cand_zone: it.zone,
+                    cand_file: it.rel_file,
+                  },
+                });
+                toast("已套用回 " + applied.applied_to + "（原稿已備份至 " + applied.backup_path + "）", "ok");
+                return true;
+              },
+            });
+          } catch (err) {
+            fail(err);
+          }
+        },
+      }, "比對／回寫") : null;
+
+      const pixivBtn = h("button", {
+        class: "btn sm", type: "button",
+        disabled: generating || !hasAiTurn,
+        title: "重用 picwrite 工具產生標題、簡介、日文標籤與封面 Danbooru 標籤",
+        onclick: async () => {
+          try {
+            toast("正在產生標籤與封面 Prompt…", "info");
+            const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/pixiv-meta", {
+              method: "POST", body: { provider_id: promptDraft.provider_id || "" },
+            });
+            const copyBtn = (label, text) => h("button", {
+              class: "btn sm", type: "button",
+              onclick: async () => {
+                try { await navigator.clipboard.writeText(text); toast("已複製" + label, "ok"); }
+                catch (_e) { toast("複製失敗，請手動選取", "warn"); }
+              },
+            }, "複製" + label);
+            const titleIn = h("input", { class: "input", value: res.title || "", readonly: true });
+            const capIn = h("textarea", { class: "input", rows: 3, readonly: true }, res.caption || "");
+            const jpTagsStr = (res.jp_tags || []).join(" ");
+            const jpIn = h("textarea", { class: "input", rows: 2, readonly: true }, jpTagsStr);
+            const booruIn = h("textarea", { class: "input", rows: 4, readonly: true, style: "font-family:ui-monospace,monospace;font-size:12px" }, res.cover_prompt || "");
+            modal({
+              title: "Pixiv 標籤與封面圖 Prompt（整合 picwrite）",
+              wide: true,
+              body: h("div", { class: "sb-col" },
+                h("div", { class: "sb-row", style: "justify-content:space-between" }, h("label", {}, "建議標題"), copyBtn("標題", res.title || "")),
+                titleIn,
+                h("div", { class: "sb-row", style: "justify-content:space-between" }, h("label", {}, "作品簡介"), copyBtn("簡介", res.caption || "")),
+                capIn,
+                h("div", { class: "sb-row", style: "justify-content:space-between" }, h("label", {}, "日文標籤（JP Tags）"), copyBtn("日文標籤", jpTagsStr)),
+                jpIn,
+                h("div", { class: "sb-row", style: "justify-content:space-between" }, h("label", {}, "封面 Danbooru 標籤（已淨化去重）"), copyBtn("封面 Prompt", res.cover_prompt || "")),
+                booruIn),
+              foot: (close) => h("button", { class: "btn primary", type: "button", onclick: () => close() }, "關閉"),
+            });
+          } catch (err) {
+            fail(err);
+          }
+        },
+      }, "標籤／封面");
+
+      const epubBtn = h("button", {
+        class: "btn sm", type: "button",
+        disabled: generating || !hasAiTurn,
+        title: "重用 picwrite EPUB 3 匯出器下載電子書",
+        onclick: () => {
+          const url = API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/export-epub";
+          const a = h("a", { href: url, download: "" });
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        },
+      }, "EPUB");
+
       const zenBtn = h("button", {
         class: "btn sm" + (zenMode ? " primary" : ""),
         type: "button",
@@ -1349,13 +1468,15 @@
 
       chatLog.style.setProperty("--sb-font-size", fontSize + "px");
 
+      const toolbarBtns = h("div", { class: "sb-row" }, fontCtrl, deltaBtn, pixivBtn, epubBtn, exportBtn, compareBtn, zenBtn);
+
       window.removeEventListener("keydown", onZenKey);
       if (zenMode) {
         window.addEventListener("keydown", onZenKey);
         return h("div", { class: "sb-zen" },
           h("div", { class: "sb-zen-head" },
             h("strong", {}, activeRun.title),
-            h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+            toolbarBtns),
           progressBar,
           h("div", { class: "sb-zen-scroll" },
             promptBar,
@@ -1377,7 +1498,7 @@
           h("div", { class: "card sb-col sb-room-card" },
             h("div", { class: "sb-room-toolbar" },
               h("strong", {}, activeRun.title),
-              h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+              toolbarBtns),
             progressBar,
             chatLog,
             errorBox,
@@ -1391,6 +1512,18 @@
       info = hInfo;
       books = bData.books || [];
       await Promise.all([reloadWorld(), reloadTemplates(), reloadKb()]);
+      if (initialRunId) {
+        try {
+          const rRes = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(initialRunId));
+          activeRun = rRes.run;
+          if (activeRun && activeRun.prompt_config) {
+            promptDraft = Object.assign({}, promptDraft, activeRun.prompt_config);
+          }
+          tab = "room";
+        } catch (_e) {
+          /* 找不到指定場次時維持在沙盒列表 */
+        }
+      }
       refresh();
     } catch (err) {
       fail(err);
@@ -1405,8 +1538,9 @@
   FE.PAGES["sandbox/:id"] = async function (ctx) {
     const wid = decodeURIComponent((ctx && ctx.params && ctx.params.id) || "");
     if (!wid) { FE.go("#/sandbox"); return; }
+    const rid = decodeURIComponent((ctx && ctx.query && ctx.query.run) || "");
     const root = h("div", { class: "sb-wrap" });
     ctx.view(root);
-    await renderWorld(root, wid);
+    await renderWorld(root, wid, rid);
   };
 })();

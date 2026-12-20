@@ -19,9 +19,12 @@ from fekit import ApiError  # noqa: E402
 
 import json
 
+from fastapi.responses import Response  # noqa: E402
+from urllib.parse import quote  # noqa: E402
+
 from studio import kb, llm_core, providers as studio_providers  # noqa: E402
 
-from . import bridge, generator, prompts, schema, simulator, templates, workspace
+from . import bridge, generator, prompts, publish, schema, simulator, templates, workspace
 
 
 def build_router(
@@ -308,6 +311,128 @@ def build_router(
             raise ApiError("請選擇目標主區書本。", status=400)
         bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
         return _wrap(lambda: bridge.export_run_to_book(_lib(), world_id, run_id, bdir, target_zone=zone, export_mode=export_mode))
+
+    # ── Phase 2：主書庫一鍵送到沙盒 & 候選稿 Diff／備份回寫 ──
+    @router.post("/books/{book_id}/open-chapter")
+    def open_chapter_in_sandbox(book_id: str, body: dict = Body(...)):
+        def _do():
+            bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+            zone = str(body.get("zone") or "manuscript").strip().lower()
+            rel_file = str(body.get("file") or "").strip()
+            mode = str(body.get("mode") or "rewrite").strip().lower()
+            if mode not in ("continue", "rewrite"):
+                mode = "rewrite"
+            book_title = str(body.get("book_title") or "").strip()
+            if not book_title:
+                bp = os.path.join(bdir, "book.json")
+                if os.path.isfile(bp):
+                    try:
+                        with open(bp, encoding="utf-8") as f:
+                            info = json.load(f)
+                        if isinstance(info, dict) and info.get("title"):
+                            book_title = str(info["title"])
+                    except Exception:
+                        pass
+            wmeta = bridge.ensure_world_for_book(_lib(), bdir, book_id, book_title=book_title)
+            wid = wmeta["id"]
+            tail_limit = 4000 if mode == "continue" else 0
+            loaded = bridge.read_book_chapter(bdir, book_id, zone, rel_file, tail_chars=tail_limit)
+
+            source_chapter = {
+                "book_id": book_id,
+                "zone": loaded["zone"],
+                "rel_file": loaded["rel_file"],
+                "title": loaded["title"],
+                "mode": mode,
+            }
+            tpl_id = "chapter_continue" if mode == "continue" else "chapter_rewrite"
+            custom_sys = ""
+            try:
+                tpl = templates.get_template(_lib(), tpl_id)
+                custom_sys = tpl.get("body") or ""
+            except Exception:
+                pass
+            prompt_cfg = {
+                "option_mode": "interactive" if mode == "continue" else "none",
+                "system_prompt_mode": "append",
+                "custom_system": custom_sys,
+            }
+            if mode == "continue":
+                scene_brief = (
+                    "【接續單章（唯讀載入）】%s（%s／%s）\n以下為前情內容，請直接接續章尾展開後續推演：\n\n%s"
+                    % (loaded["title"], loaded["zone_label"], loaded["rel_file"], loaded["text"])
+                )
+                init_turns = []
+                title = "續演｜" + loaded["title"]
+            else:
+                scene_brief = (
+                    "【改寫／分歧模式】來源單章：%s（%s／%s）\n目標：請依導演指示改寫或重演此章節，輸出結果不會直接更動主書庫正文。"
+                    % (loaded["title"], loaded["zone_label"], loaded["rel_file"])
+                )
+                init_turns = [{
+                    "role": "user",
+                    "speaker": "原章節參考（唯讀）",
+                    "content": "【%s】\n\n%s" % (loaded["title"], loaded["text"]),
+                }]
+                title = "改寫｜" + loaded["title"]
+
+            run = workspace.create_run(_lib(), wid, {
+                "title": title,
+                "scene_brief": scene_brief,
+                "source_chapter": source_chapter,
+                "turns": init_turns,
+                "prompt_config": prompt_cfg,
+            })
+            return {"world_id": wid, "run_id": run["id"], "run": run}
+        return _wrap(_do)
+
+    @router.get("/books/{book_id}/sandbox-candidates")
+    def list_book_sandbox_candidates(book_id: str):
+        bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+        return {"items": _wrap(lambda: bridge.list_sandbox_candidates(bdir, book_id))}
+
+    @router.post("/books/{book_id}/candidates/diff")
+    def diff_sandbox_candidate(book_id: str, body: dict = Body(...)):
+        bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+        return _wrap(lambda: bridge.diff_chapter_with_candidate(
+            bdir,
+            str(body.get("origin_zone") or "manuscript"),
+            str(body.get("origin_file") or ""),
+            str(body.get("cand_zone") or "candidates"),
+            str(body.get("cand_file") or ""),
+        ))
+
+    @router.post("/books/{book_id}/candidates/apply")
+    def apply_sandbox_candidate(book_id: str, body: dict = Body(...)):
+        bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
+        return _wrap(lambda: bridge.apply_candidate_to_chapter(
+            bdir,
+            str(body.get("origin_zone") or "manuscript"),
+            str(body.get("origin_file") or ""),
+            str(body.get("cand_zone") or "candidates"),
+            str(body.get("cand_file") or ""),
+        ))
+
+    # ── Phase 3：整合 picwrite 產出工具（Pixiv 標籤/封面 Prompt 與 EPUB 3 匯出） ──
+    @router.post("/worlds/{world_id}/runs/{run_id}/pixiv-meta")
+    def generate_pixiv_meta_endpoint(world_id: str, run_id: str, body: dict = Body(default={})):
+        return _wrap(lambda: publish.generate_pixiv_meta(
+            _lib(),
+            world_id,
+            run_id,
+            providers_list=_provs(),
+            get_api_key=_key,
+            provider_id=str((body or {}).get("provider_id") or ""),
+        ))
+
+    @router.get("/worlds/{world_id}/runs/{run_id}/export-epub")
+    def export_run_epub_endpoint(world_id: str, run_id: str):
+        fname, data = _wrap(lambda: publish.export_run_epub(_lib(), world_id, run_id))
+        return Response(
+            content=data,
+            media_type="application/epub+zip",
+            headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(fname)},
+        )
 
     # ── Editable Markdown Prompt 模板庫（<書庫>/_sandbox/_templates/*.md） ──
     @router.get("/templates")

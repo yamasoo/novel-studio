@@ -378,3 +378,114 @@ def read_book_chapter(book_dir: str, book_id: str, zone: str, rel_file: str, tai
         "truncated": truncated,
         "text": text,
     }
+
+
+def ensure_world_for_book(library_dir: str, book_dir: str, book_id: str, book_title: str = "") -> dict:
+    """找出已綁定該書的沙盒世界；若無則自動建立輕量沙盒世界並唯讀匯入設定集。"""
+    bid = str(book_id or "").strip()
+    if not bid:
+        raise workspace.SandboxError("缺少書本 ID。")
+    for w in workspace.list_worlds(library_dir):
+        if str(w.get("source_book_id") or "").strip() == bid:
+            return w
+    title = (str(book_title or bid).strip() + "（沙盒）")
+    meta = workspace.create_world(library_dir, title, genres=["military", "fantasy"], source_book_id=bid)
+    try:
+        import_from_book(library_dir, meta["id"], book_dir, bid)
+    except Exception:
+        pass
+    return meta
+
+
+def list_sandbox_candidates(book_dir: str, book_id: str = "") -> list[dict]:
+    """列出主區 candidates/ 與 outline/drafts/ 中由場景沙盒匯出且含 origin_chapter 溯源的檔案。"""
+    if not book_dir or not os.path.isdir(book_dir):
+        raise workspace.SandboxError("找不到主區書本：%s" % book_id)
+    out = []
+    for key, rel_dir, label in (("candidates", layout.CANDIDATES, "候選稿"), ("drafts", layout.VOLUME_DRAFTS, "草稿")):
+        base_dir = layout.path(book_dir, rel_dir)
+        if not os.path.isdir(base_dir):
+            continue
+        for fname in sorted(os.listdir(base_dir), reverse=True):
+            if not fname.endswith(".md") or fname.startswith("_") or not fname.startswith("sandbox-"):
+                continue
+            full = os.path.join(base_dir, fname)
+            try:
+                fm, body = project.split_frontmatter(project.read_text(full))
+            except Exception:
+                continue
+            fm = fm if isinstance(fm, dict) else {}
+            if fm.get("source") != "scene-sandbox":
+                continue
+            out.append({
+                "zone": key,
+                "zone_label": label,
+                "rel_file": fname,
+                "title": str(fm.get("title") or fname),
+                "export_mode": str(fm.get("export_mode") or "full"),
+                "origin_chapter": str(fm.get("origin_chapter") or ""),
+                "chars": len((body or "").strip()),
+            })
+    return out
+
+
+def diff_chapter_with_candidate(book_dir: str, origin_zone: str, origin_file: str, cand_zone: str, cand_file: str) -> dict:
+    """產生主區原章節與沙盒候選稿之間的 unified diff。"""
+    import difflib
+
+    orig = read_book_chapter(book_dir, "", origin_zone, origin_file)
+    cand = read_book_chapter(book_dir, "", cand_zone, cand_file)
+    diff_lines = list(difflib.unified_diff(
+        orig["text"].splitlines(),
+        cand["text"].splitlines(),
+        fromfile="%s/%s" % (origin_zone, origin_file),
+        tofile="%s/%s" % (cand_zone, cand_file),
+        lineterm="",
+    ))
+    return {
+        "origin_chars": orig["chars"],
+        "candidate_chars": cand["chars"],
+        "changed": bool(diff_lines),
+        "diff": "\n".join(diff_lines[:400]),
+    }
+
+
+def apply_candidate_to_chapter(book_dir: str, origin_zone: str, origin_file: str, cand_zone: str, cand_file: str) -> dict:
+    """將沙盒定稿套用回原章節（寫入前必定自動備份原檔至 candidates/_backup/）。"""
+    orig_base, _ = _resolve_chapter_zone(book_dir, origin_zone)
+    orig_clean = str(origin_file or "").strip().replace("\\", "/").lstrip("/")
+    if not orig_clean or not orig_clean.endswith(".md") or ".." in orig_clean.split("/"):
+        raise workspace.SandboxError("無效的原章節路徑。")
+    orig_path = os.path.realpath(os.path.join(orig_base, orig_clean))
+    orig_base_real = os.path.realpath(orig_base)
+    if not (orig_path == orig_base_real or orig_path.startswith(orig_base_real + os.sep)) or not os.path.isfile(orig_path):
+        raise workspace.SandboxError("找不到原章節：%s" % orig_clean)
+
+    cand = read_book_chapter(book_dir, "", cand_zone, cand_file)
+    new_body = cand["text"].strip()
+    if not new_body:
+        raise workspace.SandboxError("候選稿內容為空，已中止套用。")
+
+    # 1. 自動備份原檔
+    backup_dir = os.path.join(layout.path(book_dir, layout.CANDIDATES), "_backup")
+    os.makedirs(backup_dir, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    bak_name = "%s-%s" % (stamp, os.path.basename(orig_clean))
+    bak_path = os.path.join(backup_dir, bak_name)
+    raw_orig = project.read_text(orig_path)
+    project.write_atomic(bak_path, raw_orig)
+
+    # 2. 保留原章節 YAML frontmatter，只替換正文
+    orig_fm_block = ""
+    if raw_orig.startswith("---"):
+        m = re.match(r"^(---\r?\n[\s\S]*?\r?\n---\r?\n)", raw_orig)
+        if m:
+            orig_fm_block = m.group(1)
+    updated = (orig_fm_block + "\n" + new_body + "\n") if orig_fm_block else (new_body + "\n")
+    project.write_atomic(orig_path, updated)
+
+    return {
+        "applied_to": "%s/%s" % (origin_zone, orig_clean),
+        "backup_path": "%s/_backup/%s" % (layout.CANDIDATES, bak_name),
+        "chars": len(new_body),
+    }

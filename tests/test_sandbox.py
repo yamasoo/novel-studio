@@ -8,7 +8,7 @@ import unittest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from sandbox import bridge, generator, prompts, simulator, templates, workspace
+from sandbox import bridge, generator, prompts, publish, simulator, templates, workspace
 from sandbox.router import build_router
 
 
@@ -248,6 +248,56 @@ class SandboxTest(unittest.TestCase):
         self.assertIn("origin_chapter: manuscript/ch-01.md", exported)
         self.assertIn("這是改寫完成的定稿正文。", exported)
         self.assertNotIn("舊稿內容", exported)
+
+    def test_phase2_roundtrip_and_phase3_publish(self):
+        bdir = self._make_sample_book("rt-book")
+        orig_ch = os.path.join(bdir, "manuscript", "ch-01.md")
+        with open(orig_ch, "w", encoding="utf-8") as f:
+            f.write("---\ntitle: 原章標題\n---\n\n原始第一段。\n")
+
+        # Phase 2: ensure_world_for_book 重複呼叫應回傳同一個世界
+        w1 = bridge.ensure_world_for_book(self.lib, bdir, "rt-book", book_title="測試書")
+        w2 = bridge.ensure_world_for_book(self.lib, bdir, "rt-book", book_title="測試書")
+        self.assertEqual(w1["id"], w2["id"])
+
+        run = workspace.create_run(self.lib, w1["id"], {
+            "title": "改寫｜原章標題",
+            "source_chapter": {"book_id": "rt-book", "zone": "manuscript", "rel_file": "ch-01.md", "title": "原章標題", "mode": "rewrite"},
+            "turns": [{"role": "assistant", "speaker": "沙盒推演", "content": "修訂後的第一段。\n\n新增第二段。"}],
+        })
+        exp = bridge.export_run_to_book(self.lib, w1["id"], run["id"], bdir, target_zone="candidates", export_mode="latest")
+        cands = bridge.list_sandbox_candidates(bdir, "rt-book")
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0]["origin_chapter"], "manuscript/ch-01.md")
+
+        diff = bridge.diff_chapter_with_candidate(bdir, "manuscript", "ch-01.md", "candidates", exp["filename"])
+        self.assertTrue(diff["changed"])
+        self.assertIn("修訂後的第一段。", diff["diff"])
+
+        applied = bridge.apply_candidate_to_chapter(bdir, "manuscript", "ch-01.md", "candidates", exp["filename"])
+        self.assertTrue(os.path.isfile(os.path.join(bdir, applied["backup_path"])))
+        with open(orig_ch, encoding="utf-8") as f:
+            new_text = f.read()
+        self.assertIn("title: 原章標題", new_text)
+        self.assertIn("修訂後的第一段。", new_text)
+
+        # Phase 3: Pixiv meta 生成（含 picwrite.meta_parser 清理）與 EPUB 3 匯出
+        mock_meta = json.dumps({
+            "title": "邊境風暴",
+            "caption": "一段緊張的軍議與前線衝突。",
+            "jp_tags": ["SF", "軍事", "オリジナル"],
+            "cover_danbooru_tags": ["masterpiece", "1girl", "military_uniform", "spaceship", "dramatic_lighting", "best quality"],
+        }, ensure_ascii=False)
+        meta = publish.generate_pixiv_meta(self.lib, w1["id"], run["id"], llm_caller=lambda m, c: mock_meta)
+        self.assertEqual(meta["title"], "邊境風暴")
+        self.assertIn("軍事", meta["jp_tags"])
+        # masterpiece / best quality 應被 picwrite.meta_parser 淨化移除
+        self.assertNotIn("masterpiece", meta["cover_danbooru_tags"])
+        self.assertIn("military uniform", meta["cover_danbooru_tags"])
+
+        fname, epub_bytes = publish.export_run_epub(self.lib, w1["id"], run["id"])
+        self.assertTrue(fname.endswith(".epub"))
+        self.assertTrue(epub_bytes.startswith(b"PK"))
 
 
 if __name__ == "__main__":

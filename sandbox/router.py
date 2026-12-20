@@ -138,6 +138,14 @@ def build_router(
         meta = _wrap(lambda: workspace.save_world_meta(_lib(), world_id, body))
         return {"meta": meta}
 
+    @router.delete("/worlds/{world_id}")
+    def remove_world(world_id: str):
+        return _wrap(lambda: workspace.delete_world(_lib(), world_id))
+
+    @router.delete("/worlds/{world_id}/runs/{run_id}")
+    def remove_run(world_id: str, run_id: str):
+        return _wrap(lambda: workspace.delete_run(_lib(), world_id, run_id))
+
     @router.post("/worlds/{world_id}/characters")
     def upsert_character(world_id: str, body: dict = Body(...)):
         char = _wrap(lambda: workspace.save_character(_lib(), world_id, body))
@@ -411,6 +419,7 @@ def build_router(
             str(body.get("origin_file") or ""),
             str(body.get("cand_zone") or "candidates"),
             str(body.get("cand_file") or ""),
+            mode=str(body.get("mode") or "replace"),
         ))
 
     # ── Phase 3：整合 picwrite 產出工具（Pixiv 標籤/封面 Prompt 與 EPUB 3 匯出） ──

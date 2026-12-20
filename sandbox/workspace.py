@@ -383,3 +383,29 @@ def create_snapshot(library_dir: str, world_id: str, label: str = "") -> dict:
     }
     _write_json(os.path.join(d, "snapshots", sid + ".json"), snap)
     return {"id": sid, "label": snap["label"], "created_at": snap["created_at"]}
+
+
+def delete_run(library_dir: str, world_id: str, run_id: str) -> dict:
+    d = safe_world_dir(library_dir, world_id)
+    rid = str(run_id or "").strip()
+    if not _SAFE_ID_RE.match(rid):
+        raise SandboxError("無效的場次 ID")
+    p = os.path.join(d, "scenes", "runs", rid + ".json")
+    if not os.path.isfile(p):
+        raise SandboxError("找不到推演場次：%s" % rid)
+    os.remove(p)
+    return {"deleted": rid}
+
+
+def delete_world(library_dir: str, world_id: str) -> dict:
+    import shutil
+
+    d = safe_world_dir(library_dir, world_id)
+    sb_root = os.path.realpath(sandbox_root(library_dir))
+    d_real = os.path.realpath(d)
+    if not d_real.startswith(sb_root + os.sep) or d_real == sb_root:
+        raise SandboxError("拒絕刪除超出沙盒根目錄的路徑。")
+    if not os.path.isdir(d_real):
+        raise SandboxError("找不到沙盒世界：%s" % world_id)
+    shutil.rmtree(d_real)
+    return {"deleted": world_id}

@@ -40,6 +40,42 @@
     return healthCache;
   }
 
+  function confirmDeleteWorld(w, onDeleted) {
+    const wid = w.id;
+    const wtitle = w.title || wid;
+    actionModal({
+      title: "刪除沙盒世界（第 1／2 次確認）",
+      body: h("div", { class: "sb-col" },
+        h("p", { style: "margin:0" }, "即將永久刪除沙盒世界「" + wtitle + "」（ID：" + wid + "）及其底下的所有推演場次、圖譜、角色、快照與知識庫。"),
+        h("small", { style: "color:var(--muted)" }, "注意：此操作不會刪除主書庫中的任何原始書本檔案。")),
+      okLabel: "下一步：最終確認",
+      onOk: () => {
+        setTimeout(() => {
+          const confirmIn = h("input", { class: "input", placeholder: "請輸入世界 ID：" + wid });
+          actionModal({
+            title: "最終確認：永久刪除「" + wtitle + "」",
+            body: h("div", { class: "sb-col" },
+              h("p", { style: "margin:0;color:#b42318" }, "此動作無法復原。請輸入下方的世界 ID 以確認刪除："),
+              h("code", { style: "padding:4px 8px;background:var(--bg-soft);border-radius:4px;align-self:flex-start" }, wid),
+              confirmIn),
+            okLabel: "永久刪除這個世界",
+            onOk: async () => {
+              if (confirmIn.value.trim() !== wid) {
+                toast("輸入的世界 ID 不相符，已取消刪除", "warn");
+                return false;
+              }
+              await FE.api(API + "/worlds/" + encodeURIComponent(wid), { method: "DELETE" });
+              toast("已刪除沙盒世界：" + wtitle, "ok");
+              if (typeof onDeleted === "function") await onDeleted();
+              return true;
+            },
+          });
+        }, 0);
+        return true;
+      },
+    });
+  }
+
   /* ── 移植自 chat-studio 的尾端選項自動偵測（點擊直接送出 / ✎ 帶入輸入框修改） ── */
   function cleanOptionText(raw) {
     return String(raw || "")
@@ -257,7 +293,17 @@
         class: "card sb-world-card",
         onclick: () => { location.hash = "#/sandbox/" + encodeURIComponent(w.id); },
       },
-      h("strong", {}, w.title),
+      h("div", { class: "sb-row", style: "justify-content:space-between;align-items:flex-start" },
+        h("strong", {}, w.title),
+        h("button", {
+          class: "btn sm",
+          type: "button",
+          style: "color:#b42318",
+          onclick: (e) => {
+            e.stopPropagation();
+            confirmDeleteWorld(w, () => renderList(root));
+          },
+        }, "刪除")),
       h("div", { class: "sb-badges" },
         ...(w.genres || []).map((g) => h("span", { class: "sb-badge" }, GENRE_LABELS[g] || g)),
         w.source_book_id ? h("span", { class: "sb-badge sb-badge-muted" }, "連結：" + w.source_book_id) : null),
@@ -446,7 +492,15 @@
                 },
               });
             },
-          }, "從主區匯入")));
+          }, "從主區匯入"),
+          h("button", {
+            class: "btn sm", type: "button",
+            style: "color:#b42318",
+            onclick: () => confirmDeleteWorld(
+              { id: worldId, title: (world.meta && world.meta.title) || worldId },
+              () => { location.hash = "#/sandbox"; },
+            ),
+          }, "刪除世界")));
 
       const tabsBar = h("div", { class: "sb-tabs" },
         ...tabDefs.map(([k, lbl]) => h("button", {
@@ -977,7 +1031,29 @@
             refresh();
           },
         },
-        h("strong", {}, r.title),
+        h("div", { class: "sb-row", style: "justify-content:space-between;align-items:flex-start;gap:4px" },
+          h("strong", { style: "min-width:0;overflow-wrap:anywhere" }, r.title),
+          h("button", {
+            class: "btn sm",
+            type: "button",
+            style: "color:#b42318;flex:0 0 auto;padding:2px 6px;font-size:11px",
+            onclick: (e) => {
+              e.stopPropagation();
+              actionModal({
+                title: "刪除推演場次",
+                body: h("p", { style: "margin:0" }, "確定要刪除場次「" + (r.title || r.id) + "」嗎？此動作無法復原。"),
+                okLabel: "確認刪除",
+                onOk: async () => {
+                  await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(r.id), { method: "DELETE" });
+                  if (activeRun && activeRun.id === r.id) activeRun = null;
+                  toast("已刪除場次：" + (r.title || r.id), "ok");
+                  await reloadWorld();
+                  refresh();
+                  return true;
+                },
+              });
+            },
+          }, "刪除")),
         h("small", { style: "color:var(--muted)" }, (r.parent_id ? "分岐 ｜ " : "") + r.turn_count + " 則訊息"))))
           : h("small", { style: "color:var(--muted)" }, "點右上角「＋ 開新場」開始推演。"));
 
@@ -1302,9 +1378,26 @@
           const originNote = srcCh
             ? h("small", { style: "color:var(--muted)" }, "匯出檔頭將自動記錄溯源欄位 origin_chapter：" + srcCh.zone + "/" + srcCh.rel_file + "（不會覆寫正文 manuscript/）。")
             : h("small", { style: "color:var(--muted)" }, "僅寫入候選稿區或卷草稿區，不會更動正文 manuscript/。");
+          const exportHelpBtn = h("button", {
+            class: "btn sm",
+            type: "button",
+            title: "匯出運作說明",
+            style: "padding:0 6px;font-weight:700",
+            onclick: () => modal({
+              title: "[?] 匯出至主區運作說明",
+              body: h("div", { class: "sb-col", style: "gap:8px;font-size:13px;line-height:1.6" },
+                h("p", { style: "margin:0" }, "1. 匯出檔名固定為 sandbox-*.md（或 sandbox-revise-*.md），會安全存進目標書本的 candidates/ 或 outline/drafts/，絕不會直接覆寫 manuscript/ 正文。"),
+                h("p", { style: "margin:0" }, "2. 因為主書庫是用章節編號（例如 ch-0001.md）配對候選稿分頁，所以 sandbox-*.md 不會自動出現在該章的「候選稿」分頁，也不會觸發原本的「採用」按鈕。"),
+                h("p", { style: "margin:0" }, "3. 若想把結果送回原章節，匯出後請用沙盒房工具列的「比對／回寫」（改寫模式，整章預覽 diff 後備份替換）或「附加到原章末尾」（續寫模式，自動備份後接在章尾）。")),
+              foot: (close) => h("button", { class: "btn primary", type: "button", onclick: () => close() }, "了解了"),
+            }),
+          }, "[?]");
           actionModal({
             title: "匯出場次至主區（不碰正文 manuscript/）",
             body: h("div", { class: "sb-col" },
+              h("div", { class: "sb-row", style: "justify-content:space-between;align-items:center" },
+                h("small", { style: "color:var(--muted)" }, "另存為 sandbox-*.md，不自動掛載至主區章節候選分頁"),
+                exportHelpBtn),
               h("label", {}, "目標書本"), selBook,
               h("label", {}, "匯出位置"), selZone,
               h("label", {}, "匯出內容"), selExportMode,
@@ -1322,6 +1415,7 @@
         },
       }, "匯出至主區");
 
+      const isContinueMode = Boolean(srcCh && srcCh.mode === "continue");
       const compareBtn = (srcCh && srcCh.book_id) ? h("button", {
         class: "btn sm", type: "button",
         onclick: async () => {
@@ -1336,34 +1430,47 @@
             const selCand = h("select", { class: "input" },
               ...items.map((it, i) => h("option", { value: String(i) },
                 "[" + it.zone_label + "] " + it.rel_file + "（" + it.chars + " 字）")));
-            const diffPre = h("pre", { class: "sb-delta-pre", style: "max-height:45vh;overflow:auto" }, "選擇候選稿後將顯示與原章節差異…");
-            const loadDiff = async () => {
+            const diffPre = h("pre", { class: "sb-delta-pre", style: "max-height:45vh;overflow:auto" },
+              isContinueMode ? "選擇匯出稿後將顯示續寫內容預覽…" : "選擇候選稿後將顯示與原章節差異…");
+            const loadPreview = async () => {
               const it = items[Number(selCand.value) || 0];
               if (!it) return;
-              diffPre.textContent = "計算差異中…";
-              const d = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/candidates/diff", {
-                method: "POST",
-                body: {
-                  origin_zone: srcCh.zone,
-                  origin_file: srcCh.rel_file,
-                  cand_zone: it.zone,
-                  cand_file: it.rel_file,
-                },
-              });
-              diffPre.textContent = d.changed
-                ? ("原稿 " + d.origin_chars + " 字 → 候選稿 " + d.candidate_chars + " 字\n\n" + d.diff)
-                : "內容與原章節相同，沒有差異。";
+              diffPre.textContent = "載入預覽中…";
+              if (isContinueMode) {
+                const loaded = await FE.api(
+                  API + "/books/" + encodeURIComponent(bid)
+                  + "/chapter?zone=" + encodeURIComponent(it.zone)
+                  + "&file=" + encodeURIComponent(it.rel_file),
+                );
+                diffPre.textContent = "【將附加在原章節末尾，共 " + loaded.chars + " 字】\n\n" + loaded.text;
+              } else {
+                const d = await FE.api(API + "/books/" + encodeURIComponent(bid) + "/candidates/diff", {
+                  method: "POST",
+                  body: {
+                    origin_zone: srcCh.zone,
+                    origin_file: srcCh.rel_file,
+                    cand_zone: it.zone,
+                    cand_file: it.rel_file,
+                  },
+                });
+                diffPre.textContent = d.changed
+                  ? ("原稿 " + d.origin_chars + " 字 → 候選稿 " + d.candidate_chars + " 字\n\n" + d.diff)
+                  : "內容與原章節相同，沒有差異。";
+              }
             };
-            selCand.addEventListener("change", loadDiff);
-            loadDiff();
+            selCand.addEventListener("change", loadPreview);
+            loadPreview();
             actionModal({
-              title: "比對並套用回原章節（" + srcCh.zone + "/" + srcCh.rel_file + "）",
+              title: (isContinueMode ? "附加續寫到原章末尾（" : "比對並套用回原章節（") + srcCh.zone + "/" + srcCh.rel_file + "）",
               wide: true,
               body: h("div", { class: "sb-col" },
-                h("small", { style: "color:var(--muted)" }, "套用前系統會自動將原章節備份至 candidates/_backup/，並保留原章節 YAML 檔頭。"),
+                h("small", { style: "color:var(--muted)" },
+                  isContinueMode
+                    ? "續寫模式不會覆寫原有內容，只會接在章尾；寫入前仍會自動備份原章節至 candidates/_backup/。"
+                    : "套用前系統會自動將原章節備份至 candidates/_backup/，並保留原章節 YAML 檔頭。"),
                 selCand,
                 diffPre),
-              okLabel: "確認備份並套用回原章",
+              okLabel: isContinueMode ? "確認備份並附加到原章末尾" : "確認備份並套用回原章",
               onOk: async () => {
                 const it = items[Number(selCand.value) || 0];
                 if (!it) return false;
@@ -1374,9 +1481,15 @@
                     origin_file: srcCh.rel_file,
                     cand_zone: it.zone,
                     cand_file: it.rel_file,
+                    mode: isContinueMode ? "append" : "replace",
                   },
                 });
-                toast("已套用回 " + applied.applied_to + "（原稿已備份至 " + applied.backup_path + "）", "ok");
+                toast(
+                  (isContinueMode ? "已附加到 " : "已套用回 ")
+                  + applied.applied_to
+                  + "（原稿已備份至 " + applied.backup_path + "）",
+                  "ok",
+                );
                 return true;
               },
             });
@@ -1384,7 +1497,7 @@
             fail(err);
           }
         },
-      }, "比對／回寫") : null;
+      }, isContinueMode ? "附加到原章末尾" : "比對／回寫") : null;
 
       const pixivBtn = h("button", {
         class: "btn sm", type: "button",

@@ -299,6 +299,39 @@ class SandboxTest(unittest.TestCase):
         self.assertTrue(fname.endswith(".epub"))
         self.assertTrue(epub_bytes.startswith(b"PK"))
 
+    def test_append_and_delete(self):
+        bdir = self._make_sample_book("app-del-book")
+        orig_ch = os.path.join(bdir, "manuscript", "ch-01.md")
+        with open(orig_ch, "w", encoding="utf-8") as f:
+            f.write("---\ntitle: 第一章\n---\n\n原本的內容。\n")
+
+        w = bridge.ensure_world_for_book(self.lib, bdir, "app-del-book", book_title="測試書")
+        run = workspace.create_run(self.lib, w["id"], {
+            "title": "續寫｜第一章",
+            "source_chapter": {"book_id": "app-del-book", "zone": "manuscript", "rel_file": "ch-01.md", "title": "第一章", "mode": "continue"},
+            "turns": [{"role": "assistant", "speaker": "沙盒推演", "content": "後續延伸的新段落。"}],
+        })
+        exp = bridge.export_run_to_book(self.lib, w["id"], run["id"], bdir, target_zone="candidates", export_mode="latest")
+
+        applied = bridge.apply_candidate_to_chapter(
+            bdir, "manuscript", "ch-01.md", "candidates", exp["filename"], mode="append"
+        )
+        self.assertTrue(os.path.isfile(os.path.join(bdir, applied["backup_path"])))
+        with open(orig_ch, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("title: 第一章", text)
+        self.assertIn("原本的內容。", text)
+        self.assertIn("後續延伸的新段落。", text)
+        self.assertLess(text.index("原本的內容。"), text.index("後續延伸的新段落。"))
+
+        # 刪除單一場景沙盒
+        workspace.delete_run(self.lib, w["id"], run["id"])
+        self.assertEqual(workspace.list_runs(workspace.safe_world_dir(self.lib, w["id"])), [])
+
+        # 刪除整個沙盒世界
+        workspace.delete_world(self.lib, w["id"])
+        self.assertEqual([x["id"] for x in workspace.list_worlds(self.lib) if x["id"] == w["id"]], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -450,8 +450,20 @@ def diff_chapter_with_candidate(book_dir: str, origin_zone: str, origin_file: st
     }
 
 
-def apply_candidate_to_chapter(book_dir: str, origin_zone: str, origin_file: str, cand_zone: str, cand_file: str) -> dict:
-    """將沙盒定稿套用回原章節（寫入前必定自動備份原檔至 candidates/_backup/）。"""
+def apply_candidate_to_chapter(
+    book_dir: str,
+    origin_zone: str,
+    origin_file: str,
+    cand_zone: str,
+    cand_file: str,
+    mode: str = "replace",
+) -> dict:
+    """將沙盒定稿套用或附加回原章節（寫入前必定自動備份原檔至 candidates/_backup/）。
+
+    mode:
+      - "replace"：保留原檔 YAML frontmatter，替換正文（改寫模式用）
+      - "append"：保留原檔 YAML frontmatter 與原有正文，將續寫內容附加在末尾（續寫模式用）
+    """
     orig_base, _ = _resolve_chapter_zone(book_dir, origin_zone)
     orig_clean = str(origin_file or "").strip().replace("\\", "/").lstrip("/")
     if not orig_clean or not orig_clean.endswith(".md") or ".." in orig_clean.split("/"):
@@ -466,6 +478,8 @@ def apply_candidate_to_chapter(book_dir: str, origin_zone: str, origin_file: str
     if not new_body:
         raise workspace.SandboxError("候選稿內容為空，已中止套用。")
 
+    apply_mode = "append" if str(mode or "").strip().lower() == "append" else "replace"
+
     # 1. 自動備份原檔
     backup_dir = os.path.join(layout.path(book_dir, layout.CANDIDATES), "_backup")
     os.makedirs(backup_dir, exist_ok=True)
@@ -475,17 +489,27 @@ def apply_candidate_to_chapter(book_dir: str, origin_zone: str, origin_file: str
     raw_orig = project.read_text(orig_path)
     project.write_atomic(bak_path, raw_orig)
 
-    # 2. 保留原章節 YAML frontmatter，只替換正文
+    # 2. 保留原章節 YAML frontmatter
     orig_fm_block = ""
+    old_body = raw_orig
     if raw_orig.startswith("---"):
         m = re.match(r"^(---\r?\n[\s\S]*?\r?\n---\r?\n)", raw_orig)
         if m:
             orig_fm_block = m.group(1)
-    updated = (orig_fm_block + "\n" + new_body + "\n") if orig_fm_block else (new_body + "\n")
+            old_body = raw_orig[m.end():]
+    old_body = old_body.strip()
+
+    if apply_mode == "append":
+        merged_body = (old_body + "\n\n" + new_body) if old_body else new_body
+    else:
+        merged_body = new_body
+
+    updated = (orig_fm_block + "\n" + merged_body + "\n") if orig_fm_block else (merged_body + "\n")
     project.write_atomic(orig_path, updated)
 
     return {
         "applied_to": "%s/%s" % (origin_zone, orig_clean),
         "backup_path": "%s/_backup/%s" % (layout.CANDIDATES, bak_name),
-        "chars": len(new_body),
+        "mode": apply_mode,
+        "chars": len(merged_body),
     }

@@ -86,6 +86,7 @@ function navItems() {
   }
   items.push(
     { label: "創作書架", icon: "▤", href: "#/", page: ["home", "shared", "import"] },
+    { label: "場景沙盒", icon: "棋", href: "#/sandbox", page: ["sandbox", "sandbox/:id"] },
     { label: "翻譯工具箱", icon: "譯", href: "#/translate", page: ["translate", "translate/read/:id", "translate/terms/:id"] },
     { label: "圖文短篇", icon: "畫", href: "#/picwrite", page: ["picwrite", "picwrite/:id"] },
     { label: "硬體與模型現況", icon: "⚡", href: "#/runtime", page: "runtime" },

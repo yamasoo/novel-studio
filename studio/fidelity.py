@@ -80,9 +80,8 @@ def save(book_dir, no, path, after, items):
         if os.path.isfile(p):
             os.remove(p)
         return
-    os.makedirs(d, exist_ok=True)
-    with open(p, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"chapter": no, "path": path, "hash": goals.text_hash(after), "items": items}, f, ensure_ascii=False, indent=1)
+    project.write_atomic(p, json.dumps({"chapter": no, "path": path, "hash": goals.text_hash(after), "items": items},
+                                       ensure_ascii=False, indent=1))
 
 
 def load(book_dir, no, text):

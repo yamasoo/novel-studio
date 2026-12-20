@@ -306,10 +306,8 @@ def replace_apply(book_dir, find, repl, scopes=None, regex=False, loose=False, c
             continue
         parts.append(text[pos:])
         new_text = "".join(parts)
-        os.makedirs(op_dir, exist_ok=True)
         snap = os.path.join(op_dir, "%03d.orig" % len(changed))
-        with open(snap, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
+        project.write_atomic(snap, text, newline="")
         tracking.backup(book_dir, path, "取代")
         project.write_atomic(path, new_text)
         changed.append({"path": rel, "count": n, "orig": os.path.basename(snap), "before_sha": _sha(text),
@@ -318,8 +316,7 @@ def replace_apply(book_dir, find, repl, scopes=None, regex=False, loose=False, c
     if changed:
         meta = {"id": op_id, "time": time.time(), "find": find, "replace": repl, "regex": bool(regex),
                 "loose": bool(loose), "case": bool(case), "files": changed, "count": count, "undone": False}
-        with open(os.path.join(op_dir, "op.json"), "w", encoding="utf-8") as f:
-            json.dump(meta, f, ensure_ascii=False, indent=1)
+        project.write_atomic(os.path.join(op_dir, "op.json"), json.dumps(meta, ensure_ascii=False, indent=1))
         _prune_ops(book_dir)
     return {"id": op_id if changed else None, "files": len(changed), "count": count, "changed": changed, "skipped": skipped}
 

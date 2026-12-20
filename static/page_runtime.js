@@ -336,7 +336,8 @@
         Object.entries(roleLabels).map(([rk, rlbl]) => {
           const rc = roles[rk] || (roles[rk] = { model_path: "", mmproj_path: "", args: "" });
           const modelName = rc.model_path ? rc.model_path.split(/[\\/]/).pop() : "";
-          return FE.section(rlbl, { color: "info", id: "ns-rt-role-" + rk, collapsed: rk !== "writing", sub: modelName },
+          const subText = rk === "writing" ? ((modelName ? modelName + "｜" : "") + "場景沙盒共用") : modelName;
+          return FE.section(rlbl, { color: "info", id: "ns-rt-role-" + rk, collapsed: rk !== "writing", sub: subText },
             h("div", { class: "grid g2" },
               h("label", { class: "f" }, h("span", {}, "模型檔（.gguf / .basalt）"),
                 h("input", { type: "text", value: rc.model_path || "", placeholder: rk === "picwrite_llm" ? "留空自動共用「長篇寫作 LLM」" : "填入 .gguf 或 .basalt 路徑，或從下方一鍵套用", oninput: (e) => { rc.model_path = e.target.value; } })

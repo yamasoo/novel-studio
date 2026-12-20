@@ -6,7 +6,6 @@ import re
 import time
 import uuid
 import zipfile
-from pathlib import Path
 
 from . import workspace
 

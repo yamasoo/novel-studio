@@ -1,0 +1,238 @@
+# -*- coding: utf-8 -*-
+"""場景沙盒 Prompt 組裝器（可混搭題材護欄＋參考 picwrite 的可調式場景預設＋情報隔離）。"""
+from typing import Any
+
+GENRE_GUARDRAILS = {
+    "military": (
+        "【歷史／軍事硬約束】\n"
+        "- 嚴格遵守指揮鏈權限、階級禮儀與越權後果，不得隨意無代價違抗軍令。\n"
+        "- 行動必須考慮後勤補給線、通訊速度、地形修正與兵力消耗，不可瞬間移動或無損作戰。\n"
+        "- 政治正當性、派系平衡與士氣會實質限制角色選項。"
+    ),
+    "scifi": (
+        "【科幻硬約束】\n"
+        "- 嚴格遵守星際通訊延遲、躍遷航道／節點拓撲與載具能源／維修條件。\n"
+        "- 科技代差與偵測盲區具有決定性；角色只能依據已抵達的訊號與情報判斷。\n"
+        "- 軌道環境、維生系統與制度規則皆應在對白與戰術中自然體現。"
+    ),
+    "fantasy": (
+        "【奇幻硬約束】\n"
+        "- 嚴格遵守超凡體系的能力上限、施法資源／精神與身體代價，不可無故開外掛。\n"
+        "- 注意當下場域屬性（禁魔、聖域、詛咒、秘境規則）對超凡手段的修正。\n"
+        "- 血脈契約、神祇誓言、古物副作用與陣營禁忌必須產生真實約束。"
+    ),
+}
+
+SCENE_PRESETS = {
+    "council_debate": {
+        "label": "軍議／權謀辯論",
+        "guide": "聚焦多方利益交鋒、情報落差、言外之意與權力制衡。每人只說符合自己立場與利益的話，避免直接說破所有盤算。",
+    },
+    "diplomacy": {
+        "label": "外交談判／密會",
+        "guide": "強調試探、底線交換、禮儀下的暗流與承諾代價。注重微表情、停頓、座位距離與語氣分寸。",
+    },
+    "crisis_action": {
+        "label": "危機爆發／戰場指揮",
+        "guide": "節奏緊湊、資訊不完整、時間壓力強烈。重點放在即時決策、錯誤判斷的代價與環境威脅，避免冗長說明。",
+    },
+    "daily_bonding": {
+        "label": "日常互動／角色刻畫",
+        "guide": "放慢節奏展現角色本色、生活習慣、幽默感、弱點與人際默契，避免把人物寫成只會推進主線的工具人。",
+    },
+    "director_narration": {
+        "label": "導演旁白／群像推演",
+        "guide": "以客觀沉穩的群像鏡頭推進局勢，交替呈現多名在場者的反應與環境變化，凸顯因果連鎖。",
+    },
+}
+
+POV_PRESETS = {
+    "third_multi": "第三人稱群像／多視角切換（貼近當下發話或行動角色的感知）",
+    "third_limited": "第三人稱有限視角（鎖定單一焦點角色的認知與情緒）",
+    "first": "第一人稱親歷視角（「我」的所見所聞與即時判斷）",
+    "script": "劇本／對話體（角色名：台詞，輔以精簡舞台動作指示）",
+}
+
+RATING_PRESETS = {
+    "sfw": "一般全年齡尺度（著重情節張力、心理刻畫與氛圍營造）",
+    "dramatic": "成人寫實尺度（允許展現戰場殘酷、政治陰暗與強烈情緒衝突）",
+    "mature": "高自由度成人文學尺度（忠實呈現黑暗、殘酷或親密情境，不無故柔化角色本性）",
+}
+
+
+def list_prompt_options() -> dict[str, Any]:
+    return {
+        "genres": GENRE_GUARDRAILS,
+        "scenes": SCENE_PRESETS,
+        "povs": POV_PRESETS,
+        "ratings": RATING_PRESETS,
+    }
+
+
+def _find_node(world: dict, location_id: str) -> dict | None:
+    for n in (world.get("graph") or {}).get("nodes") or []:
+        if isinstance(n, dict) and n.get("id") == location_id:
+            return n
+    return None
+
+
+def _build_known_facts_block(world: dict, participants: list[str]) -> str:
+    items = (world.get("knowledge") or {}).get("items") or []
+    if not items:
+        return "（目前尚未登記個別情報；請勿讓角色未卜先知尚未公開的陰謀或遠方情報。）"
+    pset = set(participants)
+    lines = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        fact = str(it.get("fact") or it.get("content") or "").strip()
+        if not fact:
+            continue
+        knowers = it.get("known_by") or it.get("holders") or []
+        if isinstance(knowers, str):
+            knowers = [x.strip() for x in knowers.split(",") if x.strip()]
+        kset = set(knowers)
+        if not pset or kset & pset:
+            who = "、".join(sorted(kset & pset)) if (pset and kset & pset) else ("、".join(knowers) or "公開")
+            lines.append("- [%s] 僅知情者：%s" % (fact, who))
+    if not lines:
+        return "（在場角色目前皆不知曉追蹤表中的秘密情報，請嚴格遵守情報隔離，不可洩漏！）"
+    return "\n".join(lines)
+
+
+def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = None) -> str:
+    """組裝沙盒推演系統提示詞，支援自訂覆寫、題材混搭護欄與情報隔離。"""
+    cfg = prompt_config if isinstance(prompt_config, dict) else (run.get("prompt_config") or {})
+    meta = world.get("meta") or {}
+    genres = meta.get("genres") or ["military"]
+    location_id = run.get("location_id") or ""
+    participants = list(run.get("participants") or [])
+
+    scene_key = str(cfg.get("scene_preset") or "council_debate")
+    scene_info = SCENE_PRESETS.get(scene_key) or SCENE_PRESETS["council_debate"]
+    pov_key = str(cfg.get("pov") or "third_multi")
+    pov_text = POV_PRESETS.get(pov_key) or POV_PRESETS["third_multi"]
+    rating_key = str(cfg.get("rating") or "dramatic")
+    rating_text = RATING_PRESETS.get(rating_key) or RATING_PRESETS["dramatic"]
+    suggest_options = bool(cfg.get("suggest_options", True))
+    custom_system = str(cfg.get("custom_system") or "").strip()
+
+    parts = [
+        "你是「場景沙盒」敘事推演導演。請使用自然流暢的繁體中文（台灣慣用語）進行演繹。",
+        "你的任務不是強行把人物變成推進大綱的工具人，而是讓每個角色忠實依據自己的性格、利益（Agenda）、底線（Bottom Line）、說話習慣（Voice Anchor）與「當下真正知道的情報」自然行動與對話。",
+        "",
+        "【世界背景】",
+        "- 世界名稱：%s" % (meta.get("title") or meta.get("id") or "未命名世界"),
+        "- 當前時間：%s %s" % (meta.get("calendar") or "", meta.get("current_time") or ""),
+    ]
+
+    rules = str(world.get("rules") or "").strip()
+    if rules:
+        parts += ["", "【世界硬規則】", rules[:1800]]
+
+    # 題材混搭護欄
+    genre_blocks = [GENRE_GUARDRAILS[g] for g in genres if g in GENRE_GUARDRAILS]
+    if genre_blocks:
+        parts += [""] + genre_blocks
+
+    # 當前地點與聯外航道
+    node = _find_node(world, location_id)
+    if node:
+        parts += [
+            "",
+            "【當前場景地點】",
+            "- 地點：%s（%s）" % (node.get("name") or location_id, location_id),
+        ]
+        if node.get("owner_faction"):
+            parts.append("- 控制勢力：%s" % node["owner_faction"])
+        if node.get("traits"):
+            parts.append("- 場域特性：%s" % "、".join(node["traits"]))
+        if node.get("description"):
+            parts.append("- 環境描述：%s" % node["description"])
+        routes = [
+            r for r in (world.get("graph") or {}).get("routes") or []
+            if isinstance(r, dict) and (r.get("from") == location_id or r.get("to") == location_id)
+        ]
+        if routes:
+            parts.append("- 聯外路線：" + "；".join(
+                "%s↔%s（耗時 %s%s%s）" % (
+                    r.get("from"), r.get("to"), r.get("travel_time") or "?",
+                    ("，通訊延遲 " + r["comm_delay"]) if r.get("comm_delay") else "",
+                    "，補給線" if r.get("is_supply_line") else "",
+                ) for r in routes[:8]
+            ))
+
+    # 在場角色卡片
+    chars_by_id = {c.get("id"): c for c in (world.get("characters") or []) if isinstance(c, dict)}
+    if participants:
+        parts += ["", "【在場角色檔案】"]
+        for cid in participants:
+            c = chars_by_id.get(cid)
+            if not c:
+                parts.append("- %s（尚未建檔）" % cid)
+                continue
+            line = "### %s（%s｜陣營：%s｜職位／定位：%s）" % (
+                c.get("name") or cid, cid, c.get("faction_id") or "無", c.get("role") or "supporting",
+            )
+            parts.append(line)
+            if c.get("agenda"):
+                parts.append("  - 當前意圖／目標：%s" % c["agenda"])
+            if c.get("bottom_line"):
+                parts.append("  - 絕對底線：%s" % c["bottom_line"])
+            if c.get("voice_anchor"):
+                parts.append("  - 說話風格／語氣錨點：%s" % c["voice_anchor"])
+            if c.get("body"):
+                parts.append("  - 背景摘要：%s" % c["body"].strip()[:400])
+
+    # 相關角色關係
+    pset = set(participants)
+    rel_items = [
+        r for r in (world.get("relations") or {}).get("items") or []
+        if isinstance(r, dict) and (not pset or r.get("who") in pset or r.get("toward") in pset)
+    ]
+    if rel_items:
+        parts += ["", "【相關人物關係】"]
+        for r in rel_items[:20]:
+            parts.append("- %s → %s：%s%s" % (
+                r.get("who") or "?", r.get("toward") or "?",
+                r.get("attitude") or "", ("（%s）" % r["note"]) if r.get("note") else "",
+            ))
+
+    # 情報隔離（只列在場者知道的事實，明確禁止外洩他人秘密）
+    parts += ["", "【情報隔離（嚴格遵守）】", _build_known_facts_block(world, participants)]
+
+    # 進行中的危機時鐘
+    clocks = (world.get("clocks") or {}).get("items") or []
+    if clocks:
+        parts += ["", "【進行中的危機時鐘】"]
+        for clk in clocks[:8]:
+            parts.append("- %s（%s）：%d/%d｜觸發：%s" % (
+                clk.get("title") or clk.get("id"), clk.get("id"),
+                int(clk.get("progress") or 0), int(clk.get("max") or 4),
+                clk.get("trigger") or "未定",
+            ))
+
+    # 場景演出風格、視角與尺度
+    parts += [
+        "",
+        "【本次演出設定】",
+        "- 場景模式：%s — %s" % (scene_info["label"], scene_info["guide"]),
+        "- 敘事視角：%s" % pov_text,
+        "- 創作尺度：%s" % rating_text,
+    ]
+    if run.get("scene_brief"):
+        parts += ["- 場景初始情境：%s" % run["scene_brief"].strip()]
+    if custom_system:
+        parts += ["", "【使用者自訂導演／場景 Prompt】", custom_system]
+
+    if suggest_options:
+        parts += [
+            "",
+            "【尾端互動選項（方便快速推演）】",
+            "在本次演出段落結束後，另起一行簡短列出 3 個合理且具衝突張力的下一步走向供作者選擇，格式固定如下：",
+            "1. 選項一內容",
+            "2. 選項二內容",
+            "3. 選項三內容",
+        ]
+
+    return "\n".join(parts).strip()

@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""場景沙盒單元與整合測試。"""
+import json
+import os
+import tempfile
+import unittest
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from sandbox import bridge, prompts, simulator, workspace
+from sandbox.router import build_router
+
+
+class SandboxTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _make_sample_book(self, book_id="demo-book"):
+        bdir = os.path.join(self.lib, book_id)
+        for sub in ("bible/characters", "bible/factions", "bible/world", "tracking", "manuscript", "outline/drafts", "candidates"):
+            os.makedirs(os.path.join(bdir, *sub.split("/")), exist_ok=True)
+        with open(os.path.join(bdir, "book.json"), "w", encoding="utf-8") as f:
+            json.dump({"title": "示範小說", "schema_version": 3}, f, ensure_ascii=False)
+        with open(os.path.join(bdir, "bible/characters/yang.md"), "w", encoding="utf-8") as f:
+            f.write("---\ntype: character\nname: 楊威利\nrole: protagonist\n---\n\n歷史學家出身的提督。\n")
+        with open(os.path.join(bdir, "bible/factions/alliance.md"), "w", encoding="utf-8") as f:
+            f.write("---\ntype: faction\nname: 自由行星同盟\n---\n\n民主共和國。\n")
+        with open(os.path.join(bdir, "bible/world/iserlohn.md"), "w", encoding="utf-8") as f:
+            f.write("---\ntype: world\nname: 伊澤爾隆要塞\ntags: [要塞, 補給樞紐]\n---\n\n液態金屬裝甲。\n")
+        with open(os.path.join(bdir, "tracking/relations.md"), "w", encoding="utf-8") as f:
+            f.write("| 誰 | 對誰 | 態度 | 備註 |\n|---|---|---|---|\n| 楊威利 | 萊因哈特 | 敬佩 | 宿敵 |\n")
+        with open(os.path.join(bdir, "tracking/timeline.md"), "w", encoding="utf-8") as f:
+            f.write("| 故事時間 | 事件 | 相關角色 | 備註 |\n|---|---|---|---|\n| 宇宙曆796年 | 亞斯提會戰 | 楊威利 | 開端 |\n")
+        # 驗證紅線：manuscript 內容在整個測試期間不得被改動
+        self.ms_path = os.path.join(bdir, "manuscript/ch01.md")
+        with open(self.ms_path, "w", encoding="utf-8") as f:
+            f.write("ORIGINAL MANUSCRIPT")
+        return bdir
+
+    def test_world_crud_snapshot_and_fork(self):
+        meta = workspace.create_world(self.lib, "銀河邊境", genres=["military", "scifi"])
+        wid = meta["id"]
+        self.assertEqual(meta["genres"], ["military", "scifi"])
+
+        workspace.save_character(self.lib, wid, {
+            "id": "yang", "name": "楊威利", "faction_id": "alliance",
+            "agenda": "保存艦隊與提早退役", "bottom_line": "不向獨裁屈服", "voice_anchor": "淡然自嘲",
+        })
+        workspace.save_faction(self.lib, wid, {"id": "alliance", "name": "自由行星同盟"})
+        workspace.save_graph(self.lib, wid, {
+            "nodes": [{"id": "loc-1", "name": "伊澤爾隆", "pos": {"x": 100, "y": 100}, "traits": ["要塞"]}],
+            "routes": [],
+        })
+        workspace.save_tracking(self.lib, wid, "clocks", {"items": [{"id": "CLK01", "title": "政變倒數", "progress": 1, "max": 4}]})
+
+        w = workspace.load_world(self.lib, wid)
+        self.assertEqual(len(w["characters"]), 1)
+        self.assertEqual(w["clocks"]["items"][0]["progress"], 1)
+
+        snap = workspace.create_snapshot(self.lib, wid, label="開戰前")
+        self.assertTrue(snap["id"].startswith("snap-"))
+
+        run = workspace.create_run(self.lib, wid, {"title": "軍議", "location_id": "loc-1", "participants": ["yang"]})
+        run = simulator.run_turn(
+            self.lib, wid, run["id"], "請報告補給狀況",
+            providers_list=[],
+            llm_caller=lambda msgs, cfg: "楊威利啜了一口紅茶。\n\n1. 先撤回補給艦隊\n2. 改走迂迴航道\n3. 立刻強行突破",
+        )
+        self.assertEqual(len(run["turns"]), 2)
+
+        forked = workspace.fork_run(self.lib, wid, run["id"], 0, new_title="另一種走向")
+        self.assertEqual(forked["parent_id"], run["id"])
+        self.assertEqual(len(forked["turns"]), 1)
+
+    def test_prompt_knowledge_isolation_and_mixed_genres(self):
+        meta = workspace.create_world(self.lib, "星海聖域", genres=["military", "scifi", "fantasy"])
+        wid = meta["id"]
+        workspace.save_character(self.lib, wid, {"id": "a", "name": "甲"})
+        workspace.save_character(self.lib, wid, {"id": "b", "name": "乙"})
+        workspace.save_tracking(self.lib, wid, "knowledge", {
+            "items": [
+                {"fact": "甲的秘密計畫", "known_by": ["a"]},
+                {"fact": "遠方帝國的絕密", "known_by": ["c"]},
+            ]
+        })
+        w = workspace.load_world(self.lib, wid)
+        run_b = {"location_id": "", "participants": ["b"], "scene_brief": "密談", "prompt_config": {"custom_system": "語氣冷冽"}}
+        prompt_b = prompts.build_system_prompt(w, run_b)
+
+        self.assertIn("歷史／軍事硬約束", prompt_b)
+        self.assertIn("科幻硬約束", prompt_b)
+        self.assertIn("奇幻硬約束", prompt_b)
+        self.assertIn("語氣冷冽", prompt_b)
+        self.assertNotIn("甲的秘密計畫", prompt_b)
+        self.assertNotIn("遠方帝國的絕密", prompt_b)
+
+    def test_bridge_import_and_safe_export(self):
+        bdir = self._make_sample_book("book-a")
+        meta = workspace.create_world(self.lib, "橋接測試", genres=["military"])
+        wid = meta["id"]
+        summary = bridge.import_from_book(self.lib, wid, bdir, "book-a")
+        self.assertEqual(summary["characters"], 1)
+        self.assertEqual(summary["factions"], 1)
+        self.assertEqual(summary["nodes"], 1)
+        self.assertEqual(summary["relations"], 1)
+        self.assertEqual(summary["timeline"], 1)
+
+        run = workspace.create_run(self.lib, wid, {"title": "測試場次", "participants": ["yang"]})
+        res = bridge.export_run_to_book(self.lib, wid, run["id"], bdir, target_zone="drafts")
+        self.assertTrue(res["rel_path"].startswith("outline/drafts/sandbox-"))
+        self.assertTrue(os.path.isfile(os.path.join(bdir, *res["rel_path"].split("/"))))
+
+        with self.assertRaises(workspace.SandboxError):
+            bridge.export_run_to_book(self.lib, wid, run["id"], bdir, target_zone="manuscript")
+
+        with open(self.ms_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ORIGINAL MANUSCRIPT")
+
+    def test_router_endpoints(self):
+        app = FastAPI()
+        app.include_router(build_router(
+            self.lib,
+            lambda: self.lib,
+            lambda bid: os.path.join(self.lib, bid),
+            get_shared_providers=lambda: [],
+        ))
+        client = TestClient(app)
+
+        r = client.get("/api/sandbox/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ok"])
+
+        r2 = client.post("/api/sandbox/worlds", json={"title": "API測試世界", "genres": ["scifi", "fantasy"]})
+        self.assertEqual(r2.status_code, 200)
+        wid = r2.json()["world"]["id"]
+
+        r3 = client.get("/api/sandbox/worlds")
+        self.assertEqual(len(r3.json()["worlds"]), 1)
+
+        r4 = client.get("/api/sandbox/worlds/" + wid)
+        self.assertEqual(r4.status_code, 200)
+        self.assertEqual(r4.json()["meta"]["genres"], ["scifi", "fantasy"])
+
+
+if __name__ == "__main__":
+    unittest.main()

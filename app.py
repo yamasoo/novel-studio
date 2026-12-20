@@ -519,6 +519,15 @@ app.include_router(build_picwrite_router(
     get_shared_providers=lambda: CONFIG.get("providers") or [],
 ))
 
+# 內建場景沙盒模組（獨立 APIRouter，工作區隔離於 <書庫>/_sandbox/，不混入主區 manuscript/）
+from sandbox.router import build_router as build_sandbox_router
+app.include_router(build_sandbox_router(
+    HERE,
+    lambda: CONFIG.get("library") or "",
+    book_dir,
+    get_shared_providers=lambda: CONFIG.get("providers") or [],
+))
+
 # fekit 的本機保護與頁面權杖（取代原本 app.py 自製的守門中介層）。
 # fs=False：/api/fs/list 這支工作台已經有自己的實作，再讓 fekit 掛一次會撞路由。
 # allowed_hosts：綁 0.0.0.0 給同一個區網的其他電腦用時，把它的 Host 名稱填進設定才進得來。

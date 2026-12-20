@@ -62,6 +62,7 @@ def generate_world_graph(
     providers_list: list[dict] | None = None,
     get_api_key=None,
     provider_id: str = "",
+    home: str = "",
     llm_caller=None,
 ) -> dict:
     """依世界概念或知識庫內容，AI 生成地理節點、路線、勢力、危機時鐘與世界硬規則。"""
@@ -89,7 +90,7 @@ def generate_world_graph(
     else:
         prov = simulator._resolve_provider(providers_list or [], provider_id=provider_id)
         api_key = str(get_api_key(prov) or "") if callable(get_api_key) else ""
-        raw = simulator._call_llm(prov, messages, api_key, temperature=0.5, max_tokens=2048)
+        raw = simulator._call_llm(prov, messages, api_key, temperature=0.5, max_tokens=2048, stage="structured", home=home)
 
     data = _extract_json(raw)
     result = {"nodes": 0, "routes": 0, "factions": 0, "clocks": 0, "rules_updated": False, "draft": data}
@@ -158,6 +159,7 @@ def generate_characters_and_secrets(
     providers_list: list[dict] | None = None,
     get_api_key=None,
     provider_id: str = "",
+    home: str = "",
     llm_caller=None,
 ) -> dict:
     """依構想或知識庫內容，AI 生成人物卡片、人物關係與秘密情報（情報隔離）。"""
@@ -186,7 +188,7 @@ def generate_characters_and_secrets(
     else:
         prov = simulator._resolve_provider(providers_list or [], provider_id=provider_id)
         api_key = str(get_api_key(prov) or "") if callable(get_api_key) else ""
-        raw = simulator._call_llm(prov, messages, api_key, temperature=0.6, max_tokens=2048)
+        raw = simulator._call_llm(prov, messages, api_key, temperature=0.6, max_tokens=2048, stage="structured", home=home)
 
     data = _extract_json(raw)
     result = {"characters": 0, "relations": 0, "secrets": 0, "draft": data}

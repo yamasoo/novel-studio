@@ -63,6 +63,7 @@ def generate_pixiv_meta(
     providers_list: list[dict] | None = None,
     get_api_key=None,
     provider_id: str = "",
+    home: str = "",
     llm_caller=None,
 ) -> dict:
     """根據沙盒推演內容產生 Pixiv 發文欄位（標題、簡介、日文標籤、封面 Danbooru 標籤）。"""
@@ -100,7 +101,7 @@ def generate_pixiv_meta(
     else:
         prov = simulator._resolve_provider(providers_list or [], provider_id)
         api_key = get_api_key(prov) if callable(get_api_key) else ""
-        raw = simulator._call_llm(prov, messages, api_key, temperature=0.4, max_tokens=1600)
+        raw = simulator._call_llm(prov, messages, api_key, temperature=0.4, max_tokens=1600, stage="structured", home=home)
 
     data = _extract_json_block(raw)
     title = str(data.get("title") or run.get("title") or "未命名沙盒作品").strip()

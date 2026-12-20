@@ -58,11 +58,11 @@ def build_router(
         try:
             return fn()
         except workspace.SandboxError as err:
-            raise ApiError(str(err), status=400)
+            raise ApiError(400, str(err))
         except llm_core.LLMError as err:
-            raise ApiError("模型呼叫失敗：" + str(err), status=502)
+            raise ApiError(502, "模型呼叫失敗：" + str(err))
         except ValueError as err:
-            raise ApiError(str(err), status=400)
+            raise ApiError(400, str(err))
 
     @router.get("/health")
     def health():
@@ -74,7 +74,7 @@ def build_router(
         return {
             "ok": True,
             "genres": schema.GENRE_MODULES,
-            "prompts": prompts.list_prompt_options(),
+            "prompts": prompts.list_prompt_options(_lib()),
             "providers": provs,
         }
 
@@ -206,7 +206,7 @@ def build_router(
     def import_book(world_id: str, body: dict = Body(...)):
         book_id = str(body.get("book_id") or "").strip()
         if not book_id:
-            raise ApiError("請選擇要匯入的主區書本。", status=400)
+            raise ApiError(400, "請選擇要匯入的主區書本。")
         bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
         summary = _wrap(lambda: bridge.import_from_book(_lib(), world_id, bdir, book_id))
         return {"summary": summary}
@@ -349,7 +349,7 @@ def build_router(
         zone = str(body.get("zone") or "drafts").strip()
         export_mode = str(body.get("export_mode") or "full").strip()
         if not book_id:
-            raise ApiError("請選擇目標主區書本。", status=400)
+            raise ApiError(400, "請選擇目標主區書本。")
         bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
         return _wrap(lambda: bridge.export_run_to_book(_lib(), world_id, run_id, bdir, target_zone=zone, export_mode=export_mode))
 
@@ -465,6 +465,7 @@ def build_router(
             providers_list=_provs(),
             get_api_key=_key,
             provider_id=str((body or {}).get("provider_id") or ""),
+            home=str(root),
         ))
 
     @router.get("/worlds/{world_id}/runs/{run_id}/export-epub")
@@ -581,6 +582,7 @@ def build_router(
                 providers_list=_provs(),
                 get_api_key=_key,
                 provider_id=str((body or {}).get("provider_id") or ""),
+                home=str(root),
             )
         return _wrap(_do)
 
@@ -605,6 +607,7 @@ def build_router(
                 providers_list=_provs(),
                 get_api_key=_key,
                 provider_id=str((body or {}).get("provider_id") or ""),
+                home=str(root),
             )
         return _wrap(_do)
 

@@ -137,13 +137,27 @@ OPTION_MODES = {
 }
 
 
-def list_prompt_options() -> dict[str, Any]:
+def list_prompt_options(library_dir: str = "") -> dict[str, Any]:
+    opt_modes = dict(OPTION_MODES)
+    try:
+        from . import templates
+        for tpl in templates.list_templates(library_dir):
+            tid = str(tpl.get("id") or "")
+            if tid.startswith("options_") and len(tid) > len("options_"):
+                key = tid[len("options_"):].strip().lower()
+                if key and key != "none" and key not in opt_modes:
+                    opt_modes[key] = {
+                        "label": "%s（%s.md）" % (tpl.get("name") or key, tid),
+                        "guide": tpl.get("body") or "",
+                    }
+    except Exception:
+        pass
     return {
         "genres": GENRE_GUARDRAILS,
         "scenes": SCENE_PRESETS,
         "povs": POV_PRESETS,
         "ratings": RATING_PRESETS,
-        "option_modes": OPTION_MODES,
+        "option_modes": opt_modes,
     }
 
 
@@ -179,7 +193,7 @@ def _build_known_facts_block(world: dict, participants: list[str]) -> str:
 
 
 def _get_option_guide(option_mode: str, library_dir: str = "") -> str:
-    if option_mode == "none" or option_mode not in OPTION_MODES:
+    if not option_mode or option_mode == "none":
         return ""
     tpl_id = "options_" + option_mode
     try:
@@ -189,7 +203,7 @@ def _get_option_guide(option_mode: str, library_dir: str = "") -> str:
             return tpl["body"]
     except Exception:
         pass
-    return OPTION_MODES[option_mode]["guide"]
+    return (OPTION_MODES.get(option_mode) or {}).get("guide", "")
 
 
 def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = None, *, library_dir: str = "") -> str:
@@ -207,11 +221,11 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
     rating_key = str(cfg.get("rating") or "dramatic")
     rating_text = RATING_PRESETS.get(rating_key) or RATING_PRESETS["dramatic"]
 
-    # 相容舊欄位 suggest_options（bool）與新欄位 option_mode（simple/interactive/none）
+    # 相容舊欄位 suggest_options（bool）、內建模式（simple/interactive/none）與自訂 options_*.md
     option_mode = str(cfg.get("option_mode") or "").strip().lower()
     if not option_mode:
         option_mode = "simple" if cfg.get("suggest_options", True) else "none"
-    if option_mode not in OPTION_MODES:
+    if option_mode not in OPTION_MODES and not _get_option_guide(option_mode, library_dir):
         option_mode = "simple"
 
     custom_system = str(cfg.get("custom_system") or "").strip()

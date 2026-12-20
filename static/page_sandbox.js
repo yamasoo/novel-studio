@@ -1158,11 +1158,20 @@
       const provSel = h("select", { class: "input", onchange: (e) => { promptDraft.provider_id = e.target.value; } },
         h("option", { value: "" }, "預設可用模型"),
         ...provs.map((p) => h("option", { value: p.id, selected: promptDraft.provider_id === p.id }, p.name || p.id)));
-      const optModes = pOpts.option_modes || {
+      const optModes = Object.assign({}, pOpts.option_modes || {
         simple: { label: "精簡 3 選（1. / 2. / 3.）" },
         interactive: { label: "互動遊戲分類選項（【劇情／情感／宏觀／微觀】＋777/999/000）" },
         none: { label: "不附加選項（純敘事）" },
-      };
+      });
+      for (const tpl of mdTemplates) {
+        const tid = String(tpl.id || "");
+        if (tid.startsWith("options_") && tid.length > 8) {
+          const key = tid.slice(8).trim().toLowerCase();
+          if (key && key !== "none" && !optModes[key]) {
+            optModes[key] = { label: (tpl.name || key) + "（" + tid + ".md）" };
+          }
+        }
+      }
       const optModeSel = h("select", { class: "input", onchange: (e) => { promptDraft.option_mode = e.target.value; } },
         ...Object.entries(optModes).map(([k, v]) => h("option", { value: k, selected: (promptDraft.option_mode || "interactive") === k }, v.label || k)));
       const sysModeSel = h("select", { class: "input", onchange: (e) => { promptDraft.system_prompt_mode = e.target.value; } },

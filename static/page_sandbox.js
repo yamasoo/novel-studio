@@ -11,6 +11,29 @@
   const API = "/api/sandbox";
   const GENRE_LABELS = { military: "歷史／軍事", scifi: "科幻", fantasy: "奇幻" };
 
+  function actionModal({ title, body, okLabel, onOk, wide }) {
+    return modal({
+      title,
+      body,
+      wide: Boolean(wide),
+      foot: (close) => [
+        h("button", { class: "btn", type: "button", onclick: () => close(false) }, "取消"),
+        h("button", {
+          class: "btn primary",
+          type: "button",
+          onclick: async () => {
+            try {
+              const ok = await onOk();
+              if (ok !== false) close(true);
+            } catch (err) {
+              fail(err);
+            }
+          },
+        }, okLabel || "確定"),
+      ],
+    });
+  }
+
   let healthCache = null;
   async function ensureHealth() {
     if (!healthCache) healthCache = await FE.api(API + "/health");
@@ -211,7 +234,7 @@
           h("label", {}, "曆法名稱"), calInput,
           h("label", {}, "初始時間"), timeInput,
         );
-        modal({
+        actionModal({
           title: "建立新沙盒世界",
           body,
           okLabel: "建立",
@@ -260,11 +283,95 @@
     let world = null;
     let info = null;
     let books = [];
+    let mdTemplates = [];
+    let kbState = { items: [], cs_kbs: [] };
+    let selectedTplId = "military_council";
     let activeRun = null;
-    let promptDraft = { scene_preset: "council_debate", pov: "third_multi", rating: "dramatic", suggest_options: true, provider_id: "", custom_system: "" };
+    let promptOpen = false;
+    let zenMode = false;
+    let fontSize = (() => {
+      try {
+        const v = Number(localStorage.getItem("sb_font_size") || 16);
+        return Number.isFinite(v) ? Math.max(14, Math.min(24, v)) : 16;
+      } catch (_e) {
+        return 16;
+      }
+    })();
+    const setFontSize = (next) => {
+      fontSize = Math.max(14, Math.min(24, Number(next) || 16));
+      try { localStorage.setItem("sb_font_size", String(fontSize)); } catch (_e) {}
+      refresh();
+    };
+    const onZenKey = (e) => {
+      if (e.key === "Escape" && zenMode) {
+        zenMode = false;
+        refresh();
+      }
+    };
+    let promptDraft = {
+      scene_preset: "council_debate",
+      pov: "third_multi",
+      rating: "dramatic",
+      option_mode: "interactive",
+      system_prompt_mode: "append",
+      pure_prose: false,
+      hidden_stats: false,
+      provider_id: "",
+      custom_system: "",
+    };
 
     async function reloadWorld() {
       world = await FE.api(API + "/worlds/" + encodeURIComponent(worldId));
+    }
+
+    async function reloadTemplates() {
+      const res = await FE.api(API + "/templates");
+      mdTemplates = res.templates || [];
+      if (mdTemplates.length && !mdTemplates.some((t) => t.id === selectedTplId)) {
+        selectedTplId = mdTemplates[0].id;
+      }
+    }
+
+    async function reloadKb() {
+      try {
+        kbState = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/kb");
+      } catch (_e) {
+        kbState = { items: [], cs_kbs: [] };
+      }
+    }
+
+    function openTemplateEditorModal(tpl) {
+      const isNew = !tpl;
+      const idIn = h("input", {
+        class: "input",
+        value: isNew ? "" : tpl.id,
+        disabled: !isNew,
+        placeholder: "英文檔名 ID（例：cyberpunk_heist）",
+      });
+      const defaultRaw = "---\nname: 新場景模板\ncategory: 自訂\ngenres: [military, scifi, fantasy]\ndescription: 自訂場景推演規則。\n---\n\n請在此輸入你的場景指導 Prompt…\n";
+      const textIn = h("textarea", { class: "input", rows: 14, style: "font-family:ui-monospace,monospace;font-size:13px" }, isNew ? defaultRaw : (tpl.raw || ""));
+      actionModal({
+        title: isNew ? "新增 Markdown Prompt 模板（.md）" : ("編輯模板：" + tpl.filename),
+        wide: true,
+        body: h("div", { class: "sb-col" },
+          h("small", { style: "color:var(--muted)" }, "實際存檔位置：<書庫>/_sandbox/_templates/*.md，也可直接用外部編輯器開啟修改。"),
+          h("label", {}, "模板 ID（檔名）"), idIn,
+          h("label", {}, "Markdown 內容（含 YAML 檔頭）"), textIn),
+        okLabel: "儲存模板",
+        onOk: async () => {
+          const tid = (idIn.value || "").trim().replace(/\.md$/i, "");
+          if (!tid) { toast("請輸入模板 ID", "warn"); return false; }
+          const saved = await FE.api(API + "/templates/" + encodeURIComponent(tid), {
+            method: "PUT", body: { raw: textIn.value },
+          });
+          selectedTplId = saved.template.id;
+          promptDraft.custom_system = saved.template.body || saved.template.raw || "";
+          await reloadTemplates();
+          toast("已儲存模板：" + saved.template.filename, "ok");
+          refresh();
+          return true;
+        },
+      });
     }
 
     async function refresh() {
@@ -297,7 +404,7 @@
             onclick: () => {
               if (!books.length) { toast("書庫中找不到可匯入的主區書本", "warn"); return; }
               const sel = h("select", { class: "input" }, ...books.map((b) => h("option", { value: b.id }, b.title + " (" + b.id + ")")));
-              modal({
+              actionModal({
                 title: "從主區書本唯讀匯入設定集",
                 body: h("div", { class: "sb-col" },
                   h("small", {}, "只會讀取該書的角色、勢力、地點與關係／時間線，不會修改主區任何檔案。"),
@@ -343,7 +450,121 @@
       const travelIn = h("input", { class: "input", value: "3日", placeholder: "耗時" });
       const supplyChk = h("input", { type: "checkbox" });
 
+      // AI 生成世界圖譜與資產（可選搭配知識庫）
+      const aiPremise = h("textarea", { class: "input", rows: 2, placeholder: "輸入世界構想或關鍵詞（例：銀河邊境兩大帝國對峙、補給要塞與星際航道；或留空直接依掛載知識庫萃取）" });
+      const useKbChk = h("input", { type: "checkbox", checked: (kbState.items || []).length > 0 });
+      const kbSrcSel = h("select", { class: "input" },
+        h("option", { value: "world:" }, "本沙盒世界知識庫（" + (kbState.items || []).length + "）"),
+        ...books.map((b) => h("option", { value: "book:" + b.id }, "主區書本 KB：" + b.title)));
+      const provs = (info && info.providers) || [];
+      const genProvSel = h("select", { class: "input" },
+        h("option", { value: "" }, "預設可用模型"),
+        ...provs.map((p) => h("option", { value: p.id, selected: promptDraft.provider_id === p.id }, p.name || p.id)));
+
+      // 知識庫管理（重用 studio.kb）
+      const kbNameIn = h("input", { class: "input", placeholder: "新知識庫名稱（例：世界觀設定集）" });
+      const kbItems = kbState.items || [];
+      const kbCard = h("div", { class: "card sb-col" },
+        h("strong", {}, "掛載知識庫（KB）"),
+        h("small", { style: "color:var(--muted)" }, "可在本沙盒建立獨立知識庫並上傳 .md／.txt 設定檔，AI 生成圖譜與人物時會自動檢索引用；也可直接借用主區書本的知識庫。"),
+        h("div", { class: "sb-row" },
+          kbNameIn,
+          h("button", {
+            class: "btn sm primary", type: "button",
+            onclick: async () => {
+              if (!kbNameIn.value.trim()) { toast("請輸入知識庫名稱", "warn"); return; }
+              await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/kb", {
+                method: "POST", body: { name: kbNameIn.value.trim() },
+              });
+              await reloadKb();
+              toast("已建立沙盒知識庫", "ok");
+              refresh();
+            },
+          }, "＋ 建立知識庫")),
+        kbItems.length ? h("div", { class: "sb-list" }, ...kbItems.map((k) => {
+          const fileIn = h("input", { type: "file", accept: ".md,.txt,.json,.csv", style: "display:none" });
+          fileIn.addEventListener("change", async () => {
+            const f = fileIn.files && fileIn.files[0];
+            if (!f) return;
+            try {
+              const buf = await f.arrayBuffer();
+              const resp = await fetch(API + "/worlds/" + encodeURIComponent(worldId) + "/kb/" + encodeURIComponent(k.id) + "/upload", {
+                method: "POST",
+                headers: { "X-Filename": encodeURIComponent(f.name) },
+                body: buf,
+              });
+              if (!resp.ok) throw new Error(await resp.text());
+              toast("已上傳：" + f.name + "，正在建立索引…", "info");
+              await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/kb/" + encodeURIComponent(k.id) + "/index", { method: "POST", body: {} });
+              await reloadKb();
+              toast("知識庫索引更新完成", "ok");
+              refresh();
+            } catch (err) {
+              fail(err);
+            }
+          });
+          return h("div", { class: "sb-item" },
+            h("div", { class: "sb-row", style: "justify-content:space-between" },
+              h("strong", {}, (k.name || k.id) + "（" + (k.doc_count || (k.files || []).length || 0) + " 檔）"),
+              h("div", { class: "sb-row" },
+                fileIn,
+                h("button", { class: "btn sm", type: "button", onclick: () => fileIn.click() }, "上傳 .md/.txt"),
+                h("button", {
+                  class: "btn sm", type: "button",
+                  onclick: async () => {
+                    toast("重建索引中…", "info");
+                    await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/kb/" + encodeURIComponent(k.id) + "/index", { method: "POST", body: { full: true } });
+                    await reloadKb();
+                    toast("索引完成", "ok");
+                    refresh();
+                  },
+                }, "重建索引"),
+                h("button", {
+                  class: "btn sm", type: "button",
+                  onclick: async () => {
+                    await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/kb/" + encodeURIComponent(k.id), { method: "DELETE" });
+                    await reloadKb();
+                    refresh();
+                  },
+                }, "刪除"))));
+        })) : h("small", { style: "color:var(--muted)" }, "尚未建立本世界知識庫。"));
+
+      const aiWorldCard = h("div", { class: "card sb-col" },
+        h("strong", {}, "AI 產生世界圖譜與資產"),
+        aiPremise,
+        h("div", { class: "sb-row" },
+          genProvSel,
+          h("label", { class: "sb-row", style: "gap:4px" }, useKbChk, "檢索知識庫"),
+          kbSrcSel,
+          h("button", {
+            class: "btn sm primary", type: "button",
+            onclick: async () => {
+              try {
+                const rawSrc = kbSrcSel.value || "world:";
+                const [kb_source, book_id] = rawSrc.split(":");
+                toast("AI 正在生成世界圖譜與勢力…", "info");
+                const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/ai-generate-world", {
+                  method: "POST",
+                  body: {
+                    premise: aiPremise.value.trim(),
+                    use_kb: useKbChk.checked,
+                    kb_source: kb_source || "world",
+                    book_id: book_id || "",
+                    provider_id: genProvSel.value || "",
+                    apply: true,
+                  },
+                });
+                toast("已生成：節點 " + res.nodes + "、路線 " + res.routes + "、勢力 " + res.factions + "、時鐘 " + res.clocks, "ok");
+                await reloadWorld();
+                refresh();
+              } catch (err) {
+                fail(err);
+              }
+            },
+          }, "AI 生成並套用")));
+
       return h("div", { class: "sb-col", style: "gap:12px" },
+        aiWorldCard,
         h("div", { class: "card sb-col" },
           h("strong", {}, "地理／星際節點拓撲圖"),
           renderNodeGraph(graph),
@@ -380,6 +601,7 @@
                 refresh();
               },
             }, "新增路線")) : null),
+        kbCard,
         h("div", { class: "card sb-col" },
           h("strong", {}, "世界硬規則（rules.md）"),
           rulesBox,
@@ -405,53 +627,94 @@
       const kFact = h("input", { class: "input sb-grow", placeholder: "秘密情報內容" });
       const kWho = h("input", { class: "input", placeholder: "知情角色 ID（逗號分隔）" });
 
-      return h("div", { class: "sb-split" },
-        h("div", { class: "card sb-col" },
-          h("strong", {}, "新增角色卡"),
-          cName, cFaction, cAgenda, cBottom, cVoice,
+      const aiCharPremise = h("input", { class: "input sb-grow", placeholder: "補充需求（例：雙陣營主帥與諜報官，或留空依圖譜／知識庫自動生成）" });
+      const useCharKbChk = h("input", { type: "checkbox", checked: (kbState.items || []).length > 0 });
+      const kbCharSrcSel = h("select", { class: "input" },
+        h("option", { value: "world:" }, "本沙盒知識庫（" + (kbState.items || []).length + "）"),
+        ...books.map((b) => h("option", { value: "book:" + b.id }, "主區書本 KB：" + b.title)));
+
+      const aiCharCard = h("div", { class: "card sb-col" },
+        h("strong", {}, "AI 產生／從知識庫萃取人物與秘密"),
+        h("div", { class: "sb-row" },
+          aiCharPremise,
+          h("label", { class: "sb-row", style: "gap:4px" }, useCharKbChk, "檢索知識庫"),
+          kbCharSrcSel,
           h("button", {
             class: "btn sm primary", type: "button",
             onclick: async () => {
-              if (!cName.value.trim()) { toast("請填角色姓名", "warn"); return; }
-              await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/characters", {
-                method: "POST",
-                body: { name: cName.value.trim(), faction_id: cFaction.value.trim(), agenda: cAgenda.value.trim(), bottom_line: cBottom.value.trim(), voice_anchor: cVoice.value.trim() },
-              });
-              await reloadWorld();
-              refresh();
+              try {
+                const rawSrc = kbCharSrcSel.value || "world:";
+                const [kb_source, book_id] = rawSrc.split(":");
+                toast("AI 正在生成人物、關係與秘密情報…", "info");
+                const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/ai-generate-characters", {
+                  method: "POST",
+                  body: {
+                    premise: aiCharPremise.value.trim(),
+                    use_kb: useCharKbChk.checked,
+                    kb_source: kb_source || "world",
+                    book_id: book_id || "",
+                    provider_id: promptDraft.provider_id || "",
+                    apply: true,
+                  },
+                });
+                toast("已新增：角色 " + res.characters + "、關係 " + res.relations + "、秘密 " + res.secrets, "ok");
+                await reloadWorld();
+                refresh();
+              } catch (err) {
+                fail(err);
+              }
             },
-          }, "新增角色"),
-          h("hr", { style: "border:none;border-top:1px solid var(--line);width:100%;margin:6px 0" }),
-          h("strong", {}, "登記情報（情報隔離）"),
-          kFact, kWho,
-          h("button", {
-            class: "btn sm", type: "button",
-            onclick: async () => {
-              if (!kFact.value.trim()) return;
-              const items = knowledge.slice();
-              items.push({ fact: kFact.value.trim(), known_by: kWho.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
-              await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/tracking/knowledge", { method: "PUT", body: { items } });
-              await reloadWorld();
-              refresh();
-            },
-          }, "加入情報")),
-        h("div", { class: "sb-col" },
+          }, "AI 生成並套用")));
+
+      return h("div", { class: "sb-col", style: "gap:12px" },
+        aiCharCard,
+        h("div", { class: "sb-split" },
           h("div", { class: "card sb-col" },
-            h("strong", {}, "角色清單（" + chars.length + "）"),
-            chars.length ? h("div", { class: "sb-list" }, ...chars.map((c) => h("div", { class: "sb-item" },
-              h("div", { class: "sb-row", style: "justify-content:space-between" },
-                h("strong", {}, c.name + "（" + c.id + "）"),
-                h("span", { class: "sb-badge sb-badge-muted" }, c.faction_id || "無陣營")),
-              c.agenda ? h("small", {}, "目標：" + c.agenda) : null,
-              c.bottom_line ? h("small", {}, "底線：" + c.bottom_line) : null,
-              c.voice_anchor ? h("small", { style: "color:var(--muted)" }, "語氣：" + c.voice_anchor) : null)))
-              : h("small", { style: "color:var(--muted)" }, "尚無角色，請從左側新增或由主區匯入。")),
-          h("div", { class: "card sb-col" },
-            h("strong", {}, "情報隔離追蹤表（" + knowledge.length + "）"),
-            knowledge.length ? h("div", { class: "sb-list" }, ...knowledge.map((it) => h("div", { class: "sb-item" },
-              h("span", {}, it.fact),
-              h("small", { style: "color:var(--muted)" }, "知情者：" + ((it.known_by || []).join("、") || "公開")))))
-              : h("small", { style: "color:var(--muted)" }, "尚未登記秘密情報。"))));
+            h("strong", {}, "新增角色卡"),
+            cName, cFaction, cAgenda, cBottom, cVoice,
+            h("button", {
+              class: "btn sm primary", type: "button",
+              onclick: async () => {
+                if (!cName.value.trim()) { toast("請填角色姓名", "warn"); return; }
+                await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/characters", {
+                  method: "POST",
+                  body: { name: cName.value.trim(), faction_id: cFaction.value.trim(), agenda: cAgenda.value.trim(), bottom_line: cBottom.value.trim(), voice_anchor: cVoice.value.trim() },
+                });
+                await reloadWorld();
+                refresh();
+              },
+            }, "新增角色"),
+            h("hr", { style: "border:none;border-top:1px solid var(--line);width:100%;margin:6px 0" }),
+            h("strong", {}, "登記情報（情報隔離）"),
+            kFact, kWho,
+            h("button", {
+              class: "btn sm", type: "button",
+              onclick: async () => {
+                if (!kFact.value.trim()) return;
+                const items = knowledge.slice();
+                items.push({ fact: kFact.value.trim(), known_by: kWho.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
+                await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/tracking/knowledge", { method: "PUT", body: { items } });
+                await reloadWorld();
+                refresh();
+              },
+            }, "加入情報")),
+          h("div", { class: "sb-col" },
+            h("div", { class: "card sb-col" },
+              h("strong", {}, "角色清單（" + chars.length + "）"),
+              chars.length ? h("div", { class: "sb-list" }, ...chars.map((c) => h("div", { class: "sb-item" },
+                h("div", { class: "sb-row", style: "justify-content:space-between" },
+                  h("strong", {}, c.name + "（" + c.id + "）"),
+                  h("span", { class: "sb-badge sb-badge-muted" }, c.faction_id || "無陣營")),
+                c.agenda ? h("small", {}, "目標：" + c.agenda) : null,
+                c.bottom_line ? h("small", {}, "底線：" + c.bottom_line) : null,
+                c.voice_anchor ? h("small", { style: "color:var(--muted)" }, "語氣：" + c.voice_anchor) : null)))
+                : h("small", { style: "color:var(--muted)" }, "尚無角色，請使用上方 AI 生成、左側新增，或由主區匯入。")),
+            h("div", { class: "card sb-col" },
+              h("strong", {}, "情報隔離追蹤表（" + knowledge.length + "）"),
+              knowledge.length ? h("div", { class: "sb-list" }, ...knowledge.map((it) => h("div", { class: "sb-item" },
+                h("span", {}, it.fact),
+                h("small", { style: "color:var(--muted)" }, "知情者：" + ((it.known_by || []).join("、") || "公開")))))
+                : h("small", { style: "color:var(--muted)" }, "尚未登記秘密情報。")))));
     }
 
     function buildTimeTab() {
@@ -533,7 +796,7 @@
           }, c.name || c.id);
           return btn;
         });
-        modal({
+        actionModal({
           title: "開啟新沙盒推演場次",
           body: h("div", { class: "sb-col" },
             h("label", {}, "場次名稱"), titleIn,
@@ -583,13 +846,19 @@
           h("div", { class: "card" }, "請選擇左側推演場次，或建立新場次。"));
       }
 
-      const inputBox = h("textarea", { class: "input", rows: 3, placeholder: "輸入導演指令或角色行動…（Ctrl+Enter 送出）" });
+      const turns = activeRun.turns || [];
+      const inputBox = h("textarea", {
+        class: "input", rows: 3,
+        placeholder: turns.length
+          ? "輸入導演指令或角色行動…（Ctrl+Enter 送出）"
+          : "選填：可留空直接點「開始第一回合」自動開場，或輸入你想指定的開場指示（Ctrl+Enter 送出）",
+      });
       const sendTurn = async (text) => {
         const msg = String(text !== undefined ? text : inputBox.value).trim();
-        if (!msg) return;
+        if (!msg && turns.length > 0) return;
         inputBox.value = "";
         try {
-          toast("沙盒推演中…", "info");
+          toast(turns.length ? "沙盒推演中…" : "正在展開第一回合開場…", "info");
           const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/turn", {
             method: "POST",
             body: { input: msg, prompt_config: promptDraft, provider_id: promptDraft.provider_id || "" },
@@ -615,14 +884,24 @@
       const provSel = h("select", { class: "input", onchange: (e) => { promptDraft.provider_id = e.target.value; } },
         h("option", { value: "" }, "預設可用模型"),
         ...provs.map((p) => h("option", { value: p.id, selected: promptDraft.provider_id === p.id }, p.name || p.id)));
-      const optChk = h("input", { type: "checkbox", checked: promptDraft.suggest_options !== false, onchange: (e) => { promptDraft.suggest_options = e.target.checked; } });
+      const optModes = pOpts.option_modes || {
+        simple: { label: "精簡 3 選（1. / 2. / 3.）" },
+        interactive: { label: "互動遊戲分類選項（【劇情／情感／宏觀／微觀】＋777/999/000）" },
+        none: { label: "不附加選項（純敘事）" },
+      };
+      const optModeSel = h("select", { class: "input", onchange: (e) => { promptDraft.option_mode = e.target.value; } },
+        ...Object.entries(optModes).map(([k, v]) => h("option", { value: k, selected: (promptDraft.option_mode || "interactive") === k }, v.label || k)));
+      const sysModeSel = h("select", { class: "input", onchange: (e) => { promptDraft.system_prompt_mode = e.target.value; } },
+        h("option", { value: "append", selected: (promptDraft.system_prompt_mode || "append") === "append" }, "追加於沙盒規則後方"),
+        h("option", { value: "replace", selected: promptDraft.system_prompt_mode === "replace" }, "完全覆寫沙盒主 Prompt"));
+      const pureProseChk = h("input", { type: "checkbox", checked: Boolean(promptDraft.pure_prose), onchange: (e) => { promptDraft.pure_prose = e.target.checked; } });
+      const hiddenStatsChk = h("input", { type: "checkbox", checked: Boolean(promptDraft.hidden_stats), onchange: (e) => { promptDraft.hidden_stats = e.target.checked; } });
       const customPromptIn = h("textarea", {
         class: "input", rows: 2, placeholder: "自訂場景／導演 Prompt 覆寫（比照圖文短篇，可微調語氣與限制）",
         value: promptDraft.custom_system || "",
         oninput: (e) => { promptDraft.custom_system = e.target.value; },
       });
 
-      const turns = activeRun.turns || [];
       const chatLog = h("div", { class: "sb-chat-log" },
         ...(turns.length ? turns.map((t, idx) => {
           const isLastAi = t.role === "assistant" && idx === turns.length - 1;
@@ -633,17 +912,25 @@
               h("button", {
                 class: "btn sm", type: "button",
                 onclick: async () => {
-                  const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/fork", {
-                    method: "POST", body: { turn_index: idx },
-                  });
-                  activeRun = res.run;
-                  toast("已從第 " + (idx + 1) + " 則開啟分岐場次", "ok");
-                  await reloadWorld(); refresh();
+                  try {
+                    const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/fork", {
+                      method: "POST", body: { turn_index: idx },
+                    });
+                    activeRun = res.run;
+                    toast("已從第 " + (idx + 1) + " 則開啟分岐場次", "ok");
+                    await reloadWorld(); refresh();
+                  } catch (err) {
+                    fail(err);
+                  }
                 },
               }, "從這裡分岐")),
             h("div", { class: "sb-msg-body" }, t.content),
             qOpts);
-        }) : [h("small", { style: "color:var(--muted)" }, "尚未開始對話，在下方輸入指令啟動第一回合。")]));
+        }) : [
+          h("div", { class: "sb-row", style: "justify-content:space-between;align-items:center" },
+            h("small", { style: "color:var(--muted)" }, "尚未開始對話，可直接按右側按鈕依目前設定展開第一回合。"),
+            h("button", { class: "btn sm primary", type: "button", onclick: () => sendTurn("") }, "▶ 開始第一回合（開場推演）")),
+        ]));
 
       const deltaPanel = activeRun.delta_draft ? h("div", { class: "sb-delta-box" },
         h("strong", {}, "待審核狀態變動草稿（Delta Draft）"),
@@ -652,11 +939,15 @@
           h("button", {
             class: "btn sm primary", type: "button",
             onclick: async () => {
-              const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/apply-delta", { method: "POST", body: {} });
-              world = res.world;
-              activeRun.delta_draft = null;
-              toast("已確認並套用狀態變動至世界正本", "ok");
-              refresh();
+              try {
+                const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/apply-delta", { method: "POST", body: {} });
+                world = res.world;
+                activeRun.delta_draft = null;
+                toast("已確認並套用狀態變動至世界正本", "ok");
+                refresh();
+              } catch (err) {
+                fail(err);
+              }
             },
           }, "確認套用"),
           h("button", {
@@ -664,82 +955,204 @@
             onclick: () => { activeRun.delta_draft = null; refresh(); },
           }, "略過"))) : null;
 
-      return h("div", { class: "sb-split" },
-        h("div", { class: "sb-col" },
-          runList,
-          h("details", { class: "card", open: false },
-            h("summary", { style: "cursor:pointer;font-weight:600" }, "Prompt 與模型設定"),
-            h("div", { class: "sb-col", style: "margin-top:8px" },
-              h("small", {}, "模型供應商"), provSel,
-              h("small", {}, "場景模式"), sceneSel,
-              h("small", {}, "敘事視角"), povSel,
-              h("small", {}, "創作尺度"), ratingSel,
-              h("label", { class: "sb-row", style: "gap:4px" }, optChk, "尾端自動產生 3 個可點選走向"),
-              h("small", {}, "自訂補充 Prompt"), customPromptIn,
-              h("button", {
-                class: "btn sm", type: "button",
-                onclick: async () => {
-                  const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/prompt-preview", {
-                    method: "POST", body: { prompt_config: promptDraft },
-                  });
-                  modal({ title: "組裝後 System Prompt 預覽", body: h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto" }, res.system_prompt) });
-                },
-              }, "預覽 System Prompt")))),
-        h("div", { class: "card sb-col" },
-          h("div", { class: "sb-row", style: "justify-content:space-between" },
+      const tplSel = h("select", {
+        class: "input",
+        onchange: (e) => {
+          selectedTplId = e.target.value;
+          const found = mdTemplates.find((t) => t.id === selectedTplId);
+          if (found) {
+            promptDraft.custom_system = found.body || found.raw || "";
+            customPromptIn.value = promptDraft.custom_system;
+          }
+        },
+      }, ...mdTemplates.map((t) => h("option", { value: t.id, selected: t.id === selectedTplId }, "[" + (t.category || "模板") + "] " + t.name + " (" + t.filename + ")")));
+
+      const curTpl = mdTemplates.find((t) => t.id === selectedTplId);
+      const curProv = provs.find((p) => p.id === promptDraft.provider_id);
+      const curOptLbl = (optModes[promptDraft.option_mode || "interactive"] || {}).label || "互動";
+      const promptBar = h("div", { class: "sb-prompt-bar" },
+        h("div", { class: "sb-prompt-summary" },
+          h("span", { class: "sb-badge sb-badge-muted" }, curTpl ? curTpl.name : selectedTplId),
+          h("span", { class: "sb-badge sb-badge-muted" }, curProv ? (curProv.name || curProv.id) : "預設模型"),
+          h("span", { class: "sb-badge sb-badge-muted" }, curOptLbl.split("（")[0])),
+        h("button", {
+          class: "btn sm" + (promptOpen ? " primary" : ""),
+          type: "button",
+          onclick: () => { promptOpen = !promptOpen; refresh(); },
+        }, promptOpen ? "收合 Prompt 設定" : "展開 Prompt 設定"));
+
+      const promptCard = h("div", { class: "card sb-col sb-prompt-drawer" },
+        h("div", { class: "sb-row", style: "justify-content:space-between" },
+          h("strong", {}, "推演 Prompt 與 .md 模板"),
+          h("div", { class: "sb-row" },
+            h("button", {
+              class: "btn sm", type: "button",
+              onclick: () => {
+                const found = mdTemplates.find((t) => t.id === selectedTplId);
+                if (!found) { toast("找不到所選模板", "warn"); return; }
+                openTemplateEditorModal(found);
+              },
+            }, "檢視／編輯模板 (.md)"),
+            h("button", {
+              class: "btn sm", type: "button",
+              onclick: () => openTemplateEditorModal(null),
+            }, "＋ 新增模板"),
+            h("button", {
+              class: "btn sm primary", type: "button",
+              onclick: async () => {
+                const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/prompt-preview", {
+                  method: "POST", body: { prompt_config: promptDraft },
+                });
+                modal({
+                  title: "組裝後 System Prompt 預覽（實際送給模型）",
+                  wide: true,
+                  body: h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:60vh;overflow:auto" }, res.system_prompt),
+                  foot: (close) => h("button", { class: "btn primary", type: "button", onclick: () => close() }, "關閉"),
+                });
+              },
+            }, "預覽 System Prompt"))),
+        h("div", { class: "sb-row" },
+          h("small", {}, "模板（.md）："), tplSel,
+          h("button", {
+            class: "btn sm", type: "button",
+            onclick: () => {
+              const found = mdTemplates.find((t) => t.id === selectedTplId);
+              if (found) {
+                promptDraft.custom_system = found.body || found.raw || "";
+                customPromptIn.value = promptDraft.custom_system;
+                toast("已套用模板：" + found.name, "ok");
+              }
+            },
+          }, "套用模板內容")),
+        h("div", { class: "sb-row" },
+          h("small", {}, "模型："), provSel,
+          h("small", {}, "視角："), povSel,
+          h("small", {}, "選項："), optModeSel,
+          h("button", {
+            class: "btn sm", type: "button",
+            onclick: () => {
+              const mode = promptDraft.option_mode || "interactive";
+              if (mode === "none") { toast("目前選擇「不附加選項」", "info"); return; }
+              const tid = "options_" + mode;
+              const found = mdTemplates.find((t) => t.id === tid);
+              if (!found) { toast("找不到選項模板：" + tid + ".md", "warn"); return; }
+              openTemplateEditorModal(found);
+            },
+          }, "編輯選項 Prompt (.md)")),
+        h("div", { class: "sb-row" },
+          h("label", { class: "sb-row", style: "gap:4px" }, pureProseChk, "正文純敘事（禁條列／標題）"),
+          h("label", { class: "sb-row", style: "gap:4px" }, hiddenStatsChk, "後台隱藏數值追蹤"),
+          h("small", {}, "模式："), sysModeSel),
+        customPromptIn);
+
+      const fontCtrl = h("div", { class: "sb-font-ctrl" },
+        h("button", { class: "btn sm", type: "button", title: "縮小字級", onclick: () => setFontSize(fontSize - 1) }, "A-"),
+        h("span", { class: "sb-font-val" }, fontSize + "px"),
+        h("button", { class: "btn sm", type: "button", title: "放大字級", onclick: () => setFontSize(fontSize + 1) }, "A+"));
+
+      const deltaBtn = h("button", {
+        class: "btn sm", type: "button",
+        onclick: async () => {
+          try {
+            toast("正在整理變動草稿…", "info");
+            const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/extract-delta", {
+              method: "POST", body: { provider_id: promptDraft.provider_id || "" },
+            });
+            activeRun.delta_draft = res.delta_draft;
+            refresh();
+          } catch (err) {
+            fail(err);
+          }
+        },
+      }, "整理變動 (Delta)");
+
+      const exportBtn = h("button", {
+        class: "btn sm", type: "button",
+        onclick: () => {
+          if (!books.length) { toast("找不到目標主區書本", "warn"); return; }
+          const selBook = h("select", { class: "input" }, ...books.map((b) => h("option", { value: b.id }, b.title + " (" + b.id + ")")));
+          const selZone = h("select", { class: "input" },
+            h("option", { value: "drafts" }, "卷草稿區（outline/drafts/）"),
+            h("option", { value: "candidates" }, "候選稿區（candidates/）"));
+          actionModal({
+            title: "匯出場次至主區（不碰正文 manuscript/）",
+            body: h("div", { class: "sb-col" }, selBook, selZone),
+            okLabel: "匯出",
+            onOk: async () => {
+              const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/export-book", {
+                method: "POST", body: { book_id: selBook.value, zone: selZone.value },
+              });
+              toast("已匯出至 " + res.rel_path, "ok");
+              return true;
+            },
+          });
+        },
+      }, "匯出至主區");
+
+      const zenBtn = h("button", {
+        class: "btn sm" + (zenMode ? " primary" : ""),
+        type: "button",
+        onclick: () => { zenMode = !zenMode; refresh(); },
+      }, zenMode ? "退出專注模式 (Esc)" : "專注推演");
+
+      const sendBtn = h("button", { class: "btn primary", type: "button", onclick: () => sendTurn() }, turns.length ? "送出推演" : "▶ 開始第一回合");
+
+      chatLog.style.setProperty("--sb-font-size", fontSize + "px");
+
+      window.removeEventListener("keydown", onZenKey);
+      if (zenMode) {
+        window.addEventListener("keydown", onZenKey);
+        return h("div", { class: "sb-zen" },
+          h("div", { class: "sb-zen-head" },
             h("strong", {}, activeRun.title),
-            h("div", { class: "sb-row" },
-              h("button", {
-                class: "btn sm", type: "button",
-                onclick: async () => {
-                  toast("正在整理變動草稿…", "info");
-                  const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/extract-delta", {
-                    method: "POST", body: { provider_id: promptDraft.provider_id || "" },
-                  });
-                  activeRun.delta_draft = res.delta_draft;
-                  refresh();
-                },
-              }, "整理變動 (Delta)"),
-              h("button", {
-                class: "btn sm", type: "button",
-                onclick: () => {
-                  if (!books.length) { toast("找不到目標主區書本", "warn"); return; }
-                  const selBook = h("select", { class: "input" }, ...books.map((b) => h("option", { value: b.id }, b.title + " (" + b.id + ")")));
-                  const selZone = h("select", { class: "input" },
-                    h("option", { value: "drafts" }, "卷草稿區（outline/drafts/）"),
-                    h("option", { value: "candidates" }, "候選稿區（candidates/）"));
-                  modal({
-                    title: "匯出場次至主區（不碰正文 manuscript/）",
-                    body: h("div", { class: "sb-col" }, selBook, selZone),
-                    okLabel: "匯出",
-                    onOk: async () => {
-                      const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/runs/" + encodeURIComponent(activeRun.id) + "/export-book", {
-                        method: "POST", body: { book_id: selBook.value, zone: selZone.value },
-                      });
-                      toast("已匯出至 " + res.rel_path, "ok");
-                      return true;
-                    },
-                  });
-                },
-              }, "匯出至主區"))),
-          chatLog,
-          deltaPanel,
-          inputBox,
-          h("div", { class: "sb-row", style: "justify-content:flex-end" },
-            h("button", { class: "btn primary", type: "button", onclick: () => sendTurn() }, "送出推演"))));
+            h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+          h("div", { class: "sb-zen-scroll" },
+            promptBar,
+            promptOpen ? promptCard : null,
+            chatLog,
+            deltaPanel),
+          h("div", { class: "sb-zen-foot" },
+            h("div", { class: "sb-zen-foot-inner" },
+              inputBox,
+              h("div", { class: "sb-row", style: "justify-content:flex-end" }, sendBtn))));
+      }
+
+      return h("div", { class: "sb-split" },
+        h("div", { class: "sb-col" }, runList),
+        h("div", { class: "sb-col", style: "gap:12px" },
+          promptBar,
+          promptOpen ? promptCard : null,
+          h("div", { class: "card sb-col sb-room-card" },
+            h("div", { class: "sb-room-toolbar" },
+              h("strong", {}, activeRun.title),
+              h("div", { class: "sb-row" }, fontCtrl, deltaBtn, exportBtn, zenBtn)),
+            chatLog,
+            deltaPanel,
+            inputBox,
+            h("div", { class: "sb-row", style: "justify-content:flex-end" }, sendBtn))));
     }
 
     try {
       const [hInfo, bData] = await Promise.all([ensureHealth(), FE.api(API + "/books")]);
       info = hInfo;
       books = bData.books || [];
-      await reloadWorld();
+      await Promise.all([reloadWorld(), reloadTemplates(), reloadKb()]);
       refresh();
     } catch (err) {
       fail(err);
     }
   }
 
-  FE.route("sandbox", (root) => renderList(root));
-  FE.route("sandbox/:id", (root, params) => renderWorld(root, params.id));
+  FE.PAGES.sandbox = async function (ctx) {
+    const root = h("div", { class: "sb-wrap" });
+    ctx.view(root);
+    await renderList(root);
+  };
+  FE.PAGES["sandbox/:id"] = async function (ctx) {
+    const wid = decodeURIComponent((ctx && ctx.params && ctx.params.id) || "");
+    if (!wid) { FE.go("#/sandbox"); return; }
+    const root = h("div", { class: "sb-wrap" });
+    ctx.view(root);
+    await renderWorld(root, wid);
+  };
 })();

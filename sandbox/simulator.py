@@ -4,15 +4,18 @@ import json
 import re
 import time
 
-from studio import llm_core
+from studio import llm_core, providers as studio_providers
 
 from . import prompts, workspace
 
 
 def _resolve_provider(providers_list: list[dict], provider_id: str = "") -> dict:
-    """從主區設定的 providers 清單選出可用供應商（優先指定 ID，否則選第一個非 claude_code 供應商）。"""
+    """從主區設定的 providers 清單選出可用供應商（支援 provider/model 展開與 key_id）。"""
     cands = [p for p in (providers_list or []) if isinstance(p, dict)]
     if provider_id:
+        resolved = studio_providers.resolve(cands, provider_id)
+        if resolved:
+            return resolved
         for p in cands:
             if p.get("id") == provider_id:
                 return p
@@ -65,17 +68,19 @@ def run_turn(
     llm_caller=None,
 ) -> dict:
     """執行一個沙盒推演回合，附加 user 與 assistant 訊息並儲存回 run JSON。"""
-    text = str(user_input or "").strip()
-    if not text:
-        raise workspace.SandboxError("請輸入推演指令或角色行動。")
-
     world = workspace.load_world(library_dir, world_id)
     run = workspace.load_run(library_dir, world_id, run_id)
+    text = str(user_input or "").strip()
+    if not text:
+        if not (run.get("turns") or []):
+            text = "請根據目前的場景設定、在場角色、關係與情報限制，直接展開第一回合開場演繹。"
+        else:
+            raise workspace.SandboxError("請輸入推演指令或角色行動。")
     effective_cfg = prompt_config if isinstance(prompt_config, dict) else (run.get("prompt_config") or {})
     if isinstance(prompt_config, dict):
         run["prompt_config"] = prompt_config
 
-    sys_prompt = prompts.build_system_prompt(world, run, effective_cfg)
+    sys_prompt = prompts.build_system_prompt(world, run, effective_cfg, library_dir=library_dir)
     messages = [{"role": "system", "content": sys_prompt}]
     for t in (run.get("turns") or [])[-16:]:
         role = "assistant" if t.get("role") == "assistant" else "user"

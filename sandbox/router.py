@@ -8,7 +8,8 @@ import os
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
+from fastapi.concurrency import run_in_threadpool
 
 _FEKIT_PY = str(Path(__file__).resolve().parent.parent / "vendor" / "fekit" / "py")
 if _FEKIT_PY not in sys.path and Path(_FEKIT_PY).is_dir():
@@ -18,9 +19,9 @@ from fekit import ApiError  # noqa: E402
 
 import json
 
-from studio import providers as studio_providers  # noqa: E402
+from studio import kb, llm_core, providers as studio_providers  # noqa: E402
 
-from . import bridge, prompts, schema, simulator, workspace
+from . import bridge, generator, prompts, schema, simulator, templates, workspace
 
 
 def build_router(
@@ -45,12 +46,8 @@ def build_router(
                 return str(get_provider_key(prov) or "")
             except Exception:
                 return ""
-        pid = str(prov.get("key_id") or prov.get("id") or "")
-        if not pid:
-            return ""
         try:
-            from studio import vault
-            return str(vault.get("provider:" + pid) or "")
+            return str(studio_providers.api_key(str(root), prov) or "")
         except Exception:
             return ""
 
@@ -58,6 +55,10 @@ def build_router(
         try:
             return fn()
         except workspace.SandboxError as err:
+            raise ApiError(str(err), status=400)
+        except llm_core.LLMError as err:
+            raise ApiError("模型呼叫失敗：" + str(err), status=502)
+        except ValueError as err:
             raise ApiError(str(err), status=400)
 
     @router.get("/health")
@@ -178,7 +179,7 @@ def build_router(
             w = workspace.load_world(_lib(), world_id)
             r = workspace.load_run(_lib(), world_id, run_id)
             cfg = body.get("prompt_config") if isinstance(body, dict) else None
-            return prompts.build_system_prompt(w, r, cfg)
+            return prompts.build_system_prompt(w, r, cfg, library_dir=_lib())
         return {"system_prompt": _wrap(_do)}
 
     @router.post("/worlds/{world_id}/runs/{run_id}/turn")
@@ -296,5 +297,137 @@ def build_router(
             raise ApiError("請選擇目標主區書本。", status=400)
         bdir = get_book_dir(book_id) if callable(get_book_dir) else os.path.join(_lib(), book_id)
         return _wrap(lambda: bridge.export_run_to_book(_lib(), world_id, run_id, bdir, target_zone=zone))
+
+    # ── Editable Markdown Prompt 模板庫（<書庫>/_sandbox/_templates/*.md） ──
+    @router.get("/templates")
+    def list_templates():
+        return {"templates": _wrap(lambda: templates.list_templates(_lib()))}
+
+    @router.get("/templates/{template_id}")
+    def get_template(template_id: str):
+        return {"template": _wrap(lambda: templates.get_template(_lib(), template_id))}
+
+    @router.put("/templates/{template_id}")
+    def save_template(template_id: str, body: dict = Body(...)):
+        content = str((body or {}).get("raw") or (body or {}).get("content") or "")
+        return {"template": _wrap(lambda: templates.save_template(_lib(), template_id, content))}
+
+    @router.delete("/templates/{template_id}")
+    def delete_template(template_id: str):
+        return _wrap(lambda: templates.delete_template(_lib(), template_id))
+
+    # ── 沙盒知識庫掛載（重用 studio.kb，可建世界 KB 或借用主區書本 KB） ──
+    @router.get("/worlds/{world_id}/kb")
+    def world_kb_list(world_id: str):
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            return {
+                "items": kb.list_all(wdir),
+                "cs_kbs": kb.list_cs_kbs(),
+                "supported_ext": sorted(kb.SUPPORTED),
+            }
+        return _wrap(_do)
+
+    @router.post("/worlds/{world_id}/kb")
+    def world_kb_create(world_id: str, body: dict = Body(...)):
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            try:
+                return {"kb": kb.create(wdir, body.get("name", ""), body.get("description", ""))}
+            except kb.KBError as err:
+                raise workspace.SandboxError(str(err))
+        return _wrap(_do)
+
+    @router.post("/worlds/{world_id}/kb/{kb_id}/upload")
+    async def world_kb_upload(world_id: str, kb_id: str, req: Request):
+        filename = req.headers.get("X-Filename") or "upload.txt"
+        data = await req.body()
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            try:
+                name = kb.add_upload(wdir, kb_id, filename, data)
+                return {"name": name, "size": len(data)}
+            except kb.KBError as err:
+                raise workspace.SandboxError(str(err))
+        return _wrap(_do)
+
+    @router.post("/worlds/{world_id}/kb/{kb_id}/index")
+    async def world_kb_index(world_id: str, kb_id: str, body: dict = Body(default={})):
+        full = bool((body or {}).get("full"))
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            try:
+                return kb.build_index(wdir, kb_id, full)
+            except kb.KBError as err:
+                raise workspace.SandboxError(str(err))
+        return {"stats": await run_in_threadpool(lambda: _wrap(_do))}
+
+    @router.delete("/worlds/{world_id}/kb/{kb_id}")
+    def world_kb_delete(world_id: str, kb_id: str):
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            try:
+                kb.delete(wdir, kb_id)
+                return {"ok": True}
+            except kb.KBError as err:
+                raise workspace.SandboxError(str(err))
+        return _wrap(_do)
+
+    @router.get("/worlds/{world_id}/kb/search")
+    def world_kb_search(world_id: str, q: str = "", ids: str = "", k: int = 5):
+        def _do():
+            wdir = workspace.safe_world_dir(_lib(), world_id)
+            kb_ids = [x for x in ids.split(",") if x] or None
+            return {"hits": kb.search(wdir, q, top_k=k, kb_ids=kb_ids, only_enabled=False)}
+        return _wrap(_do)
+
+    # ── AI 世界圖譜／資產與人物／秘密生成（可選搭配知識庫檢索） ──
+    @router.post("/worlds/{world_id}/ai-generate-world")
+    def ai_generate_world(world_id: str, body: dict = Body(default={})):
+        def _do():
+            premise = str((body or {}).get("premise") or "")
+            kb_source = str((body or {}).get("kb_source") or "world")
+            book_id = str((body or {}).get("book_id") or "")
+            kb_ids = (body or {}).get("kb_ids") or None
+            bdir = get_book_dir(book_id) if (book_id and callable(get_book_dir)) else ""
+            ctx_text = ""
+            if (body or {}).get("use_kb", False):
+                ctx_text = generator.collect_kb_context(
+                    _lib(), world_id, premise,
+                    kb_source=kb_source, book_id=book_id, book_dir=bdir, kb_ids=kb_ids,
+                )
+            return generator.generate_world_graph(
+                _lib(), world_id, premise,
+                kb_context=ctx_text,
+                apply_changes=bool((body or {}).get("apply", True)),
+                providers_list=_provs(),
+                get_api_key=_key,
+                provider_id=str((body or {}).get("provider_id") or ""),
+            )
+        return _wrap(_do)
+
+    @router.post("/worlds/{world_id}/ai-generate-characters")
+    def ai_generate_characters(world_id: str, body: dict = Body(default={})):
+        def _do():
+            premise = str((body or {}).get("premise") or "")
+            kb_source = str((body or {}).get("kb_source") or "world")
+            book_id = str((body or {}).get("book_id") or "")
+            kb_ids = (body or {}).get("kb_ids") or None
+            bdir = get_book_dir(book_id) if (book_id and callable(get_book_dir)) else ""
+            ctx_text = ""
+            if (body or {}).get("use_kb", False):
+                ctx_text = generator.collect_kb_context(
+                    _lib(), world_id, premise,
+                    kb_source=kb_source, book_id=book_id, book_dir=bdir, kb_ids=kb_ids,
+                )
+            return generator.generate_characters_and_secrets(
+                _lib(), world_id, premise,
+                kb_context=ctx_text,
+                apply_changes=bool((body or {}).get("apply", True)),
+                providers_list=_provs(),
+                get_api_key=_key,
+                provider_id=str((body or {}).get("provider_id") or ""),
+            )
+        return _wrap(_do)
 
     return router

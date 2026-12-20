@@ -8,7 +8,7 @@ import unittest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from sandbox import bridge, prompts, simulator, workspace
+from sandbox import bridge, generator, prompts, simulator, templates, workspace
 from sandbox.router import build_router
 
 
@@ -145,6 +145,54 @@ class SandboxTest(unittest.TestCase):
         r4 = client.get("/api/sandbox/worlds/" + wid)
         self.assertEqual(r4.status_code, 200)
         self.assertEqual(r4.json()["meta"]["genres"], ["scifi", "fantasy"])
+
+        r5 = client.get("/api/sandbox/templates")
+        self.assertEqual(r5.status_code, 200)
+        self.assertGreaterEqual(len(r5.json()["templates"]), 9)
+
+    def test_templates_crud(self):
+        items = templates.list_templates(self.lib)
+        ids = {t["id"] for t in items}
+        self.assertIn("military_council", ids)
+        self.assertIn("space_fleet_battle", ids)
+        self.assertIn("dungeon_combat", ids)
+        self.assertIn("tavern_talk", ids)
+        self.assertIn("interactive_producer", ids)
+
+        saved = templates.save_template(self.lib, "custom_heist", "---\nname: 潛入行動\ncategory: 自訂\n---\n\n低調潛入。\n")
+        self.assertEqual(saved["name"], "潛入行動")
+        loaded = templates.get_template(self.lib, "custom_heist")
+        self.assertIn("低調潛入", loaded["body"])
+        templates.delete_template(self.lib, "custom_heist")
+
+    def test_ai_generators(self):
+        meta = workspace.create_world(self.lib, "AI生成測試", genres=["military", "scifi"])
+        wid = meta["id"]
+        mock_world = json.dumps({
+            "rules": "- 躍遷需冷卻 12 小時",
+            "factions": [{"id": "empire", "name": "銀河帝國", "resources": "艦隊", "body": "中央集權"}],
+            "nodes": [
+                {"id": "odin", "name": "奧丁", "owner_faction": "empire", "traits": ["首都"]},
+                {"id": "iserlohn", "name": "伊澤爾隆", "owner_faction": "empire", "traits": ["要塞"]},
+            ],
+            "routes": [{"from": "odin", "to": "iserlohn", "travel_time": "7日", "is_supply_line": True}],
+            "clocks": [{"id": "CLK01", "title": "補給危機", "progress": 0, "max": 4, "trigger": "缺糧"}],
+        }, ensure_ascii=False)
+        res_w = generator.generate_world_graph(self.lib, wid, "兩大星域對峙", apply_changes=True, llm_caller=lambda m, c: mock_world)
+        self.assertEqual(res_w["nodes"], 2)
+        self.assertEqual(res_w["routes"], 1)
+        self.assertEqual(res_w["factions"], 1)
+        self.assertEqual(res_w["clocks"], 1)
+
+        mock_chars = json.dumps({
+            "characters": [{"id": "reinhard", "name": "萊因哈特", "faction_id": "empire", "location_id": "odin", "agenda": "奪權", "bottom_line": "姊姊安危", "voice_anchor": "銳利果斷"}],
+            "relations": [{"who": "reinhard", "toward": "kircheis", "attitude": "絕對信任", "note": "摯友"}],
+            "secrets": [{"fact": "帝國內部暗謀", "known_by": ["reinhard"]}],
+        }, ensure_ascii=False)
+        res_c = generator.generate_characters_and_secrets(self.lib, wid, "帝國雙璧", apply_changes=True, llm_caller=lambda m, c: mock_chars)
+        self.assertEqual(res_c["characters"], 1)
+        self.assertEqual(res_c["relations"], 1)
+        self.assertEqual(res_c["secrets"], 1)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""場景沙盒 Prompt 組裝器（可混搭題材護欄＋參考 picwrite 的可調式場景預設＋情報隔離）。"""
+"""場景沙盒 Prompt 組裝器（可混搭題材護欄＋參考 picwrite 的可調式場景預設＋情報隔離＋互動遊戲選項模式）。"""
 from typing import Any
 
 GENRE_GUARDRAILS = {
@@ -44,12 +44,20 @@ SCENE_PRESETS = {
         "label": "導演旁白／群像推演",
         "guide": "以客觀沉穩的群像鏡頭推進局勢，交替呈現多名在場者的反應與環境變化，凸顯因果連鎖。",
     },
+    "interactive_novel": {
+        "label": "互動小說製作人（五感意識流）",
+        "guide": (
+            "以沉浸式小說家兼互動遊戲製作人視角推進劇情，擅長長短句交錯、自然口吻與停頓感，"
+            "把策略與局勢轉化為角色的心路歷程、對話與當下行動。強化五感細節（視覺光影、觸覺溫度與阻力、"
+            "聽覺鼻息與環境音、氣味與心理波動），節制推進速度避免角色狀態突兀跳轉。"
+        ),
+    },
 }
 
 POV_PRESETS = {
     "third_multi": "第三人稱群像／多視角切換（貼近當下發話或行動角色的感知）",
     "third_limited": "第三人稱有限視角（鎖定單一焦點角色的認知與情緒）",
-    "first": "第一人稱親歷視角（「我」的所見所聞與即時判斷）",
+    "first": "第一人稱親歷視角（「我」的所見所聞與即時判斷，意識流自然推進）",
     "script": "劇本／對話體（角色名：台詞，輔以精簡舞台動作指示）",
 }
 
@@ -59,6 +67,45 @@ RATING_PRESETS = {
     "mature": "高自由度成人文學尺度（忠實呈現黑暗、殘酷或親密情境，不無故柔化角色本性）",
 }
 
+OPTION_MODES = {
+    "simple": {
+        "label": "精簡 3 選（1. / 2. / 3.）",
+        "guide": (
+            "【尾端互動選項（方便快速推演）】\n"
+            "在本次演出段落結束後，另起一行簡短列出 3 個合理且具衝突張力的下一步走向供作者選擇，格式固定如下：\n"
+            "1. 選項一內容\n"
+            "2. 選項二內容\n"
+            "3. 選項三內容"
+        ),
+    },
+    "interactive": {
+        "label": "互動遊戲分類選項（【劇情／情感／宏觀／微觀】＋777/999/000）",
+        "guide": (
+            "【尾端互動選項（互動小說分類格式）】\n"
+            "章節本文結束後，另起一行以分類＋【選項】條列提供 3～5 個下一步走向（每個選項簡短精煉，方便作者點選），並可依情況包含下列分類：\n"
+            "**🎭 劇情向**\n"
+            "- 【直接解決】：果斷處理當前衝突\n"
+            "- 【引入意外因素】：外部介入或反轉線索\n"
+            "- 【配角視角】：切換或揭露配角隱藏想法\n"
+            "**❤️ 情感向**\n"
+            "- 【情感深化】：聚焦關係、信任、依戀或拉扯\n"
+            "**🌐 宏觀向**\n"
+            "- 【世界觀】：觸動派系、情報或大局變化\n"
+            "**⚡ 微觀動作**\n"
+            "- 【延緩節奏】：細寫五感、環境與呼吸停頓\n"
+            "- 【後勤補給】：確認物資、通訊與體力狀態\n"
+            "**後台指令（可選）**\n"
+            "- 【777】：進入自動隨機推導模式（下回合開頭先簡述隨機抽中的項目）\n"
+            "- 【999】：結束自動推導，恢復手動選擇模式\n"
+            "- 【000】：快速收束並推演本場結局"
+        ),
+    },
+    "none": {
+        "label": "不附加選項（純敘事）",
+        "guide": "",
+    },
+}
+
 
 def list_prompt_options() -> dict[str, Any]:
     return {
@@ -66,6 +113,7 @@ def list_prompt_options() -> dict[str, Any]:
         "scenes": SCENE_PRESETS,
         "povs": POV_PRESETS,
         "ratings": RATING_PRESETS,
+        "option_modes": OPTION_MODES,
     }
 
 
@@ -100,8 +148,22 @@ def _build_known_facts_block(world: dict, participants: list[str]) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = None) -> str:
-    """組裝沙盒推演系統提示詞，支援自訂覆寫、題材混搭護欄與情報隔離。"""
+def _get_option_guide(option_mode: str, library_dir: str = "") -> str:
+    if option_mode == "none" or option_mode not in OPTION_MODES:
+        return ""
+    tpl_id = "options_" + option_mode
+    try:
+        from . import templates
+        tpl = templates.get_template(library_dir, tpl_id)
+        if tpl.get("body"):
+            return tpl["body"]
+    except Exception:
+        pass
+    return OPTION_MODES[option_mode]["guide"]
+
+
+def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = None, *, library_dir: str = "") -> str:
+    """組裝沙盒推演系統提示詞，支援自訂追加／完全覆寫、題材混搭護欄、情報隔離與互動選項模式。"""
     cfg = prompt_config if isinstance(prompt_config, dict) else (run.get("prompt_config") or {})
     meta = world.get("meta") or {}
     genres = meta.get("genres") or ["military"]
@@ -114,8 +176,34 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
     pov_text = POV_PRESETS.get(pov_key) or POV_PRESETS["third_multi"]
     rating_key = str(cfg.get("rating") or "dramatic")
     rating_text = RATING_PRESETS.get(rating_key) or RATING_PRESETS["dramatic"]
-    suggest_options = bool(cfg.get("suggest_options", True))
+
+    # 相容舊欄位 suggest_options（bool）與新欄位 option_mode（simple/interactive/none）
+    option_mode = str(cfg.get("option_mode") or "").strip().lower()
+    if not option_mode:
+        option_mode = "simple" if cfg.get("suggest_options", True) else "none"
+    if option_mode not in OPTION_MODES:
+        option_mode = "simple"
+
     custom_system = str(cfg.get("custom_system") or "").strip()
+    custom_mode = str(cfg.get("system_prompt_mode") or "append").strip().lower()
+    pure_prose = bool(cfg.get("pure_prose", False))
+    hidden_stats = bool(cfg.get("hidden_stats", False))
+
+    if custom_system and custom_mode == "replace":
+        parts = [custom_system]
+        node = _find_node(world, location_id)
+        if node:
+            parts += ["", "【當前場景地點】", "%s（%s）" % (node.get("name") or location_id, location_id)]
+        if participants:
+            chars_by_id = {c.get("id"): c for c in (world.get("characters") or []) if isinstance(c, dict)}
+            parts += ["", "【在場角色】"]
+            for cid in participants:
+                c = chars_by_id.get(cid)
+                parts.append("- %s" % ((c.get("name") or cid) if c else cid))
+        opt_guide = _get_option_guide(option_mode, library_dir)
+        if opt_guide:
+            parts += ["", opt_guide]
+        return "\n".join(parts).strip()
 
     parts = [
         "你是「場景沙盒」敘事推演導演。請使用自然流暢的繁體中文（台灣慣用語）進行演繹。",
@@ -130,12 +218,10 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
     if rules:
         parts += ["", "【世界硬規則】", rules[:1800]]
 
-    # 題材混搭護欄
     genre_blocks = [GENRE_GUARDRAILS[g] for g in genres if g in GENRE_GUARDRAILS]
     if genre_blocks:
         parts += [""] + genre_blocks
 
-    # 當前地點與聯外航道
     node = _find_node(world, location_id)
     if node:
         parts += [
@@ -162,7 +248,6 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
                 ) for r in routes[:8]
             ))
 
-    # 在場角色卡片
     chars_by_id = {c.get("id"): c for c in (world.get("characters") or []) if isinstance(c, dict)}
     if participants:
         parts += ["", "【在場角色檔案】"]
@@ -184,7 +269,6 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
             if c.get("body"):
                 parts.append("  - 背景摘要：%s" % c["body"].strip()[:400])
 
-    # 相關角色關係
     pset = set(participants)
     rel_items = [
         r for r in (world.get("relations") or {}).get("items") or []
@@ -198,10 +282,8 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
                 r.get("attitude") or "", ("（%s）" % r["note"]) if r.get("note") else "",
             ))
 
-    # 情報隔離（只列在場者知道的事實，明確禁止外洩他人秘密）
     parts += ["", "【情報隔離（嚴格遵守）】", _build_known_facts_block(world, participants)]
 
-    # 進行中的危機時鐘
     clocks = (world.get("clocks") or {}).get("items") or []
     if clocks:
         parts += ["", "【進行中的危機時鐘】"]
@@ -212,7 +294,6 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
                 clk.get("trigger") or "未定",
             ))
 
-    # 場景演出風格、視角與尺度
     parts += [
         "",
         "【本次演出設定】",
@@ -220,19 +301,20 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
         "- 敘事視角：%s" % pov_text,
         "- 創作尺度：%s" % rating_text,
     ]
+    if pure_prose:
+        parts.append("- 正文格式：敘事正文絕對禁止使用編號、點狀符號、段落標題或任何 Markdown 標記，請純以敘述與角色對話自然連貫。")
+    if hidden_stats:
+        parts.append(
+            "- 隱藏數值追蹤：請在後台默默追蹤角色狀態（意志力、危機感、體力／資源、好感度與心理曲線），"
+            "將所有變化 100% 轉化為角色的語氣、停頓、身體反應與行動；絕對禁止在正文印出任何數值或狀態表。"
+        )
     if run.get("scene_brief"):
         parts += ["- 場景初始情境：%s" % run["scene_brief"].strip()]
     if custom_system:
         parts += ["", "【使用者自訂導演／場景 Prompt】", custom_system]
 
-    if suggest_options:
-        parts += [
-            "",
-            "【尾端互動選項（方便快速推演）】",
-            "在本次演出段落結束後，另起一行簡短列出 3 個合理且具衝突張力的下一步走向供作者選擇，格式固定如下：",
-            "1. 選項一內容",
-            "2. 選項二內容",
-            "3. 選項三內容",
-        ]
+    opt_guide = _get_option_guide(option_mode, library_dir)
+    if opt_guide:
+        parts += ["", opt_guide]
 
     return "\n".join(parts).strip()

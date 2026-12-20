@@ -332,6 +332,25 @@ class SandboxTest(unittest.TestCase):
         workspace.delete_world(self.lib, w["id"])
         self.assertEqual([x["id"] for x in workspace.list_worlds(self.lib) if x["id"] == w["id"]], [])
 
+    def test_style_import_and_prompt_injection(self):
+        bdir = self._make_sample_book("style-book")
+        style_file = os.path.join(bdir, "bible", "style.md")
+        os.makedirs(os.path.dirname(style_file), exist_ok=True)
+        with open(style_file, "w", encoding="utf-8") as f:
+            f.write("---\ntype: style\n---\n\n# 本書文風\n\n冷峻寫實，多用短句。\n")
+
+        w = bridge.ensure_world_for_book(self.lib, bdir, "style-book", book_title="文風測試書")
+        loaded = workspace.load_world(self.lib, w["id"])
+        self.assertIn("冷峻寫實", loaded["style"])
+
+        run = workspace.create_run(self.lib, w["id"], {
+            "title": "續寫｜第一章",
+            "source_chapter": {"book_id": "style-book", "zone": "manuscript", "rel_file": "ch-01.md", "title": "第一章", "mode": "continue"},
+        })
+        sys_prompt = prompts.build_system_prompt(loaded, run, library_dir=self.lib)
+        self.assertIn("【本書文風規範（優先於一般寫作技法）】", sys_prompt)
+        self.assertIn("冷峻寫實，多用短句。", sys_prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

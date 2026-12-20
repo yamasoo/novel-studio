@@ -329,6 +329,24 @@ def build_system_prompt(world: dict, run: dict, prompt_config: dict | None = Non
                 "- 請無縫承接原章節結尾的語氣、時間點與角色狀態往下推演，不要複述前文。",
             ]
 
+    style_raw = str(world.get("style") or "").strip()
+    if style_raw:
+        try:
+            from studio import context as studio_ctx, shared as studio_shared
+            style_body = studio_shared.clean_body(style_raw).strip()
+            if style_body:
+                parts += ["", "【本書文風規範（優先於一般寫作技法）】", style_body[:3000]]
+            metrics = studio_shared.parse_metrics(style_raw)
+            metric_vals = [
+                "%s：%s" % (k, metrics[k])
+                for k in studio_ctx.STYLE_KEYS
+                if metrics.get(k) not in (None, "")
+            ]
+            if metric_vals:
+                parts += ["", "【文風目標（可量測；請盡量貼近）】", "｜".join(metric_vals)]
+        except Exception:
+            parts += ["", "【本書文風規範（優先於一般寫作技法）】", style_raw[:3000]]
+
     if custom_system:
         parts += ["", "【使用者自訂導演／場景 Prompt】", custom_system]
 

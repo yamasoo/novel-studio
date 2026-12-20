@@ -521,6 +521,17 @@
     function buildMapTab() {
       const graph = world.graph || { nodes: [], routes: [] };
       const rulesBox = h("textarea", { class: "input", rows: 5 }, world.rules || "");
+      const styleBox = h("textarea", { class: "input", rows: 6, placeholder: "留空則沿用場景預設／視角／前情模仿；或從主書庫匯入／套用共用文風。" }, world.style || "");
+      const sharedStyleSel = h("select", { class: "input" }, h("option", { value: "" }, "載入共用文風中…"));
+      FE.api(API + "/shared-styles").then((res) => {
+        const items = (res && res.items) || [];
+        sharedStyleSel.replaceChildren(
+          h("option", { value: "" }, items.length ? "（選擇共用文風庫）" : "（共用文風庫尚無檔案）"),
+          ...items.map((name) => h("option", { value: name }, name))
+        );
+      }).catch(() => {
+        sharedStyleSel.replaceChildren(h("option", { value: "" }, "（無法讀取共用文風庫）"));
+      });
       const nodeName = h("input", { class: "input", placeholder: "新地點名稱（例：伊澤爾隆要塞）" });
       const nodeTraits = h("input", { class: "input", placeholder: "特性標籤（逗號分隔，例：要塞,禁魔,補給樞紐）" });
       const fromSel = h("select", { class: "input" }, ...(graph.nodes || []).map((n) => h("option", { value: n.id }, n.name || n.id)));
@@ -691,7 +702,32 @@
                 world.rules = rulesBox.value;
                 toast("已儲存世界硬規則", "ok");
               },
-            }, "儲存規則"))));
+            }, "儲存規則"))),
+        h("div", { class: "card sb-col" },
+          h("strong", {}, "本書文風（style.md）"),
+          h("div", { class: "sb-row", style: "gap:8px;flex-wrap:wrap;" },
+            sharedStyleSel,
+            h("button", {
+              class: "btn sm", type: "button",
+              onclick: async () => {
+                const name = sharedStyleSel.value;
+                if (!name) { toast("請先選擇要套用的共用文風", "warn"); return; }
+                const res = await FE.api(API + "/worlds/" + encodeURIComponent(worldId) + "/style/apply-shared", { method: "POST", body: { name } });
+                world.style = (res && res.style) || "";
+                styleBox.value = world.style;
+                toast("已套用共用文風「" + name + "」", "ok");
+              },
+            }, "套用共用文風")),
+          styleBox,
+          h("div", { class: "sb-row" },
+            h("button", {
+              class: "btn sm primary", type: "button",
+              onclick: async () => {
+                await FE.api(API + "/worlds/" + encodeURIComponent(worldId), { method: "PUT", body: { style: styleBox.value } });
+                world.style = styleBox.value;
+                toast("已儲存本書文風", "ok");
+              },
+            }, "儲存文風"))));
     }
 
     function buildCharsTab() {

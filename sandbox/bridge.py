@@ -165,6 +165,14 @@ def import_from_book(library_dir: str, world_id: str, book_dir: str, book_id: st
         workspace.save_tracking(library_dir, world_id, "timeline", tl)
         summary["timeline"] = len(tl["items"])
 
+    # 5. 本書文風（唯讀複製 bible/style.md）
+    style_path = layout.path(book_dir, layout.STYLE)
+    if os.path.isfile(style_path):
+        style_text = (project.read_text(style_path) or "").strip()
+        if style_text:
+            workspace.save_style(library_dir, world_id, style_text)
+            summary["style"] = 1
+
     workspace.save_world_meta(library_dir, world_id, {"source_book_id": str(book_id or "")})
     return summary
 

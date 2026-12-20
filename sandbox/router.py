@@ -146,6 +146,37 @@ def build_router(
     def remove_run(world_id: str, run_id: str):
         return _wrap(lambda: workspace.delete_run(_lib(), world_id, run_id))
 
+    @router.get("/shared-styles")
+    def list_shared_styles():
+        def _do():
+            from studio import layout, shared
+            d = os.path.join(shared.shared_dir(_lib(), create=False), layout.SHARED_STYLES)
+            if not os.path.isdir(d):
+                return {"items": []}
+            items = []
+            for fname in sorted(os.listdir(d)):
+                if not fname.endswith(".md") or fname.startswith("_"):
+                    continue
+                items.append(fname[:-3])
+            return {"items": items}
+        return _wrap(_do)
+
+    @router.post("/worlds/{world_id}/style/apply-shared")
+    def apply_shared_style(world_id: str, body: dict = Body(...)):
+        def _do():
+            from studio import layout, project, shared
+            name = str(body.get("name") or "").strip()
+            if not name:
+                raise workspace.SandboxError("請選擇要套用的共用文風。")
+            safe_name = shared._name_ok(name)
+            src = os.path.join(shared.shared_dir(_lib(), create=False), layout.SHARED_STYLES, safe_name + ".md")
+            if not os.path.isfile(src):
+                raise workspace.SandboxError("找不到共用文風：%s" % safe_name)
+            text = project.read_text(src)
+            workspace.save_style(_lib(), world_id, text)
+            return {"name": safe_name, "style": text}
+        return _wrap(_do)
+
     @router.post("/worlds/{world_id}/characters")
     def upsert_character(world_id: str, body: dict = Body(...)):
         char = _wrap(lambda: workspace.save_character(_lib(), world_id, body))

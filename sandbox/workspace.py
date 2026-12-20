@@ -131,6 +131,7 @@ def load_world(library_dir: str, world_id: str) -> dict:
     meta = _read_json(os.path.join(d, "world.json"), schema.default_world_meta(world_id, world_id))
     meta["genres"] = schema.normalize_genres(meta.get("genres"))
     rules = project.read_text(os.path.join(d, "rules.md")) if os.path.isfile(os.path.join(d, "rules.md")) else ""
+    style = project.read_text(os.path.join(d, "style.md")) if os.path.isfile(os.path.join(d, "style.md")) else ""
     graph = _read_json(os.path.join(d, "map", "graph.json"), schema.default_graph())
     relations = _read_json(os.path.join(d, "tracking", "relations.json"), schema.default_relations_table())
     timeline = _read_json(os.path.join(d, "tracking", "timeline.json"), schema.default_timeline_table())
@@ -146,6 +147,7 @@ def load_world(library_dir: str, world_id: str) -> dict:
     return {
         "meta": meta,
         "rules": rules,
+        "style": style,
         "graph": graph,
         "factions": factions,
         "characters": characters,
@@ -172,7 +174,16 @@ def save_world_meta(library_dir: str, world_id: str, patch: dict) -> dict:
     _write_json(p, meta)
     if "rules" in patch:
         project.write_atomic(os.path.join(d, "rules.md"), str(patch.get("rules") or ""))
+    if "style" in patch:
+        project.write_atomic(os.path.join(d, "style.md"), str(patch.get("style") or ""))
     return meta
+
+
+def save_style(library_dir: str, world_id: str, text: str) -> str:
+    d = safe_world_dir(library_dir, world_id)
+    content = str(text or "")
+    project.write_atomic(os.path.join(d, "style.md"), content)
+    return content
 
 
 def list_entities(world_dir: str, subdir: str, normalizer) -> list[dict]:

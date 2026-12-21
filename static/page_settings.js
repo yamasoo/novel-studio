@@ -31,6 +31,16 @@
     // ── 服務 ──
     const portInput = h("input", { type: "number", id: "c-port", value: String(r.port), min: "1024", max: "65535" });
     const restartBtn = h("button", { id: "c-restart", disabled: !r.can_restart }, "重新啟動服務");
+    const chSel = h("select", { id: "c-update-channel", style: "max-width:260px" },
+      [
+        ["stable", "穩定版（Releases）"],
+        ["dev", "測試版（dev 分支）"],
+      ].map(([v, lbl]) => h("option", { value: v, selected: (c.update_channel || "stable") === v }, lbl)));
+    const checkUpBtn = h("button", {
+      type: "button",
+      id: "c-check-update",
+      onclick: () => { if (window.NSUpdate) NSUpdate.openModal(chSel.value); },
+    }, "檢查更新");
 
     // ── 書庫 ──
     const libInput = h("input", { type: "text", id: "c-lib", value: c.library || "" });
@@ -126,7 +136,10 @@
           restartBtn),
         h("div", { class: "muted small", style: "margin-top:8px" },
           "改了連接埠、更新了工作台的程式檔，或服務怪怪的時候用。有任務在執行時無法重新啟動。",
-          r.can_restart ? null : [h("br"), "目前的啟動方式不支援自動重新啟動，請關閉黑色視窗後重新執行 start.bat。"])),
+          r.can_restart ? null : [h("br"), "目前的啟動方式不支援自動重新啟動，請關閉黑色視窗後重新執行 start.bat。"]),
+        h("div", { class: "row", style: "align-items:flex-end;margin-top:12px" },
+          h("label", { class: "f", style: "margin:0;width:260px" }, h("span", {}, "更新通道"), chSel),
+          checkUpBtn)),
       FE.section("書庫", { color: "accent", id: "ns-set-library", sub: c.library || "" },
         h("label", { class: "f" }, h("span", {}, "書庫資料夾（每本書是裡面的一個子資料夾）"), libInput),
         h("div", { class: "muted small" }, r.library_exists ? "✓ 資料夾存在" : "✗ 資料夾不存在，儲存時會自動建立")),
@@ -555,6 +568,7 @@
             pipeline_providers: Object.fromEntries(Array.from(document.querySelectorAll("#c-pprov select")).map((x) => [x.dataset.step, x.value])),
             stale_foreshadow: Math.max(1, parseInt(sfInput.value, 10) || 20), stale_character: Math.max(1, parseInt(scInput.value, 10) || 15), create_library: true,
             port: parseInt(portInput.value, 10) || r.port,
+            update_channel: chSel.value,
           },
         });
         S.config = r2.config;

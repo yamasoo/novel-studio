@@ -79,6 +79,10 @@ class AppContext:
     def request_restart(self):
         self._mod._restart["requested"] = True
 
+    def request_update(self):
+        self._mod._restart["update"] = True
+        self._mod._restart["requested"] = True
+
     # ── 常用屬性與方法的顯式委派（動態讀取 _mod，支援測試 monkeypatch） ──
     @property
     def CONFIG(self):

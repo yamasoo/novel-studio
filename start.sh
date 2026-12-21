@@ -10,4 +10,20 @@ if ! cmp -s requirements.txt "$VENV/requirements.installed"; then
   "$VENV/bin/pip" install -r requirements.txt || exit 1
   cp requirements.txt "$VENV/requirements.installed"
 fi
-exec "$VENV/bin/python" app.py
+
+while true; do
+  "$VENV/bin/python" app.py
+  CODE=$?
+  if [ "$CODE" -eq 42 ]; then
+    echo "[update] 正在執行更新..."
+    if ! "$VENV/bin/python" tools/updater.py; then
+      echo "[update] 更新失敗，請檢視 .studio/update.log"
+      exit 1
+    fi
+    echo "[update] 更新完成，重新啟動小說工作台..."
+    continue
+  elif [ "$CODE" -eq 75 ]; then
+    continue
+  fi
+  exit "$CODE"
+done

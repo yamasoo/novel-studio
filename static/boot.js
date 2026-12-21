@@ -195,7 +195,8 @@ function navItems() {
         FE.h("a", { href: "#/guide", title: "說明" }, "? ", FE.h("span", {}, "說明")),
         FE.h("a", { href: "#/about", title: "關於" }, "ⓘ ", FE.h("span", {}, "關於")),
         FE.h("a", { href: "https://github.com/yamasoo/novel-studio", target: "_blank", rel: "noopener", title: "GitHub 專案" }, "GitHub"),
-        FE.h("a", { href: "https://github.com/yamasoo/novel-studio/issues/new", target: "_blank", rel: "noopener", title: "回報問題" }, "回報問題")),
+        FE.h("a", { href: "https://github.com/yamasoo/novel-studio/issues/new", target: "_blank", rel: "noopener", title: "回報問題" }, "回報問題"),
+        window.NSUpdate ? NSUpdate.badgeButton() : null),
     },
     start: false,
   });
@@ -212,4 +213,5 @@ function navItems() {
   await FE.start({ root: shell.view_el, crumbs: shell.crumbs_el });
   // FE.start 之後再 resume，避免和第一次路由的 setBook 搶
   Panel.resume().catch(() => {});
+  if (window.NSUpdate) NSUpdate.check(false, { silent: true }).catch(() => {});
 })();

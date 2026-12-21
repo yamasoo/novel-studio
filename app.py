@@ -26,13 +26,12 @@ from studio import app_ctx, ids, layout, migrate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from studio import actions, context, fidelity, forge, illust, lang as lang_mod, project, providers, pipeline, runner as runner_mod, textguard, tracking, wb_check
+from studio import actions, context, fidelity, forge, illust, lang as lang_mod, project, providers, pipeline, runner as runner_mod, self_update, textguard, tracking, wb_check
+from studio.version import VERSION
 # vendor/fekit/py 不是 site-packages，先加進 sys.path；要在 from fekit 之前
 sys.path.insert(0, os.path.join(HERE, "vendor", "fekit", "py"))
 from fekit import install as fekit_install
 import ns_jobs
-
-VERSION = "3.3.0"
 PLUGIN_DIR = os.path.join(HERE, "plugin")
 CONFIG_PATH = os.path.join(HERE, "config.json")
 DEFAULT_CONFIG = {
@@ -67,6 +66,7 @@ DEFAULT_CONFIG = {
     "stale_character": 15,
     "host": "127.0.0.1",
     "port": 8765,
+    "update_channel": "stable",          # 更新通道：stable（Releases）／dev（dev 分支）
     "allowed_hosts": [],                 # 僅允許本機 loopback 連線（5-1A）
 }
 
@@ -292,7 +292,8 @@ async def unhandled(request, exc):
 SERVER = None          # 由 serve() 設定的 uvicorn.Server
 RUNNING_PORT = None
 RESTART_CODE = 75
-_restart = {"requested": False}
+UPDATE_CODE = 42
+_restart = {"requested": False, "update": False}
 
 
 # ---------------------------------------------------------------------------
@@ -563,6 +564,8 @@ async def _security_headers(request: Request, call_next):
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    if request.url.path.startswith(("/static/", "/fekit/")):
+        resp.headers.setdefault("Cache-Control", "no-cache")
     return resp
 
 
@@ -577,6 +580,15 @@ for _sub in ("css", "fe", "vendor"):
     _dir = os.path.join(FEKIT_DIR, _sub)
     if os.path.isdir(_dir):
         app.mount("/fekit/" + _sub, StaticFiles(directory=_dir), name="fekit-" + _sub)
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "status": "ok",
+        "version": VERSION,
+        "commit": self_update.current_commit(HERE),
+    }
 
 
 def layout_script():
@@ -646,6 +658,9 @@ def serve():
         return
     finally:
         llama_hub_mod.stop(force_port=True)
+    if _restart.get("update"):
+        print("準備執行更新……", flush=True)
+        sys.exit(UPDATE_CODE)
     if _restart["requested"]:
         print("重新啟動中……", flush=True)
         sys.exit(RESTART_CODE)

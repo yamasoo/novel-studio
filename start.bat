@@ -46,6 +46,25 @@ if errorlevel 1 (
   copy /y requirements.txt "%STAMP%" >nul
 )
 
+:run_loop
 echo [run] venv: %VENV%
 "%VENV%\Scripts\python.exe" app.py
+set "EXIT_CODE=%ERRORLEVEL%"
+
+if "%EXIT_CODE%"=="42" (
+  echo [update] running updater...
+  "%VENV%\Scripts\python.exe" tools\updater.py
+  if errorlevel 1 (
+    echo [update] Update failed! Check .studio\update.log for details.
+    pause
+    exit /b 1
+  )
+  echo [update] Update complete. Restarting Novel Studio...
+  goto run_loop
+)
+
+if "%EXIT_CODE%"=="75" (
+  goto run_loop
+)
+
 pause

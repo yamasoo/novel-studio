@@ -1,10 +1,10 @@
 {
- "generated": "2026-12-03T13:39:30",
+ "generated": "2026-12-30T06:46:20",
  "units": {
   "README.md": {
-   "en": "58dea9e8b157c4846b39c316a906ebd4dce7d4d28e10b19bccacefdc1a670a6b",
-   "ja": "bfa00016bf948a936433f023376452dbb42732d6de7dd726cee78afedb037fea",
-   "zh": "40c5deeef6f0893aa409ef84621d7da9eef645b3730483d584e835603a304bce"
+   "en": "c4369f08f159bc064dfc85f03e68e6ba2a71d0d7b50a782d8359f5eba6285e34",
+   "ja": "e3d012a7581844e97d03a78298b056bee5cc0deb1cf177cda90ecac5e7424cda",
+   "zh": "7fc21592aafd7787fcffb3d64d4eed9c77c517ee3fd0451f1ed2d9b3cb438466"
   },
   "demo/退婚之後/CLAUDE.md": {
    "en": "687683c695a1bb260cd8442848b6a3cb9870a27523f7ae4e9d9e65cafa804833",
@@ -234,7 +234,7 @@
   "plugin/skills/novel-deslop/references/ai-signals.md": {
    "en": "4a8b76d4faca159b80f4ef75f872d0cacd293d113332dca7411089a5c6cd22c2",
    "ja": "581f3458d4bcd1f0970be82500594794b450f90664354cd3512f500752ef687b",
-   "zh": "75e8926fee5683f72b1a414006ba1900840b89faa10ac48b88e3535c86f0f9e5"
+   "zh": "681bc66e24d4bcb9d9ded39b627cdd6a0952171ea6eb2588f46a811e60638395"
   },
   "plugin/skills/novel-deslop/references/rewrite-examples.md": {
    "en": "8081626f42354257aac4edbe7a4c54ddb1540efcec138009fe2b44b57cb53f24",
@@ -242,9 +242,9 @@
    "zh": "5fde7070f887fa6ccea9f9c8d30ce5da5f420a94fcecdea9484964c65b17e34f"
   },
   "plugin/skills/novel-deslop/scripts/check_text.py": {
-   "en": "12179def41efaf7dd7c4295c7ce148c0762e0f3a3b6b4fffc71feb3a3a055f99",
-   "ja": "fd7dab665664efd24981940ec09151d963c8c452026cd131833e82b813e15cd5",
-   "zh": "6170ded556fee624eeed1c4c349a0df3f238789ab55940aa0e9a8676e2499239"
+   "en": "1f912157c7ed4cd707cfb21ede3ef9e17f2a6d96e333771252c160aaf7360451",
+   "ja": "d778eb38deaa0a0879fac5ee0d0a816db89b0e79198057d390a98b17772fcc46",
+   "zh": "59754df22a26963e44b19c00b8fcbf6701d09113d8cc8666ad51bd0ed98c2aa6"
   },
   "plugin/skills/novel-outline/SKILL.md": {
    "en": "11e17cd08cdc1db90845fb19de4d7bf91b5a02b2f6d37e7bf7890b6f8b4345cb",
@@ -317,9 +317,9 @@
    "zh": "5f7de7b382f710fe15fcc2d962a79f1103beb52bab02c2a38a3642a45a9b20e4"
   },
   "plugin/skills/novel-setup/templates/chapter-card.md": {
-   "en": "3171cdfcca6fc65f46c3e30ddcd8d201ccca7a18a668ef66309b682ee2ddd9b9",
-   "ja": "fa37b62ba989335589ea393a53a30489f7f8d0190398639c18c94af8d77b1da7",
-   "zh": "2bb88e4903c7b3e31f365979c679789d83fffcd4bf7030ff7ed8eceb320d1084"
+   "en": "50248b7cdb94c94b97e876e53fa5bfdfef77468f5c860a61ff68b8947e2403fd",
+   "ja": "92341f06b48087586b4bcddfac484d1b9504263b95edacaa8434a326d385485e",
+   "zh": "933f8bc791306ce32c1e9e790efb3c31289cb15574ae8e4c70cbfd639a246311"
   },
   "plugin/skills/novel-setup/templates/chapter-summary.md": {
    "en": "2da82b26961041c93bd143d5d9e52d6a2d75b51c2cb320dde32564f580c2e349",
@@ -332,9 +332,9 @@
    "zh": "d583327870b0d031e37beb937c23988052169147bc0681f89c98a78620455f97"
   },
   "plugin/skills/novel-setup/templates/character.md": {
-   "en": "f7665dc4e7b3d6ad49fd750521ba2f69c8328441adae6de1f88d09d9d8f46dad",
-   "ja": "676085060516ab75871c44a41eb29298106890527b0207f9efb14558ff7bc65a",
-   "zh": "eed1007c925ea9aae285cb16ae067caff2ae1f86f48ddf330168ccc3ed2cfee2"
+   "en": "20276c005f86418d25257a9f44762fb7933ebe0ebd30a619ba53ab403317ab6a",
+   "ja": "fe538e25957362cb19a581df32d1048b7523fd19942bf4708603ab9d98f6a195",
+   "zh": "ac34addf7f2bd1966affdea93d46fda788b7aa91027bd94bd78a972b2843dedb"
   },
   "plugin/skills/novel-setup/templates/faction.md": {
    "en": "6ca48f95446818e4a79ba90124dcac99fcc051e58a41776259ee4e0d80d7689d",
@@ -362,14 +362,14 @@
    "zh": "7f0ee3f4669b724d7e4663eeeadd494b425a80e874dac43144afdab3e12410cd"
   },
   "plugin/skills/novel-setup/templates/state-card.md": {
-   "en": "31e2d14ea284284b302df594563f281c595dfc2522a932e28f3d3f1b399547d6",
-   "ja": "0a1956df64fa7a53cbfb4fb6c6b7534bc801f1be71cab60cd7ce90fb7c0b233d",
-   "zh": "cf1d8b6999984b37d9f4b45757571a8d02f213639dcc5ee528bb05cb351b0f2d"
+   "en": "125b1028ebae319db76e458857811ac968508af2e0eefe8a383b5652339858fe",
+   "ja": "8890424939a2139551358f9280610ba9764b96c943f84ff4d48b720f39e4c379",
+   "zh": "b55f58e1740886844b1f66de0233e561ff2fe5598e64cf77149bf3af5fd94682"
   },
   "plugin/skills/novel-setup/templates/story-core.md": {
-   "en": "c38e4243ec0b93be841f3cfa4907e180dfb677915df12af297ddeeeb0b527367",
-   "ja": "e46529081cec7f28266bcd62363d3fa09b5c4c4628de2c6d81467edb53b4f176",
-   "zh": "f178801143e8d9b8da68e25550a7b53338a49d978275bef793b9e2323bcdf5b2"
+   "en": "80fc5b63186a940f97fe7d7403bc2829e11a70d454ea4bf18ab1463430cf0c53",
+   "ja": "642c7b73107d9d8450cbf230d06dc4437305c059052b3b62f7c285846851f241",
+   "zh": "5d94f27273c64a0f6f81b3b6d08c8ed1c371f53de6c76251edb597b4150e3ff1"
   },
   "plugin/skills/novel-setup/templates/style.md": {
    "en": "d3a75117185cd0251e0aa42cf0dfdc1bf490269ebca199ea07837ef3f375caa1",
@@ -382,14 +382,14 @@
    "zh": "cc02808225c2a2461337205f7e3182448a4e54bbfdb35f1d401375e9107d7618"
   },
   "plugin/skills/novel-setup/templates/volume-outline.md": {
-   "en": "5fe88d58828a5288efd4fc9373f8cb7c42c78ffe29676b80d174e63a0792bbac",
-   "ja": "19685622a73eae7c540f2abc927aaa301ebec7f11cc4d5160523099d30e84dc4",
-   "zh": "688821ca08387cb16e7fab92ad5e1bba38a84b7093f9e446b17650bd67384af0"
+   "en": "ade5cf9315cdc70c89935045c0385336caeb6a3a4d4cd29eaeb6303724ea305f",
+   "ja": "5c1fc556c53757ffe26d06a349637265d5b2b2d72878c9edf3137dce6df23309",
+   "zh": "4da2c77eda54ec46e354ee02706099f8e256ad053f43b3f49aa611da21e59451"
   },
   "plugin/skills/novel-setup/templates/world.md": {
-   "en": "6b03a51fdc061886c791208d578f0e741e21952e675efbf490d7059cfbbbc18a",
-   "ja": "aa1eaf611145311c86c6b2b430f6e3b22913884c14c42554e4f3c43929d6cd44",
-   "zh": "5b8dc56c57198492516376ea0694a472091eaec1bb5b693f61a830f91d8c5db8"
+   "en": "81a3390916f2d4706159ef145ddde1f9cfa4ff442226f9584442d1e79ea5fa50",
+   "ja": "a0c3e2b91442bb59e53bbb1ba687eb78f53dfdefd3080d3843788dd4c7f4b994",
+   "zh": "c3838d56f68817992ae5b665ec0c09c2b8f5864c2137dae2b0156e4dce58c088"
   },
   "plugin/skills/novel-style/SKILL.md": {
    "en": "7447eeb26299d2fad47db98f101e1280195a40f1d9208fff26dc043c3eddc17f",

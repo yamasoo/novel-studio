@@ -434,6 +434,7 @@ def check_file(path, whitelist, banned=None, aliases=None):
     findings = []
     cat_counter = Counter()
     cat_lines = defaultdict(list)
+    cat_samples = defaultdict(list)
     phrase_counter = Counter()
 
     def add(level, kind, lineno, snippet, hint):
@@ -497,14 +498,18 @@ def check_file(path, whitelist, banned=None, aliases=None):
             for m in re.finditer(pat, line):
                 cat_counter[cat] += 1
                 cat_lines[cat].append(lineno)
+                frag = m.group(0).strip()
+                if frag and frag not in cat_samples[cat] and len(cat_samples[cat]) < 6:
+                    cat_samples[cat].append(frag)
                 phrase_counter[m.group(0)] += 1
 
     # AI 味彙整
     for cat, cnt in cat_counter.items():
         limit = CATEGORY_LIMIT.get(cat, 3)
         level = "建議修" if cnt >= limit else "提醒"
+        samples = "；例：「%s」" % "」「".join(cat_samples[cat]) if cat_samples[cat] else ""
         add(level, "AI味：" + cat, cat_lines[cat][0],
-            "共 %d 次，出現在第 %s 行" % (cnt, "、".join(str(x) for x in cat_lines[cat][:10])),
+            "共 %d 次，出現在第 %s 行%s" % (cnt, "、".join(str(x) for x in cat_lines[cat][:10]), samples),
             "回到上下文判斷；同類堆疊時改成具體動作、物件或刪除（參考 ai-signals.md）")
     for phrase, cnt in phrase_counter.items():
         if cnt >= PHRASE_REPEAT and len(phrase) >= 2:

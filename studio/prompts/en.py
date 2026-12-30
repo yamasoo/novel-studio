@@ -309,6 +309,7 @@ Pick severity and category from the listed options. Rules: every item needs grou
     "ctx_draft_rel": "\n\n[Current draft ({rel})]\n",
     "ctx_notes": "\n\n[Revision notes to handle]\n",
     "task_revise_notes": "\n\n[Task] Change only what these notes cover; leave every other paragraph word for word and keep the original blank-line paragraphing (the author compares old and new paragraph by paragraph). Do not change plot facts or character decisions unless a note explicitly asks. Output the complete revised chapter. In your report, explain note by note how you handled each one.\n{fmt}",
+    "task_revise_ai_hint": "\n(The notes above include locally detected AI-tell/wording items: also remove negation-flip constructions, vague hedges, and repeated stock phrases by replacing them with concrete actions, objects, or direct statements, without introducing new clichés during revision.)",
     "ctx_partial": "\n\n[The part already written (it breaks off at the last sentence)]\n",
     "task_recover": "\n\n[Task] Continue from the break and finish chapter {n} (whole chapter about {target} words, about {chars} already written). Start right after the last sentence; do not repeat what is already written and do not rewrite the heading. When you are done, start a new line with \"{delim}\" and then write your report for the author.",
     "default_target": 2000,

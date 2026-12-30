@@ -1077,9 +1077,10 @@ def act_revise_notes(c, p):
                                                   recall_on=bool(c.opts.get("recall", True)),
                                                   recall_k=int(c.opts.get("recall_paragraphs") or 6),
                                                   compact=_is_compact(c))
+    ai_hint = _P()["task_revise_ai_hint"] if p.get("ai_cleanup") else ""
     user = (ctx_text + _P()["ctx_draft_rel"].format(rel=rel) + context.body(text) +
             _P()["ctx_notes"] + notes +
-            _P()["task_revise_notes"].format(fmt=fmt_rule(no)))
+            _P()["task_revise_notes"].format(fmt=fmt_rule(no)) + ai_hint)
     msgs = [{"role": "system", "content": c.sys()}, {"role": "user", "content": user}]
     out = c.call(msgs, max_tokens=out_tok, label="修訂第%d章" % no, stage="draft", recover={"chapter": no, "kind": "chapter"})
     title, new_text, report = _split_output(out, no, _card_title(c.book, no))

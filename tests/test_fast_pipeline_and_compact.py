@@ -85,6 +85,44 @@ class TestFastPipelineAndCompactContext(unittest.TestCase):
             self.assertEqual(p2.step("revise")["status"], "skipped")
             self.assertEqual(p2.step("apply")["status"], "skipped")
 
+    def test_fast_tick_dedups_local_checks_skips_punct_and_passes_ai_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _make_book(tmp)
+            cand_text = "# 第0001章 開端\n\n正文內容。\n"
+            project.write_atomic(layout.path(tmp, layout.CANDIDATES, "ch-0001.md"), cand_text)
+            revision.save_review(
+                tmp, 1, "candidates/ch-0001.md", cand_text,
+                {"items": [{
+                    "id": "R1", "severity": "建議修", "category": revision.LOCAL_CATEGORY,
+                    "quote": "這個視頻", "issue": "大陸用語「視頻」", "suggestion": "改為影片",
+                }]},
+                "llamacpp",
+            )
+            issues = [
+                {"行": 3, "等級": "必須修", "類型": "標點", "片段": "西式引號", "建議": "改引號"},
+                {"行": 3, "等級": "建議修", "類型": "大陸用語", "片段": "視頻", "建議": "台灣用語：影片"},
+            ] + [
+                {"行": 10 + i, "等級": "建議修", "類型": "AI味：否定翻轉", "片段": f"例{i}", "建議": "正寫"}
+                for i in range(25)
+            ]
+            p = pipeline.Pipeline.create("b", tmp, {"checker": _DummyChecker(issues)}, 1, 1, "stop", ["必須修", "建議修"], "llamacpp", profile="fast")
+            note = p._s_tick(1)
+            extra = p.s["ticked"]["extra"]
+            self.assertNotIn("西式引號", extra)
+            self.assertNotIn("大陸用語｜視頻", extra)
+            self.assertIn("例24", extra)          # 上限提高到 40，第 25 筆不應被截斷
+            self.assertIn("合併 AI 味／用語 25 項", note)
+            self.assertTrue(p.s["ticked"].get("ai_cleanup"))
+
+            calls = []
+            def fake_wait(action, params):
+                calls.append((action, dict(params)))
+                revision.save_revision(tmp, 1, "candidates/ch-0001.md", cand_text, "開端", "# 第0001章 開端\n\n改後。\n", extra, "", "llamacpp")
+            p._wait = fake_wait
+            p._s_revise(1)
+            self.assertEqual(calls[0][0], "revise_notes")
+            self.assertTrue(calls[0][1].get("ai_cleanup"))
+
     def test_for_chapter_kv_order_and_compact_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             _make_book(tmp)

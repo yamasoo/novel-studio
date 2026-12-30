@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-30T06:46:20",
+ "generated": "2026-12-30T07:38:24",
  "units": {
   "README.md": {
    "en": "c4369f08f159bc064dfc85f03e68e6ba2a71d0d7b50a782d8359f5eba6285e34",
@@ -244,7 +244,7 @@
   "plugin/skills/novel-deslop/scripts/check_text.py": {
    "en": "1f912157c7ed4cd707cfb21ede3ef9e17f2a6d96e333771252c160aaf7360451",
    "ja": "d778eb38deaa0a0879fac5ee0d0a816db89b0e79198057d390a98b17772fcc46",
-   "zh": "59754df22a26963e44b19c00b8fcbf6701d09113d8cc8666ad51bd0ed98c2aa6"
+   "zh": "a7c714f107cda99ec03d10e1347aae02404b60974a99214e40f46179ec898e47"
   },
   "plugin/skills/novel-outline/SKILL.md": {
    "en": "11e17cd08cdc1db90845fb19de4d7bf91b5a02b2f6d37e7bf7890b6f8b4345cb",

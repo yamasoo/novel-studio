@@ -44,6 +44,8 @@ def test_negation_inversion_variants_caught():
         assert "AI味：否定翻轉" in kinds, f"預期命中否定翻轉：{s}（實際：{kinds}）"
         levels = [f["等級"] for f in findings if f["類型"] == "AI味：否定翻轉"]
         assert "建議修" in levels, f"否定翻轉門檻為 1，應升為建議修：{s}"
+        snips = [f["片段"] for f in findings if f["類型"] == "AI味：否定翻轉"]
+        assert any("例：「" in x for x in snips), f"AI 味彙整應附實際命中片段：{snips}"
 
 
 def test_negation_inversion_no_false_positive():

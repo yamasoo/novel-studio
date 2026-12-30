@@ -601,13 +601,29 @@ class Pipeline:
             if unmet:
                 extras.append("章綱核對發現這些情節點沒寫到，請補上：" + "；".join("%s %s" % (it["id"], it["text"]) for it in unmet))
         ai_hits = 0
+        ai_cleanup = False
         if self.s.get("profile") == "fast":
             checker = self.h.get("checker")
             cand = self._cand(no)
+            id_set = set(ids)
+            covered_local = [x.get("issue") or "" for x in rv["items"]
+                             if x["id"] in id_set and x.get("category") == revision.LOCAL_CATEGORY]
             if checker and cand:
                 try:
                     res = checker.check_file(os.path.join(self.d, cand), checker.load_whitelist(self.d))
-                    picked = [f for f in (res.get("問題") or []) if f.get("等級") in sev or f.get("等級") == "必須修"][:20]
+                    picked = []
+                    for f in (res.get("問題") or []):
+                        lv, kind, frag = f.get("等級"), f.get("類型") or "", str(f.get("片段") or "")
+                        if kind == "標點":
+                            continue   # 套用修訂時會自動 fix_punct，不佔 AI 名額
+                        if lv not in sev and lv != "必須修":
+                            continue
+                        needle = frag.split("（")[0]
+                        if kind in revision.LOCAL_KINDS and needle and any(kind in s and needle in s for s in covered_local):
+                            continue
+                        picked.append(f)
+                        if len(picked) >= 40:
+                            break
                     ai_hits = len(picked)
                     if picked:
                         lines = ["第%s行｜%s｜%s → %s" % (f.get("行") or "全章", f.get("類型") or "", f.get("片段") or "", f.get("建議") or "")
@@ -615,9 +631,10 @@ class Pipeline:
                         extras.append("本機規則掃出以下 AI 味／用語問題，請在這次修訂一併處理：\n" + "\n".join("- " + x for x in lines))
                 except Exception:
                     pass
+            ai_cleanup = bool(ai_hits or covered_local)
         extra = "\n\n".join(extras)
         with self.lock:
-            self.s["ticked"] = {"chapter": no, "ids": ids, "extra": extra}
+            self.s["ticked"] = {"chapter": no, "ids": ids, "extra": extra, "ai_cleanup": ai_cleanup}
         if not ids and not extra and not self._rerun_note("revise"):
             self.mark("revise", "skipped", "沒有要修的意見")
             self.mark("apply", "skipped", "沒有修訂")
@@ -640,7 +657,10 @@ class Pipeline:
         rr = self._rerun_note("revise")
         if rr and rr not in extra:
             extra = (extra + "\n" if extra else "") + "作者這次重跑的要求：" + rr
-        self._wait("revise_notes", {"chapter": no, "ids": t.get("ids") or [], "extra": extra})
+        params = {"chapter": no, "ids": t.get("ids") or [], "extra": extra}
+        if t.get("ai_cleanup"):
+            params["ai_cleanup"] = True
+        self._wait("revise_notes", params)
         rec = revision.load_revision(self.d, no)
         if not rec:
             raise StepFailed("沒有產生修訂稿")

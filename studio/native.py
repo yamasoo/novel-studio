@@ -464,7 +464,7 @@ def _chunk_prompt(lang, n, k, total, pt_lines, chunk_target, written, note, fmt)
             f"**不要重複寫章標題**，只寫以下這些情節點，照順序展開成具體場景、動作與對白：\n{pt_lines}\n"
             f"寫完上面最後一點就自然收束本段，**不要提前寫後面還沒輪到的情節點，也不要輸出「{DELIM}」或匯報**。"
         )
-    anti = "\n避免使用「不是……而是……／並非……而是……」這類否定翻轉句式，直接正寫具體動作與事實。"
+    anti = "\n避免使用「不是……而是……／這不是……這是……／不是……是……／並非……而是……」這類否定翻轉句式，直接正寫具體動作與事實。"
     return prev_block + head + anti + (("\n" + _author_req(note)) if note else "") + (("\n" + fmt) if is_last else "")
 
 

@@ -1,0 +1,3 @@
+{
+  "install": "([ -x .venv/bin/python ] || python3 -m venv .venv) && .venv/bin/pip install -q -r requirements.txt pytest httpx ruff && cp requirements.txt .venv/requirements.installed"
+}
